@@ -238,16 +238,34 @@
               [hasObstacles]="hasObstacles"
               (saveClick)="openSaveConfirm('banner')">
             </app-banner>
-            <!-- Stage B 右上角：開始運算 -->
-            <div class="stage-b-runbar">
+            <!-- Stage B 中上方：專案工具列 -->
+            <div class="stage-b-project-toolbar" *ngIf="resultService.viewMode() === 'edit'">
               <button
-                class="cta-confirm primary"
+                mat-icon-button
+                class="toolbar-btn toolbar-btn--back"
+                type="button"
+                (click)="onBackToNewProject()">
+                <mat-icon fontSet="material-symbols-outlined">arrow_left_alt</mat-icon>
+              </button>
+
+              <div class="toolbar-project-name" [title]="toolbarProjectName">
+                {{ toolbarProjectName }}
+              </div>
+
+              <button
+                class="toolbar-btn toolbar-btn--primary"
                 type="button"
                 (click)="onStartCompute()"
                 [disabled]="!canStartCompute()"
-                [hidden]="resultService.viewMode() !== 'edit'"
                 [title]="!canStartCompute() ? '請先放置至少 1 個基地台' : ''">
                 開始運算
+              </button>
+
+              <button
+                class="toolbar-btn"
+                type="button"
+                aria-label="運算結果">
+                運算結果
               </button>
             </div>
 

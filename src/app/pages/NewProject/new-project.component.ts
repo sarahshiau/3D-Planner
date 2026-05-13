@@ -81,8 +81,8 @@ export class NewProjectComponent implements OnInit {
   }
 
   private resolveHistoryAuth(): { id: string; session: string } {
-    const id = 'ydhuang';
-    const session = 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+    const id = 'boway';
+    const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
 
     return { id, session };
   }

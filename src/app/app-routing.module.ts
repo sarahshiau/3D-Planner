@@ -12,7 +12,7 @@ import { GLBmapComponent } from './pages/GLBmap/glbmap.component';
 
 const routes: Routes = [
   // ✅ 保留你原本預設導向 editscene
-  { path: '', redirectTo: 'editscene', pathMatch: 'full' },
+  { path: '', redirectTo: 'project/new', pathMatch: 'full' },
 
   // ✅ 新增專案流程（你可手動開 /project/new）
   { path: 'project/new', component: NewProjectComponent },
@@ -29,7 +29,7 @@ const routes: Routes = [
   { path: 'result', component: ComputeResultComponent },
 
   // ✅ 任意未知路由回 editscene（符合你目前習慣）
-  { path: '**', redirectTo: 'editscene' },
+  { path: '**', redirectTo: 'project/new' },
   {
     path:'app',
     loadChildren: () => import('./app.module').then(m => m.AppModule)

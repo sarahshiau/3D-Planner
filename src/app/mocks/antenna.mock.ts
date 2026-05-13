@@ -58,7 +58,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     band: [4850, 4850],
     protocol: '5G',
     property: 'customized',
-    user: 'ydhuang',
+    user: 'boway',
     availableFrequencies: [
       {
         frequency: null,
@@ -123,7 +123,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     band: [1500, 60000],
     protocol: '5G',
     property: 'customized',
-    user: 'ydhuang',
+    user: 'boway',
     availableFrequencies: [
       {
         frequency: 3500,
@@ -186,7 +186,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     band: [4850, 4850],
     protocol: '5G',
     property: 'customized',
-    user: 'ydhuang',
+    user: 'boway',
     availableFrequencies: [
       {
         frequency: 4850,
@@ -225,7 +225,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     band: [4850, 4850],
     protocol: '5G',
     property: 'customized',
-    user: 'ydhuang',
+    user: 'boway',
     availableFrequencies: [
       {
         frequency: 4850,
@@ -264,7 +264,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     band: [4500, 5445],
     protocol: '5G',
     property: 'customized',
-    user: 'ydhuang',
+    user: 'boway',
     availableFrequencies: [
       {
         frequency: 4850,

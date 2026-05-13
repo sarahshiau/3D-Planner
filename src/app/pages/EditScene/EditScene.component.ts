@@ -32,7 +32,6 @@ import {
   Mesh,
   StandardMaterial,
   PBRMaterial,
-  FreeCameraMouseInput,
   Color3,
   FreeCamera,
   Camera,
@@ -729,7 +728,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // TODO: TEMP_SESSION_REMOVE_AFTER_LOGIN_SYSTEM
   // ========================================================
   private readonly DEV_TEMP_SESSION =
-    'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+    'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
 
   // ===== [Step2A][Registry] Scene Object Registry =====
   private sceneObjectRegistry = new Map<string, SceneObjectRegistryEntry>();
@@ -2086,7 +2085,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.guardEditWrite('onMenuAction')) return;
     this.isMenuVisible = false; // Close menu after action
     
-    if (!this.selectedMesh && action !== 'delete') {
+    if (!this.selectedMesh && action !== 'delete' && action !== 'duplicate') {
       console.warn('[RightClickMenu] No mesh selected');
       return;
     }
@@ -2128,20 +2127,29 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
             (activeTarget as any);
           const ownerName = (owner as any)?.name ?? '未命名物件';
 
-          if (confirm(`確定要刪除「${ownerName}」嗎？`)) {
-            this.deleteSceneObjectByOwner(owner as any);
-          }
+          this.alertService.question(`確定要刪除「${ownerName}」嗎？`).subscribe(async ok => {
+            if (ok) {
+              this.deleteSceneObjectByOwner(owner as any);
+            }
+          });
           break;
         }
       
-      case 'duplicate':
-        // Clone the selected mesh
-        const cloned = this.selectedMesh.clone(`${this.selectedMesh.name}_copy`, null);
-        if (cloned) {
-          cloned.position.x += 2; // Offset slightly
-          console.log('[RightClickMenu] Mesh duplicated:', cloned.name);
+      case 'duplicate': {
+        const activeTarget =
+          this.getActiveSelectedOwner() ??
+          this.selectedOwner ??
+          this.ctxMenuTargetMesh ??
+          this.selectedMesh;
+        if (!activeTarget) {
+          console.warn('[Duplicate] no target');
+          break;
         }
+        const dupOwner =
+          this.resolveSceneObjectOwner(activeTarget as any) ?? (activeTarget as any);
+        this.duplicateSceneObjectByOwner(dupOwner);
         break;
+      }
 
       case 'bsParams': {
         const resolved = this.resolveContextMenuTarget();
@@ -2392,6 +2400,94 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private teardownMenuDragListeners(): void {
     document.removeEventListener('mousemove', this.menuMouseMoveListener);
     document.removeEventListener('mouseup', this.menuMouseUpListener);
+  }
+
+  private openContextMenuFromScenePointer(): void {
+    if (!this.scene) return;
+
+    console.log('[RightClickMenu] RIGHT-CLICK detected, processing...');
+
+    // [CRITICAL] Clear any existing Gizmo IMMEDIATELY
+    if (this.gizmoManager?.attachedMesh) {
+      if (!this.guardEditWrite('pointer:right-click detach gizmo')) return;
+      console.log('[RightClickMenu] Clearing existing Gizmo:', this.gizmoManager.attachedMesh.name);
+      this.gizmoManager.attachToMesh(null);
+      this.phase2AttachGizmo(null);
+    }
+
+    // Perform pick to show menu for clicked mesh
+    const pickResult = this.scene.pick(this.scene.pointerX, this.scene.pointerY);
+
+    // ✅ [DIAGNOSTICS] Log pick result
+    console.log('[RightClickMenu] Pick Result:', {
+      hit: pickResult.hit,
+      pickedMesh: pickResult.pickedMesh?.name ?? 'null',
+      pickedPoint: pickResult.pickedPoint?.toString() ?? 'null',
+      metadata: (pickResult.pickedMesh as any)?.metadata
+    });
+
+    if (pickResult.hit && pickResult.pickedMesh) {
+      const meshType = (pickResult.pickedMesh as any)?.metadata?.type;
+      if (meshType === 'ground' || meshType === 'floor' || pickResult.pickedMesh.name.toLowerCase().includes('ground')) {
+        console.log('[RightClickMenu] ⚠️  Ground mesh detected - ignoring right-click', {
+          meshName: pickResult.pickedMesh.name,
+          meshType
+        });
+        return;
+      }
+
+      const pickedMesh = pickResult.pickedMesh as AbstractMesh;
+      const owner = this.resolveSceneObjectOwner(pickedMesh as any);
+
+      const ownerMeta = (owner as any)?.metadata ?? {};
+      const ownerType = ownerMeta.type ?? null;
+      const isBuildingCandidate =
+        ownerType === 'building' ||
+        ownerMeta?.osmId != null ||
+        ownerMeta?.tags?.building != null ||
+        false;
+
+      if (isBuildingCandidate) {
+        console.log('[RightClickMenu] blocked for building', {
+          picked: pickedMesh?.name ?? null,
+          owner: (owner as any)?.name ?? null,
+          ownerType,
+          ownerMeta,
+        });
+
+        this.isMenuVisible = false;
+        this.isCurrentlyRightClick = false;
+        this.ctxMenuTargetMesh = null;
+        this.ctxMenuTargetUniqueId = null;
+        return;
+      }
+
+      this.setSelectedSceneObject(pickedMesh);
+      this.ctxMenuTargetMesh = owner as any;
+      this.ctxMenuTargetUniqueId = owner?.uniqueId ?? null;
+
+      console.log('[CTX][OwnerOnly]', {
+        picked: pickedMesh?.name ?? null,
+        owner: owner?.name ?? null,
+        ownerUid: (owner as any)?.uniqueId ?? null,
+      });
+      this.menuPosition = {
+        x: this.scene.pointerX + 10,
+        y: this.scene.pointerY
+      };
+      this.isMenuVisible = true;
+      this.isCurrentlyRightClick = true;
+
+      console.log('[RightClickMenu] ✅ Menu should be visible now', {
+        visible: this.isMenuVisible,
+        mesh: this.selectedMesh?.name ?? null,
+        position: this.menuPosition
+      });
+    } else {
+      console.log('[RightClickMenu] ⚠️  No mesh picked - right-click on empty space');
+      this.ctxMenuTargetMesh = null;
+      this.ctxMenuTargetUniqueId = null;
+    }
   }
 
   // ===== [RIGHT_CLICK_MENU:STATE_CLEANUP] =====
@@ -4540,7 +4636,7 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   }
 
   // ===== [SIM_API_PHASE5][COMPUTE_LOADING_PROGRESS] =====
- retryStartCompute(): void {
+  retryStartCompute(): void {
     this.computeLoadingError = false;
     this.computeLoadingErrorMessage = '';
     this.computeLoading = false;
@@ -4548,6 +4644,14 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     queueMicrotask(() => {
       void this.onStartCompute();
     });
+  }
+
+  get toolbarProjectName(): string {
+    return this.sceneName || this.fieldSettingsState.projectName || '未命名專案';
+  }
+
+  onBackToNewProject(): void {
+    this.router.navigate(['/project/new']);
   }
 
   // -------------------- Two-stage workflow state --------------------
@@ -4918,6 +5022,8 @@ private __antennaPlaceableSeq = 0;
   editorMode: 'view' | 'placing' | 'editing' = 'view';
   isPlacingObject = false;
   isGizmoDragging = false;
+  private isObjectDragging = false;
+  private altHeld = false;
 
   cityRoot: TransformNode | null = null;
   sceneScale = 100;
@@ -4938,19 +5044,38 @@ private __antennaPlaceableSeq = 0;
 
   // -------------------- Stage B Mouse Look --------------------
   private stageBMouseDown = false;
+  private stageBMouseButton: number | null = null;
   private stageBLastMouseX = 0;
   private stageBLastMouseY = 0;
+  private stageBMouseStartX = 0;
+  private stageBMouseStartY = 0;
+  private stageBMouseDragged = false;
 
   // sensitivity（之後可調，不在本次驗收範圍）
-  private stageBMouseSensitivity = 0.01;
+  private stageBMouseSensitivity = 0.001;  // 左鍵拖曳：旋轉視角靈敏度
+  private stageBMousePanSensitivity = 0.1;  // 右鍵拖曳：平移視角靈敏度
+  private readonly stageBRightClickDragThreshold = 4;
   
-  // -------------------- Stage B Wheel Zoom (FOV) --------------------
+  // -------------------- Stage B Wheel Zoom (Position) --------------------
   private stageBWheelMoveStep = 5;
+
+  // -------------------- Stage B Orbit (Left-drag) --------------------
+  // Orbit target: the point the camera orbits around (Babylon Sandbox style)
+  private orbitTarget: Vector3 = Vector3.Zero();
+  private orbitRadius = 100;
+  private orbitAlpha = Math.PI;  // azimuth angle (XZ plane)
+  private orbitBeta = Math.PI / 3; // polar angle from Y axis
+  private stageBOrbitSensitivity = 0.005; // radians per pixel
   // -------------------- Leaflet --------------------
 
   /* ===== [Patch 5A] Field Domain Store → Scene Sync ===== */
 
   private syncFieldRowsToScene(state: FieldDomainState): void {
+    // Skip echo-back when we are mid-drag or already pushing scene→store; otherwise the
+    // row we just wrote will be re-applied to all matching meshes (including the
+    // duplicate's owner if any lookup fallback returns the wrong node), which manifests
+    // as the duplicate / original snapping to each other's positions.
+    if (this.isApplyingSceneToFieldStore) return;
     this.isApplyingFieldStoreToScene = true;
 
     try {
@@ -5242,6 +5367,455 @@ private __antennaPlaceableSeq = 0;
     this.bindSceneObjectOwner(owner as any, rowId, category, type);
     this.debugOwnerHierarchy(owner, tag);
     this.validateOwnerHierarchy(owner);
+  }
+
+  /** After Babylon.clone(), remap metadata / fieldRowId on all descendants (trees, RIS, etc.). */
+  private finalizeOwnerHierarchyDeep(
+    owner: TransformNode | AbstractMesh,
+    rowId: string,
+    category: string,
+    type: string,
+    tag: string
+  ): void {
+    if (!owner) return;
+
+    (owner as any).metadata = {
+      ...((owner as any).metadata ?? {}),
+      isSceneObjectOwner: true,
+      type: type ?? (owner as any)?.metadata?.type ?? null,
+      category,
+      ownerMeshUniqueId: owner.uniqueId,
+      fieldRowId: rowId,
+    };
+    this.attachFieldRowMetadata(owner as any, rowId);
+
+    // false → return ALL descendant meshes (recursive). Direct-only would leave deep child meshes
+    // pointing at the original's ownerMeshUniqueId / fieldRowId, so picks would resolve back to
+    // the original and the duplicate would jump when the original is moved.
+    for (const child of owner.getChildMeshes?.(false) ?? []) {
+      if (child === owner) continue;
+      child.metadata = {
+        ...(child.metadata ?? {}),
+        type: type ?? child.metadata?.type ?? null,
+        category,
+        ownerMeshUniqueId: owner.uniqueId,
+        fieldRowId: rowId,
+      };
+      this.attachFieldRowMetadata(child, rowId);
+    }
+    // Also remap any non-mesh transform nodes (TransformNode roots from GLB instances).
+    const transformChildren =
+      typeof (owner as any).getChildTransformNodes === 'function'
+        ? (owner as any).getChildTransformNodes(false)
+        : [];
+    for (const node of transformChildren) {
+      if (!node || node === owner) continue;
+      node.metadata = {
+        ...(node.metadata ?? {}),
+        type: type ?? node.metadata?.type ?? null,
+        category,
+        ownerMeshUniqueId: owner.uniqueId,
+        fieldRowId: rowId,
+      };
+      this.attachFieldRowMetadata(node, rowId);
+    }
+
+    this.debugOwnerHierarchy(owner, tag);
+    this.validateOwnerHierarchy(owner);
+  }
+
+  private duplicateFieldRowPayload(row: Record<string, any>): Record<string, any> {
+    const raw = JSON.parse(JSON.stringify(row));
+    delete raw.id;
+    delete raw.seq;
+    delete raw.category;
+    delete raw.meshId;
+    delete raw.ownerMeshId;
+    return raw;
+  }
+
+  private findSnapshotRowAndCategoryByRowId(rowId: string): {
+    row: any;
+    category: RegistryCategory;
+  } | null {
+    const snap = this.fieldDomainStore.snapshot;
+    const obs = snap.obstacles.find((r) => r.id === rowId);
+    if (obs) return { row: obs, category: 'obstacle' };
+    const bs = snap.existingBs.find((r) => r.id === rowId);
+    if (bs) return { row: bs, category: 'existingBs' };
+    const ris = snap.intelligentPanels.find((r) => r.id === rowId);
+    if (ris) return { row: ris, category: 'intelligentPanel' };
+    const cbs = snap.candidateBs.find((r) => r.id === rowId);
+    if (cbs) return { row: cbs, category: 'candidateBs' };
+    const cris = snap.candidateRis.find((r) => r.id === rowId);
+    if (cris) return { row: cris, category: 'candidateRis' };
+    const ue = snap.ueList.find((r) => r.id === rowId);
+    if (ue) return { row: ue, category: 'ue' };
+    const zone = snap.zones.find((r) => r.id === rowId);
+    if (zone) return { row: zone, category: 'zone' };
+    const obv = snap.observes.find((r) => r.id === rowId);
+    if (obv) return { row: obv, category: 'observe' };
+    return null;
+  }
+
+  private applyDuplicateWorldOffsetToClone(
+    clone: TransformNode | AbstractMesh,
+    owner: TransformNode | AbstractMesh
+  ): void {
+    owner.computeWorldMatrix(true);
+    const bounds = this.getWorldBoundsInfo(owner as any);
+    const spacing = Math.max(
+      (this.sceneScale || 100) * 0.015,
+      Math.max(bounds.sizeX, bounds.sizeZ, bounds.sizeY) * 0.5,
+      1.5
+    );
+    const yaw = this.fpsCamera?.rotation?.y ?? 0;
+    const right = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const offset = right.scale(spacing);
+    const ownerWorld = owner.getAbsolutePosition();
+    const targetWorld = ownerWorld.add(offset);
+    const parent = owner.parent;
+    if (parent && typeof (parent as any).getWorldMatrix === 'function') {
+      const inv = Matrix.Invert((parent as any).getWorldMatrix(true));
+      clone.position = Vector3.TransformCoordinates(targetWorld, inv);
+    } else {
+      clone.position.copyFrom(targetWorld);
+    }
+  }
+
+  private duplicateSceneObjectByOwner(
+    owner: TransformNode | AbstractMesh | null | undefined
+  ): void {
+    if (!this.guardEditWrite('duplicateSceneObjectByOwner')) return;
+    if (!this.scene || !owner) return;
+
+    const entry = this.getRegistryEntryByOwner(owner as any);
+    const rowId = entry?.rowId ?? (owner as any)?.metadata?.fieldRowId;
+    if (!rowId) {
+      console.warn('[Duplicate] no field row id on target');
+      return;
+    }
+
+    const resolved = this.findSnapshotRowAndCategoryByRowId(rowId);
+    if (!resolved) {
+      console.warn('[Duplicate] row not in field store', rowId);
+      return;
+    }
+
+    const { row: oldRow, category } = resolved;
+    const baseName = (owner as any).name ?? 'obj';
+    const cloned = (owner as any).clone(
+      `${baseName}_dup_${Date.now()}`,
+      (owner as any).parent ?? null
+    ) as TransformNode | AbstractMesh | null;
+    if (!cloned) {
+      console.warn('[Duplicate] clone() returned null', baseName);
+      return;
+    }
+    cloned.setEnabled(true);
+    // clone() copies PointerDragBehavior; stale copies can move the wrong node or fight with our single managed drag.
+    this.stripClonedPointerDragBehaviors(cloned);
+    this.applyDuplicateWorldOffsetToClone(cloned, owner);
+    // CRITICAL: force world-matrix recompute after assigning local position so subsequent
+    // getAbsolutePosition() / getWorldBoundsInfo() reads do not return the stale (original)
+    // world coordinates that would otherwise be written into the new field row.
+    cloned.computeWorldMatrix(true);
+    for (const m of cloned.getChildMeshes?.(false) ?? []) {
+      m.computeWorldMatrix(true);
+    }
+
+    switch (category) {
+      case 'obstacle':
+        this.finishDuplicateObstacle(cloned, oldRow as ObstacleFieldRow, entry);
+        break;
+      case 'zone':
+        this.finishDuplicateZone(cloned as AbstractMesh, oldRow as ZoneFieldRow);
+        break;
+      case 'observe':
+        this.finishDuplicateObserve(cloned as AbstractMesh);
+        break;
+      case 'existingBs':
+        this.finishDuplicateExistingBs(cloned as AbstractMesh, oldRow as ExistingBsFieldRow, entry);
+        break;
+      case 'intelligentPanel':
+        this.finishDuplicateIntelligentPanel(cloned as AbstractMesh, oldRow as IntelligentPanelFieldRow, entry);
+        break;
+      case 'candidateBs':
+        this.finishDuplicateCandidateBs(cloned as AbstractMesh, oldRow as CandidateBsFieldRow, (owner as any)?.metadata?.itemId ?? 'antenna_placeable');
+        break;
+      case 'candidateRis':
+        this.finishDuplicateCandidateRis(cloned as AbstractMesh, oldRow as CandidateRisFieldRow, (owner as any)?.metadata?.itemId ?? 'ris_placeable');
+        break;
+      case 'ue':
+        this.finishDuplicateUe(cloned as AbstractMesh, oldRow as UeFieldRow);
+        break;
+      default:
+        console.warn('[Duplicate] unsupported category', category);
+        try {
+          cloned.dispose(false, true);
+        } catch {
+          /* ignore */
+        }
+        return;
+    }
+
+    this.recomputeActiveCardVM();
+    this.debugFieldStore('Duplicate');
+    console.log('[Duplicate] done', { rowId, category, clone: (cloned as any)?.name });
+  }
+
+  private finishDuplicateObstacle(
+    clone: TransformNode | AbstractMesh,
+    oldRow: ObstacleFieldRow,
+    entry: SceneObjectRegistryEntry | null
+  ): void {
+    const meta = (clone as any).metadata ?? {};
+    const type = meta.type ?? 'obstacle';
+    const bounds = this.getWorldBoundsInfo(clone as AbstractMesh);
+    const angleDeg = this.getObstacleAngleDeg(clone);
+    const scenePos = {
+      x: bounds.centerX,
+      y: bounds.minY,
+      z: bounds.centerZ,
+    };
+    const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
+    const floorBBWrite = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
+    const floorMinWrite = floorBBWrite?.minimumWorld ?? null;
+    const fieldX = this.roundFieldNum(
+      floorMinWrite ? scenePos.x - floorMinWrite.x : mathPos.x
+    );
+    const fieldY = this.roundFieldNum(
+      floorMinWrite ? scenePos.z - floorMinWrite.z : mathPos.y
+    );
+    const fieldZ = this.roundFieldNum(scenePos.y);
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const newRow = this.fieldDomainStore.addObstacle({
+      ...(payload as any),
+      x: fieldX,
+      y: fieldY,
+      startHeight: fieldZ,
+      height: this.roundFieldNum(bounds.sizeY),
+      length: this.roundFieldNum(bounds.sizeX),
+      width: this.roundFieldNum(bounds.sizeZ),
+      angle: angleDeg,
+      position: { x: fieldX, y: fieldY, z: fieldZ },
+      meshId: clone.uniqueId,
+      ownerMeshId: clone.uniqueId,
+    });
+    const regType = entry?.metadataType ?? oldRow.shape ?? type;
+    const itemId = (entry?.itemId ?? oldRow.shape ?? regType) as string | number | null;
+    const rootForReg = clone instanceof AbstractMesh ? clone : null;
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'obstacle',
+      clone as any,
+      rootForReg,
+      regType,
+      itemId
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'obstacle', type, 'duplicateObstacle');
+  }
+
+  private finishDuplicateZone(clone: AbstractMesh, oldRow: ZoneFieldRow): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const scenePos = clone.position;
+    const local = this.sceneWorldToFloorLocalRow(scenePos.x, scenePos.z);
+    const newRow = this.fieldDomainStore.addZone({
+      ...(payload as any),
+      x: this.roundFieldNum(local.x),
+      y: this.roundFieldNum(local.y),
+      meshId: clone.uniqueId,
+    });
+    this.registerSceneObjectForFieldRow(newRow.id, 'zone', clone, clone, 'customZone');
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'zone', 'customZone', 'duplicateZone');
+  }
+
+  private finishDuplicateObserve(clone: AbstractMesh): void {
+    clone.computeWorldMatrix(true);
+    const _obsBbox = clone.getBoundingInfo()?.boundingBox ?? null;
+    const obsWidth = _obsBbox ? _obsBbox.maximumWorld.x - _obsBbox.minimumWorld.x : 50;
+    const obsLength = _obsBbox ? _obsBbox.maximumWorld.z - _obsBbox.minimumWorld.z : 50;
+    const obsAngleDeg = this.degFromRad(clone.rotation?.y ?? 0);
+    const scenePos = { x: clone.position.x, y: clone.position.y, z: clone.position.z };
+    const local = this.sceneWorldToFloorLocalRow(scenePos.x, scenePos.z);
+    const observeRow = this.fieldDomainStore.addObserve({
+      x: this.roundFieldNum(local.x),
+      y: this.roundFieldNum(local.y),
+      z: this.roundFieldNum(scenePos.y),
+      meshId: clone.uniqueId,
+    });
+    const obsCx = observeRow.x;
+    const obsCy = observeRow.y;
+    const obsVertices = this.buildRectangleVertices(obsCx, obsCy, obsWidth, obsLength, obsAngleDeg);
+    this.fieldDomainStore.addSubfield({
+      name: `觀測區域 ${observeRow.seq}`,
+      shapeType: 'rectangle',
+      radius: 0,
+      rotateAngle: obsAngleDeg,
+      rotateCenter: [Number(obsCx.toFixed(4)), Number(obsCy.toFixed(4))],
+      vertices: obsVertices,
+      visible: true,
+      sceneObjectId: String(observeRow.meshId ?? clone.uniqueId ?? ''),
+    });
+    this.registerSceneObjectForFieldRow(observeRow.id, 'observe', clone, clone, 'observeZone');
+    this.finalizeOwnerHierarchyDeep(clone, observeRow.id, 'observe', 'observeZone', 'duplicateObserve');
+  }
+
+  private finishDuplicateExistingBs(
+    clone: AbstractMesh,
+    oldRow: ExistingBsFieldRow,
+    entry: SceneObjectRegistryEntry | null
+  ): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const absPos = clone.getAbsolutePosition();
+    const floorBBWrite = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
+    const floorMinWrite = floorBBWrite?.minimumWorld ?? null;
+    const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
+    const localX = floorMinWrite != null ? absPos.x - floorMinWrite.x : mathPos.x;
+    const localY = floorMinWrite != null ? absPos.z - floorMinWrite.z : mathPos.y;
+    const newRow = this.fieldDomainStore.addExistingBs({
+      ...(payload as any),
+      x: localX,
+      y: localY,
+      z: absPos.y,
+      ownerMeshId: clone.uniqueId,
+    });
+    const childMeshes = clone.getChildMeshes?.(false) ?? [];
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, newRow.id);
+    }
+    this.attachFieldRowMetadata(clone, newRow.id);
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'existingBs',
+      clone as any,
+      childMeshes[0] ?? null,
+      'antenna',
+      (entry?.itemId ?? 'antenna') as string | number | null
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'existingBs', 'antenna', 'duplicateExistingBs');
+  }
+
+  private finishDuplicateIntelligentPanel(
+    clone: AbstractMesh,
+    oldRow: IntelligentPanelFieldRow,
+    entry: SceneObjectRegistryEntry | null
+  ): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const absPos = clone.getAbsolutePosition();
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
+    const newRow = this.fieldDomainStore.addIntelligentPanel({
+      ...(payload as any),
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
+      position: { x: local.x, y: local.y, z: absPos.y },
+      ownerMeshId: clone.uniqueId,
+    });
+    const childMeshes = clone.getChildMeshes?.(false) ?? [];
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, newRow.id);
+    }
+    this.attachFieldRowMetadata(clone, newRow.id);
+    const rootMesh = childMeshes[0] ?? null;
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'intelligentPanel',
+      clone as any,
+      rootMesh,
+      'ris',
+      (entry?.itemId ?? 'ris_panel') as string | number | null
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'intelligentPanel', 'ris', 'duplicateRis');
+  }
+
+  private finishDuplicateCandidateBs(
+    clone: AbstractMesh,
+    oldRow: CandidateBsFieldRow,
+    markerType: string
+  ): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const absPos = clone.getAbsolutePosition();
+    const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
+    const newRow = this.fieldDomainStore.addCandidateBs({
+      ...(payload as any),
+      x: mathPos.x,
+      y: mathPos.y,
+      z: mathPos.z,
+      ownerMeshId: clone.uniqueId,
+    });
+    const childMeshes = clone.getChildMeshes?.(false) ?? [];
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, newRow.id);
+    }
+    this.attachFieldRowMetadata(clone, newRow.id);
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'candidateBs',
+      clone as any,
+      childMeshes[0] ?? null,
+      'candidateBs',
+      markerType
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'candidateBs', markerType, 'duplicateCandidateBs');
+  }
+
+  private finishDuplicateCandidateRis(
+    clone: AbstractMesh,
+    oldRow: CandidateRisFieldRow,
+    markerType: string
+  ): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const absPos = clone.getAbsolutePosition();
+    const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
+    const newRow = this.fieldDomainStore.addCandidateRis({
+      ...(payload as any),
+      x: mathPos.x,
+      y: mathPos.y,
+      z: mathPos.z,
+      ownerMeshId: clone.uniqueId,
+    });
+    const childMeshes = clone.getChildMeshes?.(false) ?? [];
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, newRow.id);
+    }
+    this.attachFieldRowMetadata(clone, newRow.id);
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'candidateRis',
+      clone as any,
+      childMeshes[0] ?? null,
+      'candidateRis',
+      markerType
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'candidateRis', markerType, 'duplicateCandidateRis');
+  }
+
+  private finishDuplicateUe(clone: AbstractMesh, oldRow: UeFieldRow): void {
+    const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const absPos = clone.getAbsolutePosition();
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
+    const newRow = this.fieldDomainStore.addUe({
+      ...(payload as any),
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
+      ownerMeshId: clone.uniqueId,
+    });
+    const childMeshes = clone.getChildMeshes?.(false) ?? [];
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, newRow.id);
+    }
+    this.attachFieldRowMetadata(clone, newRow.id);
+    this.registerSceneObjectForFieldRow(
+      newRow.id,
+      'ue',
+      clone as any,
+      childMeshes[0] ?? null,
+      'terminal',
+      'terminal'
+    );
+    this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'ue', 'terminal', 'duplicateUe');
   }
 
   // ===== [Patch 6.2] Find scene node by rowId =====
@@ -5757,6 +6331,30 @@ private __antennaPlaceableSeq = 0;
       this.scaleDragEndObserver = scaleGizmo.onDragEndObservable.add(() => {
         this.syncSelectedSceneObjectToFieldStore('scale');
       });
+    }
+  }
+
+  /** Sync ONE specific dragged owner (not the global "selected" pointer). */
+  private syncDraggedOwnerToFieldStore(
+    draggedOwner: AbstractMesh | TransformNode,
+    reason: 'position' | 'rotation' | 'scale' | 'manual'
+  ): void {
+    if (this.isApplyingFieldStoreToScene) return;
+    if (!this.scene || !draggedOwner) return;
+
+    const owner =
+      this.resolveSceneObjectOwner(draggedOwner as any) ?? draggedOwner;
+    const target =
+      owner instanceof AbstractMesh
+        ? this.getTransformTargetMesh(owner)
+        : (draggedOwner as any);
+    if (!target) return;
+
+    this.isApplyingSceneToFieldStore = true;
+    try {
+      this.syncSceneObjectToFieldStoreByTarget(target, reason);
+    } finally {
+      this.isApplyingSceneToFieldStore = false;
     }
   }
 
@@ -6782,99 +7380,10 @@ private __antennaPlaceableSeq = 0;
           });
         }
         
-        // ✅ RIGHT-CLICK HANDLER (button === 2)
-        if (pointerInfo.type === PointerEventTypes.POINTERDOWN && 
+        // ✅ RIGHT-CLICK is handled on mouseup by Stage B mouse navigation.
+        // This keeps a short right click opening the existing menu while a right-drag pans the camera.
+        if (pointerInfo.type === PointerEventTypes.POINTERDOWN &&
           pointerInfo.event.button === 2) {
-          
-          console.log('[RightClickMenu] RIGHT-CLICK detected, processing...');
-          
-          // [CRITICAL] Clear any existing Gizmo IMMEDIATELY
-          if (this.gizmoManager?.attachedMesh) {
-            if (!this.guardEditWrite('pointer:right-click detach gizmo')) return;
-            console.log('[RightClickMenu] Clearing existing Gizmo:', this.gizmoManager.attachedMesh.name);
-            this.gizmoManager.attachToMesh(null);
-            this.phase2AttachGizmo(null);
-          }
-          
-          // Perform pick to show menu for clicked mesh
-          const pickResult = this.scene.pick(this.scene.pointerX, this.scene.pointerY);
-          
-          // ✅ [DIAGNOSTICS] Log pick result
-          console.log('[RightClickMenu] Pick Result:', {
-            hit: pickResult.hit,
-            pickedMesh: pickResult.pickedMesh?.name ?? 'null',
-            pickedPoint: pickResult.pickedPoint?.toString() ?? 'null',
-            metadata: (pickResult.pickedMesh as any)?.metadata
-          });
-          
-          if (pickResult.hit && pickResult.pickedMesh) {
-            // Phase 1.5: debug probe (do not change behavior)
-            const probeOwner = this.resolveSceneObjectOwner(pickResult.pickedMesh as any);
-
-
-            const meshType = (pickResult.pickedMesh as any)?.metadata?.type;
-            if (meshType === 'ground' || meshType === 'floor' || pickResult.pickedMesh.name.toLowerCase().includes('ground')) {
-              console.log('[RightClickMenu] ⚠️  Ground mesh detected - ignoring right-click', {
-                meshName: pickResult.pickedMesh.name,
-                meshType
-              });
-              return;
-            }
-
-            const pickedMesh = pickResult.pickedMesh as AbstractMesh;
-            const owner = this.resolveSceneObjectOwner(pickedMesh as any);
-
-            const ownerMeta = (owner as any)?.metadata ?? {};
-            const ownerType = ownerMeta.type ?? null;
-            const isBuildingCandidate =
-              ownerType === 'building' ||
-              ownerMeta?.osmId != null ||
-              ownerMeta?.tags?.building != null ||
-              false;
-
-            if (isBuildingCandidate) {
-              console.log('[RightClickMenu] blocked for building', {
-                picked: pickedMesh?.name ?? null,
-                owner: (owner as any)?.name ?? null,
-                ownerType,
-                ownerMeta,
-              });
-
-              this.isMenuVisible = false;
-              this.isCurrentlyRightClick = false;
-              this.ctxMenuTargetMesh = null;
-              this.ctxMenuTargetUniqueId = null;
-              return;
-            }
-
-            this.setSelectedSceneObject(pickedMesh);
-            this.ctxMenuTargetMesh = owner as any;
-            this.ctxMenuTargetUniqueId = owner?.uniqueId ?? null;
-
-            console.log('[CTX][OwnerOnly]', {
-              picked: pickedMesh?.name ?? null,
-              owner: owner?.name ?? null,
-              ownerUid: (owner as any)?.uniqueId ?? null,
-            });
-            this.menuPosition = { 
-              x: this.scene.pointerX + 10, 
-              y: this.scene.pointerY
-            };
-            this.isMenuVisible = true;
-            this.isCurrentlyRightClick = true;
-            
-            console.log('[RightClickMenu] ✅ Menu should be visible now', {
-              visible: this.isMenuVisible,
-              mesh: this.selectedMesh.name,
-              position: this.menuPosition
-            });
-          } else {
-            console.log('[RightClickMenu] ⚠️  No mesh picked - right-click on empty space');
-            this.ctxMenuTargetMesh = null;
-            this.ctxMenuTargetUniqueId = null;
-          }
-          
-          // 🔒 CRITICAL: Return immediately to prevent Phase 2 processing
           return;
         }
         
@@ -7343,6 +7852,9 @@ private __antennaPlaceableSeq = 0;
 
     this.stageBKeyState = {};
     this.stageBInputBound = false;
+    this.stageBMouseDown = false;
+    this.stageBMouseButton = null;
+    this.stageBMouseDragged = false;
 
     console.log('[StageB][Input] unbound');
 
@@ -7350,9 +7862,9 @@ private __antennaPlaceableSeq = 0;
     const canvas = this.renderCanvas?.nativeElement;
     const handlers = (this as any)._stageBMouseHandlers;
     if (canvas && handlers) {
-      canvas.removeEventListener('mousedown', handlers.onMouseDown);
-      window.removeEventListener('mouseup', handlers.onMouseUp);
-      window.removeEventListener('mousemove', handlers.onMouseMove);
+      canvas.removeEventListener('pointerdown', handlers.onPointerDown, true);
+      window.removeEventListener('pointerup', handlers.onPointerUp, true);
+      window.removeEventListener('pointermove', handlers.onPointerMove, true);
       (this as any)._stageBMouseHandlers = null;
     }
 
@@ -7362,6 +7874,15 @@ private __antennaPlaceableSeq = 0;
       canvas.removeEventListener('wheel', wheelHandler);
       (this as any)._stageBWheelHandler = null;
     }
+
+    // -------------------- Remove Shift key handlers --------------------
+    const shiftHandlers = (this as any)._stageBShiftHandlers;
+    if (shiftHandlers) {
+      window.removeEventListener('keydown', shiftHandlers.onShiftDown);
+      window.removeEventListener('keyup', shiftHandlers.onShiftUp);
+      (this as any)._stageBShiftHandlers = null;
+    }
+    this.altHeld = false;
   }
 
   // -------------------- Stage B Runtime Init --------------------
@@ -7422,6 +7943,15 @@ private __antennaPlaceableSeq = 0;
     );
     this.fpsCamera.setTarget(new Vector3(center.x, center.y, center.z));
     this.fpsCamera.attachControl(canvas, true);
+
+    // Initialize orbit state from initial camera position and target
+    this.orbitTarget = new Vector3(center.x, center.y, center.z);
+    const orbitDiff = mirroredEye.subtract(this.orbitTarget);
+    this.orbitRadius = orbitDiff.length();
+    this.orbitBeta = Math.acos(Math.max(-1, Math.min(1, orbitDiff.y / this.orbitRadius)));
+    this.orbitAlpha = Math.atan2(orbitDiff.x, orbitDiff.z);
+    // Remove Babylon's built-in mouse input so custom left/right drag behavior works cleanly.
+    this.fpsCamera.inputs.removeByType('FreeCameraMouseInput');
     this.logCameraHeight('fpsCamera-created', this.fpsCamera);
 
     this.bindStageBInput();
@@ -7440,57 +7970,126 @@ private __antennaPlaceableSeq = 0;
     this.fpsCamera.applyGravity = false;
     this.fpsCamera.ellipsoid = new Vector3(1, 1.8, 1);
 
-    // -------------------- Mouse look (drag to rotate) --------------------
+    // -------------------- Mouse navigation --------------------
     
     if (canvas) {
-      const onMouseDown = (e: MouseEvent) => {
+      const onPointerDown = (e: PointerEvent) => {
         if (this.stage !== 'edit') return;
-        if (e.button !== 0) return; // left button only
+        if (e.button !== 0 && e.button !== 2) return; // left rotate, right pan
+        e.preventDefault();
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {}
         this.stageBMouseDown = true;
+        this.stageBMouseButton = e.button;
         this.stageBLastMouseX = e.clientX;
         this.stageBLastMouseY = e.clientY;
+        this.stageBMouseStartX = e.clientX;
+        this.stageBMouseStartY = e.clientY;
+        this.stageBMouseDragged = false;
+
+        if (e.button === 2 && this.isMenuVisible && !this.isPropertiesMode) {
+          this.closeContextMenu();
+        }
       };
 
-      const onMouseUp = () => {
+      const onPointerUp = (e: PointerEvent) => {
+        const wasRightClick =
+          this.stageBMouseDown &&
+          this.stageBMouseButton === 2 &&
+          e.button === 2;
+        const shouldOpenMenu =
+          wasRightClick &&
+          !this.stageBMouseDragged &&
+          this.stage === 'edit' &&
+          !this.isPropertiesMode;
+
         this.stageBMouseDown = false;
+        this.stageBMouseButton = null;
+
+        if (shouldOpenMenu) {
+          e.preventDefault();
+          this.openContextMenuFromScenePointer();
+        }
+
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {}
       };
 
-      const onMouseMove = (e: MouseEvent) => {
+      const onPointerMove = (e: PointerEvent) => {
         if (!this.stageBMouseDown) return;
         if (this.stage !== 'edit') return;
         if (!this.fpsCamera) return;
 
         const dx = e.clientX - this.stageBLastMouseX;
         const dy = e.clientY - this.stageBLastMouseY;
+        const totalDx = e.clientX - this.stageBMouseStartX;
+        const totalDy = e.clientY - this.stageBMouseStartY;
+
+        if ((totalDx * totalDx + totalDy * totalDy) > (this.stageBRightClickDragThreshold * this.stageBRightClickDragThreshold)) {
+          this.stageBMouseDragged = true;
+        }
 
         this.stageBLastMouseX = e.clientX;
         this.stageBLastMouseY = e.clientY;
 
-        // Yaw (左右)
-        this.fpsCamera.rotation.y -= dx * this.stageBMouseSensitivity;
+        e.preventDefault();
 
-        // Pitch (上下)，限制角度避免翻轉
-        const nextPitch = this.fpsCamera.rotation.x - dy * this.stageBMouseSensitivity;
-        const maxPitch = Math.PI / 2 - 0.01;
-        this.fpsCamera.rotation.x = Math.max(
-          -maxPitch,
-          Math.min(maxPitch, nextPitch)
-        );
+        if (this.stageBMouseButton === 0) {
+          // Left button: orbit around orbitTarget (Babylon Sandbox style)
+          // Skip orbit if an object is actively being dragged/rotated by gizmo or PointerDragBehavior
+          if (this.isObjectDragging || this.isGizmoDragging) return;
+
+          // Sync orbit state from current camera position before each drag step
+          const currDiff = this.fpsCamera.position.subtract(this.orbitTarget);
+          const currRadius = currDiff.length();
+          if (currRadius > 0.001) {
+            this.orbitRadius = currRadius;
+            this.orbitBeta = Math.acos(Math.max(-1, Math.min(1, currDiff.y / currRadius)));
+            this.orbitAlpha = Math.atan2(currDiff.x, currDiff.z);
+          }
+
+          this.orbitAlpha += dx * this.stageBOrbitSensitivity;
+          this.orbitBeta -= dy * this.stageBOrbitSensitivity;
+          this.orbitBeta = Math.max(0.01, Math.min(Math.PI - 0.01, this.orbitBeta));
+
+          const sinBeta = Math.sin(this.orbitBeta);
+          const cosBeta = Math.cos(this.orbitBeta);
+          const sinAlpha = Math.sin(this.orbitAlpha);
+          const cosAlpha = Math.cos(this.orbitAlpha);
+          this.fpsCamera.position = new Vector3(
+            this.orbitTarget.x + this.orbitRadius * sinBeta * sinAlpha,
+            this.orbitTarget.y + this.orbitRadius * cosBeta,
+            this.orbitTarget.z + this.orbitRadius * sinBeta * cosAlpha
+          );
+          this.fpsCamera.setTarget(this.orbitTarget);
+        } else if (this.stageBMouseButton === 2) {
+          // Right button: pan parallel to the ground plane (also keep orbitTarget in sync)
+          const yaw = this.fpsCamera.rotation.y;
+          const forward = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          const right = new Vector3(forward.z, 0, -forward.x);
+
+          const pan = right.scale(-dx * this.stageBMousePanSensitivity)
+            .add(forward.scale(dy * this.stageBMousePanSensitivity));
+          this.fpsCamera.position.addInPlace(pan);
+          this.orbitTarget.addInPlace(pan);
+        }
       };
 
-      canvas.addEventListener('mousedown', onMouseDown);
-      window.addEventListener('mouseup', onMouseUp);
-      window.addEventListener('mousemove', onMouseMove);
+      canvas.addEventListener('pointerdown', onPointerDown, true);
+      window.addEventListener('pointerup', onPointerUp, true);
+      window.addEventListener('pointermove', onPointerMove, true);
 
       // 存起來，unbind 時移除
       (this as any)._stageBMouseHandlers = {
-        onMouseDown,
-        onMouseUp,
-        onMouseMove,
+        onPointerDown,
+        onPointerUp,
+        onPointerMove,
       };
     }
 
-    // -------------------- Wheel zoom (FOV) --------------------
+    // -------------------- Wheel zoom (position-based, no max distance) --------------------
     const onWheel = (e: WheelEvent) => {
       if (this.stage !== 'edit') return;
       if (!this.fpsCamera) return;
@@ -7498,19 +8097,54 @@ private __antennaPlaceableSeq = 0;
       e.preventDefault();
       e.stopPropagation();
 
-      // deltaY < 0: zoom in, deltaY > 0: zoom out
-      const zoomStep = 0.03;
-      const minFov = 0.35;
-      const maxFov = 1.2;
-      const dir = e.deltaY < 0 ? -1 : 1;
+      // Sync current orbit state from camera position
+      const currDiff = this.fpsCamera.position.subtract(this.orbitTarget);
+      let radius = currDiff.length();
+      if (radius < 0.001) radius = 0.001;
+      const beta = Math.acos(Math.max(-1, Math.min(1, currDiff.y / radius)));
+      const alpha = Math.atan2(currDiff.x, currDiff.z);
 
-      const nextFov = this.fpsCamera.fov + dir * zoomStep;
-      this.fpsCamera.fov = Math.min(maxFov, Math.max(minFov, nextFov));
+      // deltaY > 0: zoom out, deltaY < 0: zoom in
+      const zoomDir = e.deltaY > 0 ? 1 : -1;
+      // Step is 10% of current radius for natural feel; no upper limit
+      const zoomStep = Math.max(0.5, radius * 0.1);
+      const newRadius = Math.max(0.5, radius + zoomDir * zoomStep);
+
+      this.orbitRadius = newRadius;
+      this.orbitAlpha = alpha;
+      this.orbitBeta = beta;
+      this.fpsCamera.position = new Vector3(
+        this.orbitTarget.x + newRadius * Math.sin(beta) * Math.sin(alpha),
+        this.orbitTarget.y + newRadius * Math.cos(beta),
+        this.orbitTarget.z + newRadius * Math.sin(beta) * Math.cos(alpha)
+      );
+      this.fpsCamera.setTarget(this.orbitTarget);
     };
 
     canvas.addEventListener('wheel', onWheel, { passive: false });
     (this as any)._stageBWheelHandler = onWheel;
 
+    // -------------------- Alt key: switch drag axis (XZ ↔ Y) --------------------
+    const onAltDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt' || this.altHeld) return;
+      e.preventDefault(); // prevent browser menu focus
+      this.altHeld = true;
+      // Switch to vertical drag if an object is selected in drag mode but not actively dragging
+      if (this.transformControlMode === 'drag' && this.movePointerDragOwner && !this.isObjectDragging) {
+        this.attachMovePointerDragBehavior(this.movePointerDragOwner, true);
+      }
+    };
+    const onAltUp = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt' || !this.altHeld) return;
+      this.altHeld = false;
+      // Switch back to XZ drag
+      if (this.transformControlMode === 'drag' && this.movePointerDragOwner && !this.isObjectDragging) {
+        this.attachMovePointerDragBehavior(this.movePointerDragOwner, false);
+      }
+    };
+    window.addEventListener('keydown', onAltDown);
+    window.addEventListener('keyup', onAltUp);
+    (this as any)._stageBShiftHandlers = { onShiftDown: onAltDown, onShiftUp: onAltUp };
 
     // 3) gizmo (Phase 2 safe init)
     if (!this.gizmoManager) {
@@ -7730,6 +8364,7 @@ private __antennaPlaceableSeq = 0;
   // 使用 Babylon 的 PointerObservable：只在 Stage B + placementMode != none 時攔截記錄
   (this as any)._phase4PickObserver = this.scene.onPointerObservable.add((pi) => {
     if (pi.type !== PointerEventTypes.POINTERDOWN) return;
+    if (pi.event.button !== 0) return;
     
     // Stage gate
     if (this.stage !== 'edit') return;
@@ -8049,7 +8684,19 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     // If user clicks gizmo handles, ignore (do not treat as object pick)
     if (this.isPhase2GizmoHandleMesh(picked)) return null;
 
-    const editableTypes = new Set(['obstacle', 'antenna', 'terminal', 'landscape', 'observeZone', 'customZone']);
+    // Include RIS / placeable markers — metadata.type for intelligent panel is 'ris', not 'intelligentPanel'.
+    const editableTypes = new Set([
+      'obstacle',
+      'antenna',
+      'terminal',
+      'landscape',
+      'observeZone',
+      'customZone',
+      'ris',
+      'intelligentPanel',
+      'antenna_placeable',
+      'ris_placeable',
+    ]);
     const resolvedOwner = this.resolveSceneObjectOwner(picked as any);
 
     const t = (resolvedOwner as any)?.metadata?.type ?? null;
@@ -8064,8 +8711,18 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
   private isPhase2EditableOwner(owner: AbstractMesh | null | undefined): boolean {
     if (!owner) return false;
     const t = (owner as any)?.metadata?.type ?? null;
-    return t === 'obstacle' || t === 'antenna' || t === 'terminal'
-        || t === 'landscape' || t === 'observeZone' || t === 'customZone';
+    return (
+      t === 'obstacle' ||
+      t === 'antenna' ||
+      t === 'terminal' ||
+      t === 'landscape' ||
+      t === 'observeZone' ||
+      t === 'customZone' ||
+      t === 'ris' ||
+      t === 'intelligentPanel' ||
+      t === 'antenna_placeable' ||
+      t === 'ris_placeable'
+    );
   }
 
   /** Attach gizmo at resolved scene owner root (same path as phase2). */
@@ -8148,6 +8805,32 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       }
     }
 
+    // Re-bind scale drag observers (same reason: new instance after scaleGizmoEnabled toggle).
+    // Also track isGizmoDragging to prevent orbit from firing during scale drag.
+    const scaleGizmoNew: any = this.gizmoManager.gizmos?.scaleGizmo;
+    if (scaleGizmoNew) {
+      if (this.scaleDragEndObserver && scaleGizmoNew.onDragEndObservable) {
+        scaleGizmoNew.onDragEndObservable.remove(this.scaleDragEndObserver);
+      }
+      if (scaleGizmoNew.onDragStartObservable) {
+        scaleGizmoNew.onDragStartObservable.add(() => { this.isGizmoDragging = true; });
+      }
+      if (scaleGizmoNew.onDragEndObservable) {
+        this.scaleDragEndObserver = scaleGizmoNew.onDragEndObservable.add(() => {
+          this.isGizmoDragging = false;
+          this.syncSelectedSceneObjectToFieldStore('scale');
+        });
+      }
+      // Increase scale gizmo sensitivity for more responsive scaling
+      const scaleSensitivity = 2;
+      try {
+        if (scaleGizmoNew.xGizmo) scaleGizmoNew.xGizmo.sensitivity = scaleSensitivity;
+        if (scaleGizmoNew.yGizmo) scaleGizmoNew.yGizmo.sensitivity = scaleSensitivity;
+        if (scaleGizmoNew.zGizmo) scaleGizmoNew.zGizmo.sensitivity = scaleSensitivity;
+        if (scaleGizmoNew.uniformScaleGizmo) scaleGizmoNew.uniformScaleGizmo.sensitivity = scaleSensitivity;
+      } catch { /* sensitivity property may not exist in all Babylon versions */ }
+    }
+
     this.phase2EditingOwner = owner;
     this.phase2EditingMesh = owner;
     this.selectedOwner = owner;
@@ -8180,6 +8863,44 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
 
   // -------------------- PointerDragBehavior helpers (XZ mesh-body drag) --------------------
 
+  /**
+   * Remove PointerDragBehavior from a duplicated root and all descendant meshes.
+   * Babylon's clone() deep-copies behaviors; those instances are not the component's
+   * `movePointerDragBehavior` and can drag the wrong transform or interfere with the original.
+   */
+  private stripClonedPointerDragBehaviors(root: TransformNode | AbstractMesh | null | undefined): void {
+    if (!root) return;
+
+    const nodes: Array<TransformNode | AbstractMesh> = [root];
+    // false → return ALL descendants recursively, so deeply nested behaviors are stripped too.
+    const childTransformNodes = root.getChildTransformNodes?.(false) ?? [];
+    const childMeshes = root.getChildMeshes?.(false) ?? [];
+
+    for (const node of childTransformNodes) {
+      if (!nodes.includes(node)) {
+        nodes.push(node);
+      }
+    }
+    for (const mesh of childMeshes) {
+      if (!nodes.includes(mesh)) {
+        nodes.push(mesh);
+      }
+    }
+
+    for (const node of nodes) {
+      const behaviors = [...(node.behaviors ?? [])];
+      for (const behavior of behaviors) {
+        if (behavior instanceof PointerDragBehavior) {
+          try {
+            node.removeBehavior(behavior);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+  }
+
   private detachMovePointerDragBehavior(): void {
     if (this.movePointerDragBehavior) {
       try {
@@ -8192,23 +8913,36 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       console.log('[TransformMode][Drag] detachMovePointerDragBehavior', { owner: this.movePointerDragOwner?.name ?? null });
       this.movePointerDragBehavior = null;
       this.movePointerDragOwner = null;
+      this.isObjectDragging = false;
     }
   }
 
-  private attachMovePointerDragBehavior(owner: AbstractMesh): void {
+  private attachMovePointerDragBehavior(owner: AbstractMesh, verticalMode = false): void {
     this.detachMovePointerDragBehavior();
 
-    const drag = new PointerDragBehavior({ dragPlaneNormal: new Vector3(0, 1, 0) });
+    // verticalMode (Alt held): drag along Y axis only; default: drag on XZ ground plane
+    const drag = verticalMode
+      ? new PointerDragBehavior({ dragAxis: new Vector3(0, 1, 0) })
+      : new PointerDragBehavior({ dragPlaneNormal: new Vector3(0, 1, 0) });
     drag.detachCameraControls = true;
+    // Owners may have a non-trivial local rotation (e.g. terminals/antennas with
+    // DEFAULT_*_ROT). Without this, Babylon rotates the drag plane/axis by the
+    // owner orientation and the drag direction becomes off-plane.
+    drag.useObjectOrientationForDragging = false;
 
+    drag.onDragStartObservable.add(() => { this.isObjectDragging = true; });
     drag.onDragEndObservable.add(() => {
-      this.syncSelectedSceneObjectToFieldStore('position');
+      this.isObjectDragging = false;
+      // Sync the EXACT node that was dragged, not whatever the global selection
+      // helpers think is "active". Otherwise dragging a clone could write to the
+      // original's row (or vice versa) when both share state.
+      this.syncDraggedOwnerToFieldStore(owner, 'position');
     });
 
     owner.addBehavior(drag);
     this.movePointerDragBehavior = drag;
     this.movePointerDragOwner = owner;
-    console.log('[TransformMode][Drag] attachMovePointerDragBehavior', { owner: owner.name });
+    console.log('[TransformMode][Drag] attachMovePointerDragBehavior', { owner: owner.name, verticalMode });
   }
 
   // -------------------- Transform control mode (mutual exclusion) --------------------
@@ -8228,8 +8962,8 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.phase2EditingOwner = owner;
     this.phase2EditingMesh = owner;
     this.selectedOwner = owner;
-    this.attachMovePointerDragBehavior(owner);
-    console.log('[TransformMode] enterDragMode → done', { owner: owner.name, mode: this.transformControlMode });
+    this.attachMovePointerDragBehavior(owner, this.altHeld);
+    console.log('[TransformMode] enterDragMode → done', { owner: owner.name, mode: this.transformControlMode, vertical: this.altHeld });
   }
 
   /** Right-click menu: open gizmo (rotate+scale only), detach drag. Delegates to phase2AttachGizmo for gizmo policy. */

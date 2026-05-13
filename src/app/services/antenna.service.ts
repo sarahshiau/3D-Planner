@@ -86,7 +86,7 @@ export class AntennaService {
   constructor(private http: HttpClient, private auth: AuthService) {}
 
   private getSession(): string {
-    return 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+    return 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
   }
 
   /** 取得天線列表 (GET) */
@@ -328,11 +328,17 @@ export class AntennaService {
       type: typeLabel,
       freqMHz: `${dto.band[0]} ~ ${dto.band[1]}`,
       network: dto.protocol,
-      count: (dto.availableFrequencies ?? []).length,
+      count: this.countPorts(dto),
       model: dto.model,
       vendor: dto.manufactor,
       property: dto.property,
     };
+  }
+
+  private countPorts(dto: AntennaApiDto): number {
+    return (dto.availableFrequencies ?? []).reduce((total, availableFrequency) => {
+      return total + (Array.isArray(availableFrequency.ports) ? availableFrequency.ports.length : 0);
+    }, 0);
   }
 
   // ===== [AP][WP-A1][API] getAntennaRawData =====

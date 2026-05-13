@@ -30,7 +30,7 @@ export const DEFAULT_EVALUATION_FUNC: BuilderEvaluationFunc = {
 // TODO: replace each section with real data incrementally after /storeTask is stable.
 export const STORETASK_SUCCESS_TEMPLATE = {
   taskid: '',
-  sessionid: 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad',
+  sessionid: 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af',
   taskName: '78館304_期末',
   createTime: '2026-03-10 10:44:48',
   addFixedBsNumber: 0,

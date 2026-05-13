@@ -166,7 +166,7 @@ export class AntennaManageModalComponent implements OnInit {
     // [B] Guard against double-click during upload
     if (this.uploading) return;
 
-    const session = 'son_session_c4e9d830-d01d-47fe-94bc-b491bc1009b3';
+    const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
     const { draft, file, sha256sum } = payload;
 
     // [C] Build and insert pending row for optimistic UI

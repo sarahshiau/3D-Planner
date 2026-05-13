@@ -77,7 +77,7 @@ export class PathlossModelManageModalComponent implements OnInit {
     this.loadingList = true;
 
     try {
-      const session = 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+      const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
       const list = await this.pathlossService.getList(session);
       const rows = list.map(dto => this.pathlossService.mapDtoToRow(dto));
 
@@ -211,7 +211,7 @@ export class PathlossModelManageModalComponent implements OnInit {
 
         this.customRows = [pendingRow, ...this.customRows];
 
-        const session = 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+        const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
         await this.pathlossService.addPathLossModel(manualPayload.draft, session);
 
         this.removePendingRow(pendingKey);
@@ -235,7 +235,7 @@ export class PathlossModelManageModalComponent implements OnInit {
 
         this.customRows = [pendingRow, ...this.customRows];
 
-        const session = 'son_session_8e1f1a2e-f3ff-43ed-bba8-9e60d26960ad';
+        const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
         const calculateRes = await this.pathlossService.calculateFromFile(session, {
           file: importPayload.file,
           name: importPayload.name,

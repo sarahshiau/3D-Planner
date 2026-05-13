@@ -1,7 +1,15 @@
+:host {
+  display: block;
+  height: calc(100vh - 48px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: #0b1020;
+}
+
 .page {
   padding: 16px;
   background: #0b1020;
-  min-height: calc(100vh - 56px); // 若 top-bar 佔高，可自行調
+  min-height: 100%;
   color: #fff;
 }
 
