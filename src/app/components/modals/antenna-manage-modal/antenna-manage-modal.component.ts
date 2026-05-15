@@ -4,6 +4,7 @@ import { AntennaRow as AntennaRowModel } from '../../../models/antenna/antenna.u
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaAddConfirmPayload } from '../antenna-add-modal/antenna-add-modal.component';
 import { AlertService } from 'src/app/services/alert.service';
+import { AuthService } from 'src/app/services/auth.service';
 export type AntennaRow = Omit<AntennaRowModel, 'id' | 'property'> & {
   id?: number;
   property?: string;
@@ -28,9 +29,12 @@ export class AntennaManageModalComponent implements OnInit {
 
   systemRows: AntennaRow[] = [];
   customRows: AntennaRow[] = [];
+  page = 1;
+  pageSize = 8;
 
   patternOpen = false;
   patternAntenna: AntennaRow | null = null;
+  patternModalKey = 0;
 
   // 編輯 modal 狀態
   editOpen = false;
@@ -46,12 +50,25 @@ export class AntennaManageModalComponent implements OnInit {
   return this.preset === 'custom';
   }
 
-  get currentRows(): AntennaRow[] {
+  get currentRowsAll(): AntennaRow[] {
     return this.isCustom ? this.customRows : this.systemRows;
   }
 
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.currentRowsAll.length / this.pageSize));
+  }
+
+  get currentRows(): AntennaRow[] {
+    const start = (this.page - 1) * this.pageSize;
+    return this.currentRowsAll.slice(start, start + this.pageSize);
+  }
+
   
-  constructor(private antennaService: AntennaService, private alertService: AlertService) {}
+  constructor(
+    private antennaService: AntennaService,
+    private alertService: AlertService,
+    private auth: AuthService
+  ) {}
 
   ngOnInit(): void {
     this.refresh();
@@ -79,6 +96,7 @@ export class AntennaManageModalComponent implements OnInit {
 
         this.systemRows = rows.filter(r => r.property === 'default');
         this.customRows = rows.filter(r => r.property === 'customized');
+        this.clampPage();
       },
       error: (err) => {
         console.error('[AntennaManageModal] refresh failed', err);
@@ -137,21 +155,62 @@ export class AntennaManageModalComponent implements OnInit {
 
   onPresetChange(next: PresetType): void {
     this.preset = next;
+    this.page = 1;
+  }
+
+  prevPage(): void {
+    if (this.page <= 1) return;
+    this.page--;
+  }
+
+  nextPage(): void {
+    if (this.page >= this.totalPages) return;
+    this.page++;
+  }
+
+  private clampPage(): void {
+    if (this.page > this.totalPages) this.page = this.totalPages;
+    if (this.page < 1) this.page = 1;
   }
 
   onView(row: AntennaRow): void {
-    console.log('[AntennaManageModal] view clicked', row);
+    const resolved = this.resolveDisplayedRow(row);
+    console.log('[AntennaManageModal] view clicked', {
+      clicked: this.toDebugRow(row),
+      resolved: this.toDebugRow(resolved),
+      visibleOrder: this.currentRowsAll.map(item => this.toDebugRow(item)),
+    });
 
-    this.patternAntenna = row;
-    this.patternOpen = true;
+    this.patternOpen = false;
+    this.patternAntenna = null;
 
-    console.log('[AntennaManageModal] open pattern modal, antenna=', row.name);
+    queueMicrotask(() => {
+      this.patternAntenna = { ...resolved };
+      this.patternModalKey += 1;
+      this.patternOpen = true;
+      console.log('[AntennaManageModal] open pattern modal, antenna=', resolved.name);
+    });
   }
 
   closePattern(): void {
     console.log('[AntennaManageModal] close pattern modal');
     this.patternOpen = false;
     this.patternAntenna = null;
+  }
+
+  private resolveDisplayedRow(row: AntennaRow): AntennaRow {
+    const rowId = row.id == null ? null : Number(row.id);
+    if (rowId != null && Number.isFinite(rowId)) {
+      const matched = this.currentRowsAll.find(item => Number(item.id) === rowId);
+      if (matched) return matched;
+    }
+
+    return row;
+  }
+
+  private toDebugRow(row: AntennaRow | null): { id: number | undefined; name: string | undefined } | null {
+    if (!row) return null;
+    return { id: row.id, name: row.name };
   }
 
   closeAdd(): void {
@@ -166,13 +225,14 @@ export class AntennaManageModalComponent implements OnInit {
     // [B] Guard against double-click during upload
     if (this.uploading) return;
 
-    const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+    const session = this.auth.getSessionInfo();
     const { draft, file, sha256sum } = payload;
 
     // [C] Build and insert pending row for optimistic UI
     const pending = this.buildPendingRowFromDraft(draft as any);
     const pendingKey = pending.__uiKey!;
     this.customRows = [pending, ...this.customRows];
+    this.page = 1;
 
     // [D] Set uploading flag
     this.uploading = true;
@@ -317,4 +377,3 @@ onEditConfirm(draft: AntennaUpsertDraft): void {
   }
 
 }
-

@@ -76,25 +76,25 @@
   overflow-y: auto;
   overflow-x: hidden;
 
-  scrollbar-width: auto;
-  scrollbar-color: #8d8d8d #efefef;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 255, 232, 0.42) transparent;
 }
 .modal-body::-webkit-scrollbar {
-  width: 14px;
+  width: 6px;
 }
 
 .modal-body::-webkit-scrollbar-track {
-  background: #efefef;
+  background: transparent;
 }
 
 .modal-body::-webkit-scrollbar-thumb {
-  background: #8d8d8d;
-  border-radius: 8px;
-  border: 2px solid #efefef;
+  background: rgba(128, 255, 232, 0.42);
+  border-radius: 6px;
+  border: 0;
 }
 
 .modal-body::-webkit-scrollbar-thumb:hover {
-  background: #767676;
+  background: rgba(128, 255, 232, 0.68);
 }
 
 .form-grid {

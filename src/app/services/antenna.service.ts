@@ -76,7 +76,7 @@ const LEGACY_ANTENNA_MOCK: any[] = [
 
 @Injectable({ providedIn: 'root' })
 export class AntennaService {
-  private readonly apiUrl = '/son';
+  private readonly apiUrl = `${environment.apiUrl}/son`;
   private readonly _mockDb$ = new BehaviorSubject<AntennaApiDto[]>(
     typeof structuredClone === 'function'
       ? structuredClone(MOCK_ANTENNAS)
@@ -86,7 +86,7 @@ export class AntennaService {
   constructor(private http: HttpClient, private auth: AuthService) {}
 
   private getSession(): string {
-    return 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+    return this.auth.getSessionInfo();
   }
 
   /** 取得天線列表 (GET) */

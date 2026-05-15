@@ -1,8 +1,9 @@
 import { Component, ChangeDetectorRef } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
+import { Router } from '@angular/router';
 import { TranslationService } from '../../services/translation.service';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog.component';
-import { LogoutApiService } from '../../services/logout-api.service';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-top-bar',
@@ -10,7 +11,9 @@ import { LogoutApiService } from '../../services/logout-api.service';
   styleUrls: ['./top-bar.component.scss']
 })
 export class TopBarComponent {
-  username = 'XXX';
+  get username(): string {
+    return this.auth.getUserId() || 'User';
+  }
 
   isTopbarPanelOpen = false;
   isAntennaManageOpen = false;
@@ -27,7 +30,8 @@ export class TopBarComponent {
     public translation: TranslationService,
     private cdr: ChangeDetectorRef,
     private dialog: MatDialog,
-    private logoutApi: LogoutApiService
+    public auth: AuthService,
+    private router: Router
   ) {}
 
   toggleTopbarPanel(): void {
@@ -92,11 +96,28 @@ export class TopBarComponent {
 
       if (!confirmed) return;
 
-      // Stub：只打 request + log，不清 token、不導頁、不關 modal
-      this.logoutApi.logout().subscribe((res) => {
-        console.log('[TopBar] logout stub response =', res);
+      this.auth.logout().subscribe({
+        next: (res) => {
+          console.log('[TopBar] logout response =', res);
+          this.router.navigate(['/login']);
+        },
+        error: (err) => {
+          console.warn('[TopBar] logout failed, clear local auth anyway', err);
+          this.auth.clearState();
+          this.router.navigate(['/login']);
+        }
       });
     });
+  }
+
+  openAntennaPattern(antennaName: string): void {
+    this.patternAntennaName = antennaName;
+    this.isAntennaPatternOpen = true;
+  }
+
+  closeAntennaPattern(): void {
+    this.isAntennaPatternOpen = false;
+    this.patternAntennaName = null;
   }
 
   switchLang(lang: 'zh' | 'en') {

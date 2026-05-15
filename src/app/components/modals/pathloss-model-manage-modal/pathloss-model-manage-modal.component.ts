@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { PathLossModelService } from '../../../services/pathloss-model.service';
 import { AlertService } from 'src/app/services/alert.service';
+import { AuthService } from 'src/app/services/auth.service';
 import {
   PathLossModelRow,
   UpdatePathLossModelPayload,
@@ -43,9 +44,15 @@ export class PathlossModelManageModalComponent implements OnInit {
 
   // ✅ system 分頁：第一頁 8 筆、第二頁 2 筆
   pageSizeSystem = 8;
+  pageSizeCustom = 8;
   systemPage = 1;
+  customPage = 1;
 
-  constructor(private pathlossService: PathLossModelService, private alertService: AlertService) {}
+  constructor(
+    private pathlossService: PathLossModelService,
+    private alertService: AlertService,
+    private auth: AuthService
+  ) {}
 
   get isCustom(): boolean {
     return this.preset === 'custom';
@@ -55,13 +62,24 @@ export class PathlossModelManageModalComponent implements OnInit {
     return Math.max(1, Math.ceil(this.systemRows.length / this.pageSizeSystem));
   }
 
-  get systemPageRows(): PathlossRow[] {
-    const start = (this.systemPage - 1) * this.pageSizeSystem;
-    return this.systemRows.slice(start, start + this.pageSizeSystem);
+  get customTotalPages(): number {
+    return Math.max(1, Math.ceil(this.customRows.length / this.pageSizeCustom));
+  }
+
+  get currentPage(): number {
+    return this.isCustom ? this.customPage : this.systemPage;
+  }
+
+  get currentTotalPages(): number {
+    return this.isCustom ? this.customTotalPages : this.systemTotalPages;
   }
 
   get currentRows(): PathlossRow[] {
-    return this.isCustom ? this.customRows : this.systemPageRows;
+    const page = this.isCustom ? this.customPage : this.systemPage;
+    const pageSize = this.isCustom ? this.pageSizeCustom : this.pageSizeSystem;
+    const rows = this.isCustom ? this.customRows : this.systemRows;
+    const start = (page - 1) * pageSize;
+    return rows.slice(start, start + pageSize);
   }
 
   trackByRow = (_: number, row: PathlossRow): string | number => {
@@ -77,7 +95,7 @@ export class PathlossModelManageModalComponent implements OnInit {
     this.loadingList = true;
 
     try {
-      const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+      const session = this.auth.getSessionInfo();
       const list = await this.pathlossService.getList(session);
       const rows = list.map(dto => this.pathlossService.mapDtoToRow(dto));
 
@@ -86,6 +104,9 @@ export class PathlossModelManageModalComponent implements OnInit {
 
       if (this.systemPage > this.systemTotalPages) {
         this.systemPage = this.systemTotalPages;
+      }
+      if (this.customPage > this.customTotalPages) {
+        this.customPage = this.customTotalPages;
       }
     } catch (error) {
       console.error('[PathlossManageModal] refresh failed', error);
@@ -104,14 +125,27 @@ export class PathlossModelManageModalComponent implements OnInit {
   onPresetChange(next: PresetType): void {
     this.preset = next;
     if (this.preset === 'system') this.systemPage = 1;
+    if (this.preset === 'custom') this.customPage = 1;
   }
 
-  prevSystemPage(): void {
+  prevPage(): void {
+    if (this.isCustom) {
+      if (this.customPage <= 1) return;
+      this.customPage--;
+      return;
+    }
+
     if (this.systemPage <= 1) return;
     this.systemPage--;
   }
 
-  nextSystemPage(): void {
+  nextPage(): void {
+    if (this.isCustom) {
+      if (this.customPage >= this.customTotalPages) return;
+      this.customPage++;
+      return;
+    }
+
     if (this.systemPage >= this.systemTotalPages) return;
     this.systemPage++;
   }
@@ -210,8 +244,9 @@ export class PathlossModelManageModalComponent implements OnInit {
         };
 
         this.customRows = [pendingRow, ...this.customRows];
+        this.customPage = 1;
 
-        const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+        const session = this.auth.getSessionInfo();
         await this.pathlossService.addPathLossModel(manualPayload.draft, session);
 
         this.removePendingRow(pendingKey);
@@ -234,8 +269,9 @@ export class PathlossModelManageModalComponent implements OnInit {
         };
 
         this.customRows = [pendingRow, ...this.customRows];
+        this.customPage = 1;
 
-        const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+        const session = this.auth.getSessionInfo();
         const calculateRes = await this.pathlossService.calculateFromFile(session, {
           file: importPayload.file,
           name: importPayload.name,

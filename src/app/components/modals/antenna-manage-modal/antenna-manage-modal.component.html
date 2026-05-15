@@ -61,6 +61,10 @@
         </thead>
 
         <tbody>
+          <tr *ngIf="!loadingList && currentRows.length === 0">
+            <td class="table-empty" [attr.colspan]="isCustom ? 9 : 8">無任何資料</td>
+          </tr>
+
           <tr *ngFor="let r of currentRows; trackBy: trackByRow">
             <td class="col-name">
               <span *ngIf="r.__uiStatus !== 'uploading'">{{ r.name }}</span>
@@ -90,17 +94,17 @@
       </div>
     </div>
 
-    <!-- Footer (先做簡單頁碼，之後接 API 再改) -->
-    <!-- <div class="modal-footer">
-      <button class="pager-btn" type="button" disabled>&lt;</button>
-      <span class="pager-current">1</span>
-      <button class="pager-btn" type="button" disabled>&gt;</button>
-    </div> -->
+    <!-- Footer / Pager -->
+    <div class="modal-footer">
+      <button class="pager-btn" type="button" (click)="prevPage()" [disabled]="page <= 1">&lt;</button>
+      <span class="pager-current">{{ page }}</span>
+      <button class="pager-btn" type="button" (click)="nextPage()" [disabled]="page >= totalPages">&gt;</button>
+    </div>
   </div>
 </div>
 
 <app-antenna-pattern-modal
-  *ngIf="patternOpen && patternAntenna"
+  *ngIf="patternOpen && patternAntenna && patternModalKey"
   [antenna]="patternAntenna"
   (close)="closePattern()"
 ></app-antenna-pattern-modal>

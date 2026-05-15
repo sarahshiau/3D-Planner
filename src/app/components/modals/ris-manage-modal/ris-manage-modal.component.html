@@ -68,6 +68,10 @@
         </thead>
         
         <tbody>
+          <tr *ngIf="!loadingList && currentRows.length === 0">
+            <td class="table-empty" [attr.colspan]="isCustom ? 11 : 10">無任何資料</td>
+          </tr>
+
           <tr *ngFor="let r of currentRows">
             <td class="col-name">
               {{ r.name }}
@@ -96,9 +100,9 @@
 
     <!-- Footer -->
     <div class="modal-footer">
-      <button class="pager-btn" type="button" disabled>&lt;</button>
-      <span class="pager-current">1</span>
-      <button class="pager-btn" type="button" disabled>&gt;</button>
+      <button class="pager-btn" type="button" (click)="prevPage()" [disabled]="page <= 1">&lt;</button>
+      <span class="pager-current">{{ page }}</span>
+      <button class="pager-btn" type="button" (click)="nextPage()" [disabled]="page >= totalPages">&gt;</button>
     </div>
   </div>
 </div>

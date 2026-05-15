@@ -3,6 +3,7 @@ import { AfterViewInit, Component, EventEmitter, Input, Output, computed, effect
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RightPanelType } from '../../EditScene.component';
 import { HttpClient } from '@angular/common/http';
+import { environment } from 'src/environments/environment';
 
 // Import ResultDataService and related types
 import { CommonModule } from '@angular/common';
@@ -477,7 +478,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       }
 
       this.http
-        .get(`/son/getPathLossModel/${session}`)
+        .get(`${environment.apiUrl}/son/getPathLossModel/${session}`)
         .subscribe({
           next: (res: any) => {
             if (this.DEBUG_RIGHT_SIDEBAR) { console.log('[PathLoss] list result:', res); }
@@ -2836,4 +2837,3 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     }
   }
 }
-

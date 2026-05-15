@@ -1,14 +1,14 @@
 openapi: 3.0.3
 
 info:
-  title: Athena Planning API (Hybrid — Legacy URL + v2 Payload)
-  version: 1.x-hybrid-2026-05-04
+  title: Athena Planning API (v2 Payload)
+  version: "2.0"
   description: |
-    **Hybrid scope（per leader alignment 2026-05-04）：**
+    **Scope：**
     - **舊版 URL + 舊版流程**保留（endpoint name 不動）
-    - **Path parameter 命名統一 camelCase**（`{id}` / `{taskId}` / `{sessionId}` / `{antennaId}` / `{risId}` / `{profileId}` / `{userlogId}`）
+    - **Path parameter 命名統一 camelCase**（`{id}` / `{sessionId}` / `{taskId}` / `{antennaId}` / `{risId}` / `{profileId}` / `{userlogId}`）
+    - **參數順序規則**：`sessionId` 永遠在 `taskId` 前面（URL path / body 皆同）
     - **新版 v2 input / output payload**（body / response 用 v2 命名 + 真實 example value）
-    - **新版 v2 DB schema**（49 → 37 表）
     - **砍掉 ~100 個 deprecated 欄位**
 
     **HTTP Status code 規範：**
@@ -24,12 +24,6 @@ info:
     - `500` Server 內部錯誤
     - `503` 計算中 / 暫時無法服務
 
-    完整 v2 payload structure 詳見：
-    - `docs/api/api-input-payload-v2.md`
-    - `docs/api/api-output-payload-v2.md`
-    - `docs/api/api-heatmap-payload.md`
-    - `docs/api/api-fields-to-remove.md`
-
 servers:
   - url: http://192.168.145.29:3000
     description: Backhaul server
@@ -38,9 +32,9 @@ servers:
 
 tags:
   - { name: Session, description: 登入 / 登出 }
-  - { name: Task, description: "任務 CRUD（含 4 case 流程：storeTask 保留 1 endpoint 4 case 解析）" }
-  - { name: Compute, description: "計算（calculate / simulation / coverageHoleOptimise / progress / completeCalcResult）" }
-  - { name: Floor, description: 樓層圖管理 }
+  - { name: Task, description: "任務管理" }
+  - { name: Compute, description: "計算模式" }
+  - { name: Floor, description: 樓層底圖管理 }
   - { name: Heatmap, description: 熱力圖 }
   - { name: Library — PathLoss, description: 路徑損耗模型 }
   - { name: Library — Obstacle, description: 障礙物材料 }
@@ -112,16 +106,14 @@ paths:
       summary: 編輯場域頁面存檔功能，儲存未運算專案
       operationId: storeTask
       description: |
-        **4 case 流程保留**（per leader 對齊 2026-05-04，不拆 endpoint）：
+        單一 endpoint 處理所有儲存情境，前端透過 `action` 欄位明確告知意圖：
 
-        | Case | 條件 | 業務情境 |
-        |------|------|---------|
-        | 00 | `taskName` 不存在 + `taskId === ''` | 創建新專案 |
-        | 01 | `taskName` 不存在 + `taskId !== ''` | 新的 group 存專案（修改名稱 → 新 group + `updateFloorImage = 1`）|
-        | 10 | `taskName` 存在 + `taskId === ''` | 舊的 group 存專案（編輯→另存新檔，前端按鈕已移除，**dead code**）|
-        | 11 | `taskName` 存在 + `taskId !== ''` | 更新當前專案（編輯→覆蓋，**預設 case**）|
-
-        後端用 `(taskNameExistInMySQL, taskId !== '')` 解析 case。前端送相同 schema。
+        | action | 業務情境 |
+        |--------|---------|
+        | `create` | 創建全新專案（新 task + 新 group） |
+        | `storeAsNew` | 存進新 group（修改名稱 → 新 group） |
+        | `storeAsCopy` | 在既有 group 底下多存一份 |
+        | `update` | 更新當前專案（覆蓋，**預設 case**） |
       requestBody:
         required: true
         content:
@@ -142,20 +134,20 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "taskName has unacceptable characters in /storeTask API", statusCode: "400_001" }
+              example: { msg: "taskName has unacceptable characters in /storeTask API" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500':
-          description: Server 錯誤（DB / Redis 寫入失敗）
+          description: Server 錯誤
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "mysql insert Error occurs in /storeTask API", statusCode: "500_001" }
+              example: { msg: "Server error in /storeTask API" }
 
   /son/calculate:
     post:
       tags: [Compute]
-      summary: 計算 (Planning) — MCTS 搜尋最佳 BS / RIS 配置
+      summary: 規劃模式 (Planning)
       operationId: calculate
       requestBody:
         required: true
@@ -179,7 +171,7 @@ paths:
   /son/simulation:
     post:
       tags: [Compute]
-      summary: 模擬 (Simulation) — 固定 BS 位置只跑效能評估
+      summary: 模擬模式 (Simulation)
       operationId: simulation
       requestBody:
         required: true
@@ -203,24 +195,23 @@ paths:
   /son/coverageHoleOptimise:
     post:
       tags: [Compute]
-      summary: Coverage hole 優化 — 補強既有網路弱覆蓋區域
+      summary: Coverage hole 優化模式
       operationId: coverageHoleOptimise
       description: |
         針對既有 task 的弱覆蓋 / handover / 干擾區域，產生補強 BS 候選位置。
-        後端用 `isOptimize=true` 進入 coverage hole 優化模式（pre-processing → centroid ± std dev → 5 個候選 BS）。
 
-        **Body 結構跟 `/calculate` 完全不同** —— 不是 `TaskInputPayload`，而是 `{userId, taskId, sessionId, goal}` 4 fields。
+        **Body 結構跟 `/calculate` 完全不同** —— 不是 `TaskInputPayload`，而是 `{userId, sessionId, taskId, goal}` 4 fields。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [userId, taskId, sessionId, goal]
+              required: [userId, sessionId, taskId, goal]
               properties:
                 userId:    { type: string, example: "henry" }
-                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
                 sessionId: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" }
+                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
                 goal:
                   type: object
                   required: [InterferenceZone, WeakAndDeadZone, HandoverZone]
@@ -230,8 +221,8 @@ paths:
                     HandoverZone:      { type: boolean, example: false }
             example:
               userId: "henry"
-              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
               sessionId: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e"
+              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
               goal: { InterferenceZone: true, WeakAndDeadZone: true, HandoverZone: false }
       responses:
         '200':
@@ -249,34 +240,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "Task not found: task_henry_a3f947b5-...", statusCode: "404_001" }
+              example: { msg: "Task not found: task_henry_a3f947b5-..." }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /son/storeResult:
     post:
       tags: [Task]
-      summary: 永久化計算結果（Redis → MySQL）
+      summary: 儲存計算結果
       operationId: storeResult
       description: |
-        Body 4 個 required fields。
-        後端用 `sessionId` 從 Redis 拉 user ID 跟 body `userId` 比對，**雙重驗證防 session hijack**（mismatch → 401）。
+        Body 4 個 required fields。userId 與 session 綁定的使用者不符時回 403。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [userId, taskId, sessionId, taskName]
+              required: [userId, sessionId, taskId, taskName]
               properties:
                 userId:    { type: string, example: "henry" }
-                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
                 sessionId: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" }
+                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
                 taskName:  { type: string, example: "demo1_1" }
             example:
               userId: "henry"
-              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
               sessionId: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e"
+              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
               taskName: "demo1_1"
       responses:
         '200':
@@ -291,12 +281,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MsgResponse' }
               example: { msg: "store result successfully but duplicate." }
-        '401':
-          description: Session 過期 / userId mismatch（雙重驗證失敗）
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "userId mismatch in /storeResult API.", statusCode: "401_002" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
@@ -312,15 +298,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [userId, taskId, sessionId]
+              required: [userId, sessionId, taskId]
               properties:
                 userId:    { type: string, example: "henry" }
-                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
                 sessionId: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" }
+                taskId:    { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
             example:
               userId: "henry"
-              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
               sessionId: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e"
+              taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
       responses:
         '200': { description: "刪除成功（empty body）" }
         '201': { description: "刪除成功，有實際資料被移除（empty body）" }
@@ -329,14 +315,14 @@ paths:
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
-  /son/progress/{taskId}/{sessionId}:
+  /son/progress/{sessionId}/{taskId}:
     get:
       tags: [Compute]
       summary: 輪詢計算進度
       operationId: getProgress
       parameters:
-        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
+        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
       responses:
         '200':
           description: 當前進度（百分比 0~100 + index）
@@ -353,14 +339,14 @@ paths:
         '500': { $ref: '#/components/responses/ServerError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
-  /son/completeCalcResult/{taskId}/{sessionId}:
+  /son/completeCalcResult/{sessionId}/{taskId}:
     get:
       tags: [Compute]
-      summary: 取得完整計算結果（從 Redis）
+      summary: 取得完整計算結果
       operationId: getCompleteCalcResult
       parameters:
-        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
+        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
       responses:
         '200':
           description: 完整計算結果（v2 payload Phase 1 結構）
@@ -374,10 +360,9 @@ paths:
   /son/taskList/{id}/{sessionId}:
     get:
       tags: [Task]
-      summary: 取得使用者任務列表
+      summary: 取得使用者 進行中/未完成 的任務列表
       operationId: getTaskList
       description: |
-        資料來自 progress 資料夾 + 記憶體 taskQueue（**不是 MySQL**）。
         Item 含 `progress` / `index`（stringified），無 `groupId` / `finishTime` / `result`。
       parameters:
         - { name: id,        in: path, required: true, schema: { type: string, example: "henry" }, description: User ID }
@@ -399,7 +384,7 @@ paths:
   /son/history/{id}/{sessionId}:
     get:
       tags: [Task]
-      summary: 取得歷史記錄
+      summary: 取得使用者 已完成 的任務列表
       operationId: getHistory
       description: |
         Response 包在 `{history: [...]}` wrapper 下，每個 item 是 task group（含 nested `groupTask` array — 同 groupId 的多個版本）。
@@ -436,7 +421,7 @@ paths:
       summary: 取得任務名稱 + groupId 列表
       operationId: getTaskNameGroupList
       description: |
-        Response 包在 `{taskNameGroupList: [...]}` wrapper（per son.js handler）。
+        Response 包在 `{taskNameGroupList: [...]}` wrapper。
       parameters:
         - { name: id,        in: path, required: true, schema: { type: string, example: "henry" } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -475,9 +460,8 @@ paths:
         - `result = 1`：有計算結果（`/storeResult` 存入），前端渲染**計算結果頁**
 
         **⚠️ v1 vs v2 結構差異 ——**
-        - **v1 son.js**（現況）：top-level `5GOutput` / `WiFiOutput` 跟 `input` 平輩
-        - **v2 target**（本 swagger 描述）：nested `output: { "5G", WiFi }` 結構
-        - hybrid migration 過程中前端會看到 v1 shape，refactor 後改 v2
+        - **v1**（現況）：top-level `5GOutput` / `WiFiOutput` 跟 `input` 平輩
+        - **v2**（本 swagger 描述）：nested `output: { "5G", WiFi }` 結構
       parameters:
         - { name: id,        in: path, required: true, schema: { type: string, example: "henry" } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -502,7 +486,6 @@ paths:
       description: |
         **Multi-file upload** —— 一次上傳多張樓層圖（`mapImage_0` / `mapImage_1` / `mapImage_2` 各為一個檔案 field），
         per-floor metadata 用 array 形式。
-        後端儲存路徑：`/srv/self-planning-data/floorImg/{userId}/{groupId}/{taskId}/`
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
       requestBody:
@@ -532,49 +515,36 @@ paths:
               schema:
                 type: object
                 properties:
-                  statusCode: { type: string, example: "200" }
-                  msg:        { type: string, example: "Successfully uploaded 3 floor images" }
-              example: { statusCode: "200", msg: "Successfully uploaded 3 floor images" }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '413': { $ref: '#/components/responses/PayloadTooLarge' }
-        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
-        '422': { $ref: '#/components/responses/UnprocessableEntity' }
-        '500': { $ref: '#/components/responses/ServerError' }
-
-  /son/getFloorInfo/{sessionId}/{taskId}:
-    get:
-      tags: [Floor]
-      summary: 取得樓層資訊
-      operationId: getFloorInfo
-      description: |
-        Response 包在 `{floorInfo: [...]}` wrapper 下。
-      parameters:
-        - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
-        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
-      responses:
-        '200':
-          description: 樓層資訊
+                  msg: { type: string, example: "Successfully uploaded 3 floor images" }
+              example: { msg: "Successfully uploaded 3 floor images" }
+        '400':
+          description: |
+            請求參數驗證失敗，`statusCode` 細分如下：
+            | statusCode | 說明 |
+            |------------|------|
+            | `400_001` | 缺少 floorId |
+            | `400_002` | 缺少 floorName |
+            | `400_003` | 缺少 ceilingMaterialId |
+            | `400_004` | 缺少 floorMaterialId |
+            | `400_005` | 缺少 sha256sum 或 SHA256 校驗不一致 |
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  floorInfo:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        floorId:           { type: integer, example: 0 }
-                        floorName:         { type: string,  example: "大廳" }
-                        ceilingMaterialId: { type: integer, example: 2 }
-                        floorMaterialId:   { type: integer, example: 2 }
-              example:
-                floorInfo:
-                  - { floorId: 0, floorName: "大廳",   ceilingMaterialId: 2, floorMaterialId: 2 }
-                  - { floorId: 1, floorName: "辦公室", ceilingMaterialId: 2, floorMaterialId: 2 }
-                  - { floorId: 2, floorName: "倉庫",   ceilingMaterialId: 2, floorMaterialId: 2 }
+                  statusCode: { type: string, example: "400_001" }
+                  msg:        { type: string, example: "Request body is missing a param: floorId" }
+              examples:
+                missing_floorId:
+                  value: { statusCode: "400_001", msg: "Request body is missing a param: floorId" }
+                missing_floorName:
+                  value: { statusCode: "400_002", msg: "Request body is missing a param: floorName" }
+                sha256_mismatch:
+                  value: { statusCode: "400_005", msg: "SHA256 encryption mismatch" }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /son/getFloorImage/{sessionId}/{taskId}:
@@ -612,15 +582,15 @@ paths:
 
   # ═════════════════════════ Heatmap ═════════════════════════
 
-  /son/getHeatmap/{taskId}/{sessionId}:
+  /son/getHeatmap/{sessionId}/{taskId}:
     get:
       tags: [Heatmap]
-      summary: 取得 heatmap（v2 獨立 API，從 historyDetail 拆出）
+      summary: 取得 heatmap（獨立 API，從 completeCalcResult & historyDetail 拆出）
       operationId: getHeatmap
       description: 完整 spec 詳見 `api-heatmap-payload.md`。
       parameters:
-        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
+        - { name: taskId,    in: path, required: true, schema: { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" } }
       responses:
         '200':
           description: Heatmap 資料
@@ -659,14 +629,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "PathLoss model with name 'my_office_5g' already exists.", statusCode: "409_001" }
+              example: { msg: "PathLoss model with name 'my_office_5g' already exists." }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /son/getPathLossModel/{sessionId}:
     get:
       tags: [Library — PathLoss]
-      summary: 取得使用者可見的路徑損耗模型清單
+      summary: 取得使用者路徑損耗模型清單
       operationId: getPathLossModel
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -740,11 +710,10 @@ paths:
   /son/calculatePathLossModel/{sessionId}:
     post:
       tags: [Library — PathLoss]
-      summary: 計算路徑損耗（路測校準）— 上傳檔案，背景跑迴歸
+      summary: 計算路徑損耗(路測校準)
       operationId: calculatePathLossModel
       description: |
-        **multipart/form-data** 上傳 — 上傳路測資料檔，後端立即回 `{id, msg}` 然後**背景跑迴歸計算**。
-        前端要 poll `/pollingPathLossModel` 取進度 + 結果。
+        **multipart/form-data** 上傳路測資料檔，立即回 `{id, msg}` 然後**背景跑迴歸計算**。
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
       requestBody:
@@ -776,57 +745,12 @@ paths:
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
-  /son/pollingPathLossModel/{sessionId}:
-    post:
-      tags: [Library — PathLoss]
-      summary: 輪詢 pathloss 計算進度 + 結果
-      operationId: pollingPathLossModel
-      description: |
-        **POST 不是 GET**（per son.js L7148）。Body 是 array of `{id}`，回傳同 array 但每個 entry 加上 `status` / `msg` + 結果。
-      parameters:
-        - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                type: object
-                required: [id]
-                properties:
-                  id: { type: integer, example: 67 }
-            example:
-              - { id: 67 }
-              - { id: 68 }
-      responses:
-        '200':
-          description: 各 id 的進度狀態
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id:                { type: integer, example: 67 }
-                    status:            { type: integer, example: 200, description: "200=完成, 503=計算中, 500=錯誤" }
-                    msg:               { type: string,  example: "Calculation done." }
-                    distancePowerLoss: { type: number,  example: 2.1 }
-                    fieldLoss:         { type: number,  example: 35.4 }
-              example:
-                - { id: 67, status: 200, msg: "Calculation done.", distancePowerLoss: 2.1, fieldLoss: 35.4 }
-                - { id: 68, status: 503, msg: "Still computing." }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '422': { $ref: '#/components/responses/UnprocessableEntity' }
-        '500': { $ref: '#/components/responses/ServerError' }
-
   # ═════════════════════════ Library — Obstacle Material ═════════════════════════
 
   /son/addObstacle/{sessionId}:
     post:
       tags: [Library — Obstacle]
-      summary: 新增障礙物材料（注意：endpoint 名稱為歷史命名，實際是「材料目錄」）
+      summary: 新增障礙物材料
       operationId: addObstacle
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -849,14 +773,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "Obstacle material with name 'my_glass_wall' already exists.", statusCode: "409_001" }
+              example: { msg: "Obstacle material with name 'my_glass_wall' already exists." }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /son/getObstacle/{sessionId}:
     get:
       tags: [Library — Obstacle]
-      summary: 取得使用者可見的障礙物材料清單（注意：endpoint 名稱為歷史命名，實際是「材料目錄」）
+      summary: 取得使用者障礙物材料清單
       operationId: getObstacle
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -932,7 +856,7 @@ paths:
   /son/getAntenna/{sessionId}:
     get:
       tags: [Library — Antenna]
-      summary: 取得使用者可見的天線清單（多表 join）
+      summary: 取得使用者的天線清單
       operationId: getAntenna
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -985,16 +909,43 @@ paths:
               schema:
                 type: object
                 properties:
-                  statusCode: { type: string, example: "200" }
-                  msg:        { type: string, example: "upload antenna successfully." }
-              example: { statusCode: "200", msg: "upload antenna successfully." }
+                  msg: { type: string, example: "upload antenna successfully." }
+              example: { msg: "upload antenna successfully." }
+        '400':
+          description: |
+            請求參數驗證失敗，`statusCode` 細分如下：
+            | statusCode | 說明 |
+            |------------|------|
+            | `400_002` | 缺少 name |
+            | `400_003` | 缺少 type |
+            | `400_004` | 缺少 band（或格式錯誤） |
+            | `400_005` | 缺少 port |
+            | `400_006` | 缺少 model |
+            | `400_007` | 缺少 manufacturer |
+            | `400_008` | 缺少 sha256sum |
+            | `400_009` | property 值不正確 |
+            | `400_010` | SHA256 校驗不一致 |
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statusCode: { type: string, example: "400_002" }
+                  msg:        { type: string, example: "Request body is missing a param: name" }
+              examples:
+                missing_name:
+                  value: { statusCode: "400_002", msg: "Request body is missing a param: name" }
+                missing_type:
+                  value: { statusCode: "400_003", msg: "Request body is missing a param: type" }
+                sha256_mismatch:
+                  value: { statusCode: "400_010", msg: "SHA256 encryption mismatch" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409':
           description: 同名 antenna 已存在
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "Antenna with name 'MyCustomAntenna_v1' already exists.", statusCode: "409_001" }
+              example: { msg: "Antenna with name 'MyCustomAntenna_v1' already exists." }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
@@ -1025,6 +976,34 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MsgResponse' }
               example: { msg: "update antenna successfully." }
+        '400':
+          description: |
+            請求參數驗證失敗，`statusCode` 細分如下：
+            | statusCode | 說明 |
+            |------------|------|
+            | `400_001` | 缺少 antennaId |
+            | `400_002` | 缺少 name |
+            | `400_003` | 缺少 type |
+            | `400_004` | 缺少 band（或格式錯誤） |
+            | `400_005` | 缺少 port |
+            | `400_006` | 缺少 model |
+            | `400_007` | 缺少 manufacturer |
+            | `400_008` | 缺少 sha256sum |
+            | `400_010` | SHA256 校驗不一致 |
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statusCode: { type: string, example: "400_001" }
+                  msg:        { type: string, example: "Request body is missing a param: antennaId" }
+              examples:
+                missing_antennaId:
+                  value: { statusCode: "400_001", msg: "Request body is missing a param: antennaId" }
+                missing_name:
+                  value: { statusCode: "400_002", msg: "Request body is missing a param: name" }
+                sha256_mismatch:
+                  value: { statusCode: "400_010", msg: "SHA256 encryption mismatch" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
@@ -1038,9 +1017,8 @@ paths:
       summary: 刪除天線
       operationId: deleteAntenna
       description: |
-        **method 是 `GET`，不是 `DELETE`**（per son.js L8124，v1 設計失誤）。
-        v2 RESTful target 應改 DELETE，但 hybrid policy 「舊 URL 不動」 → 暫保留 GET。
-        Success body：`{msg: "successfully delete an antanna"}`（注意 `antanna` typo 是 v1 訊息原文）。
+        **method 是 `GET`，不是 `DELETE`**（v1 歷史遺留，v2 預計改 DELETE）。
+        Success body：`{msg: "successfully delete an antanna"}`（注意 `antanna` typo 是原本訊息）。
       parameters:
         - { name: antennaId, in: path, required: true, schema: { type: integer, example: 1 } }
         - { name: sessionId, in: path, required: true, schema: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" } }
@@ -1171,10 +1149,9 @@ paths:
               schema:
                 type: object
                 properties:
-                  risId:      { type: integer, example: 3 }
-                  statusCode: { type: string,  example: "200" }
-                  msg:        { type: string,  example: "add ris successfully." }
-              example: { risId: 3, statusCode: "200", msg: "add ris successfully." }
+                  risId: { type: integer, example: 3 }
+                  msg:   { type: string,  example: "add ris successfully." }
+              example: { risId: 3, msg: "add ris successfully." }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
@@ -1182,7 +1159,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
-              example: { msg: "RIS with name 'MyRIS_v1' already exists.", statusCode: "409_001" }
+              example: { msg: "RIS with name 'MyRIS_v1' already exists." }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
         '500': { $ref: '#/components/responses/ServerError' }
 
@@ -1207,10 +1184,36 @@ paths:
               schema:
                 type: object
                 properties:
-                  profileId:  { type: integer, example: 5 }
-                  statusCode: { type: string,  example: "200" }
-                  msg:        { type: string,  example: "add ris profile successfully." }
-              example: { profileId: 5, statusCode: "200", msg: "add ris profile successfully." }
+                  profileId: { type: integer, example: 5 }
+                  msg:       { type: string,  example: "add ris profile successfully." }
+              example: { profileId: 5, msg: "add ris profile successfully." }
+        '400':
+          description: |
+            請求參數驗證失敗，`statusCode` 細分如下：
+            | statusCode | 說明 |
+            |------------|------|
+            | `400_002` | 缺少 profileName |
+            | `400_003` | 缺少 incHorizontal |
+            | `400_004` | 缺少 incVertical |
+            | `400_005` | refHorizontal 缺少或非數字 |
+            | `400_006` | refVertical 缺少或非數字 |
+            | `400_007` | refCoefficient 缺少或非數字 |
+            | `400_008` | 缺少 sha256sum |
+            | `400_010` | SHA256 校驗不一致 |
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statusCode: { type: string, example: "400_002" }
+                  msg:        { type: string, example: "Request body is missing a param: profileName" }
+              examples:
+                missing_profileName:
+                  value: { statusCode: "400_002", msg: "Request body is missing a param: profileName" }
+                invalid_refHorizontal:
+                  value: { statusCode: "400_005", msg: "Request body is missing a param: refHorizontal" }
+                sha256_mismatch:
+                  value: { statusCode: "400_010", msg: "SHA256 encryption mismatch" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
@@ -1316,6 +1319,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MsgResponse' }
               example: { msg: "update ris profile successfully." }
+        '400':
+          description: |
+            請求參數驗證失敗，`statusCode` 細分如下：
+            | statusCode | 說明 |
+            |------------|------|
+            | `400_002` | 缺少 profileName |
+            | `400_003` | 缺少 incHorizontal |
+            | `400_004` | 缺少 incVertical |
+            | `400_005` | refHorizontal 缺少或非數字 |
+            | `400_006` | refVertical 缺少或非數字 |
+            | `400_007` | refCoefficient 缺少或非數字 |
+            | `400_008` | 缺少 sha256sum（僅在有上傳檔案時檢查） |
+            | `400_010` | SHA256 校驗不一致（僅在有上傳檔案時檢查） |
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statusCode: { type: string, example: "400_002" }
+                  msg:        { type: string, example: "Request body is missing a param: profileName" }
+              examples:
+                missing_profileName:
+                  value: { statusCode: "400_002", msg: "Request body is missing a param: profileName" }
+                invalid_refVertical:
+                  value: { statusCode: "400_006", msg: "Request body is missing a param: refVertical" }
+                sha256_mismatch:
+                  value: { statusCode: "400_010", msg: "SHA256 encryption mismatch" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1363,67 +1393,74 @@ components:
   responses:
 
     Unauthorized:
-      description: Session 過期 / 認證失敗
+      description: Session 無效或已過期
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Authentication failed: invalid session", statusCode: "401_001" }
+          example: { msg: "Authentication failed: invalid session" }
 
     Forbidden:
-      description: 認證 OK 但無權限（license check 失敗）
+      description: |
+        認證 OK 但無權限，可能情境：
+        - userId 不一致（session 存在，但請求的 userId 與 session 綁定的 userId 不符）
+        - license check 失敗（該功能未授權）
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Permission denied: license check failed (enable_ris=0)", statusCode: "403_001" }
+          examples:
+            userId_mismatch:
+              value: { msg: "userId mismatch: you are not the owner of this resource" }
+            license_denied:
+              value: { msg: "Permission denied: license check failed (enable_ris=0)" }
 
     NotFound:
       description: Resource 不存在
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Resource not found", statusCode: "404_001" }
+          example: { msg: "Resource not found" }
 
     Conflict:
       description: 資源已存在 / 衝突
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Resource already exists", statusCode: "409_001" }
+          example: { msg: "Resource already exists" }
 
     PayloadTooLarge:
       description: 上傳檔案過大
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Payload too large: file exceeds 50MB limit", statusCode: "413_001" }
+          example: { msg: "Payload too large: file exceeds 50MB limit" }
 
     UnsupportedMediaType:
       description: Content-Type 錯誤（multipart endpoint 收到非 multipart）
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Unsupported Media Type: expected multipart/form-data", statusCode: "415_001" }
+          example: { msg: "Unsupported Media Type: expected multipart/form-data" }
 
     UnprocessableEntity:
       description: 缺欄位 / 格式錯誤
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Validation failed: missing required field 'taskName'", statusCode: "422_001" }
+          example: { msg: "Validation failed: missing required field 'taskName'" }
 
     ServerError:
       description: Server 內部錯誤
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Internal server error", statusCode: "500_001" }
+          example: { msg: "Internal server error" }
 
     ServiceUnavailable:
       description: 計算中 / 暫時無法服務
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
-          example: { msg: "Computation in progress, please retry later", statusCode: "503_001" }
+          example: { msg: "Computation in progress, please retry later" }
 
   schemas:
 
@@ -1440,9 +1477,8 @@ components:
     LoginResponse:
       type: object
       description: |
-        登入成功回應（per `routes/son.js` L777-787 實際結構）。
-        **`license.*` 全部是 DB `sys_userinfo.enable_*` INT 0/1**（不是 boolean）。
-        v2 是否改 TINYINT(1) / boolean 待 sp_db_2 design pending decision N7 確認。
+        登入成功回應。
+        **`license.*` 全部是 INT 0/1**（不是 boolean）。
       properties:
         session: { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" }
         license:
@@ -1469,17 +1505,17 @@ components:
         session: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e"
 
     # ═════════ Task input payload (v2) ═════════
-    # 完整見 docs/api/api-input-payload-v2.md L274-744
 
     TaskInputPayload:
       type: object
       description: |
         v2 input payload — `/storeTask` / `/calculate` / `/simulation` 共用（`/coverageHoleOptimise` 用不同 schema）。
         **所有舊欄位 (~50 個) 已砍**。
-      required: [taskId, sessionId, taskName]
+      required: [action, sessionId, taskId, taskName]
       properties:
-        taskId:     { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b", description: "任務 ID。空字串 = 新建；非空 = 編輯" }
+        action:     { type: string, enum: [create, update, storeAsNew, storeAsCopy], example: "create", description: "操作意圖：create=新建 / update=更新 / storeAsNew=存進新 group / storeAsCopy=同 group 多存一份" }
         sessionId:  { type: string, example: "son_session_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e" }
+        taskId:     { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b", description: "任務 ID。create 時為空字串" }
         taskName:   { type: string, example: "demo1_1" }
         createTime: { type: string, example: "2026-01-20 16:50:43" }
         map:          { $ref: '#/components/schemas/MapInfo' }
@@ -1489,17 +1525,7 @@ components:
         risList:      { $ref: '#/components/schemas/RisListInput' }
         ueList:       { type: array, items: { $ref: '#/components/schemas/Ue' } }
         obstacleList: { type: array, items: { $ref: '#/components/schemas/ObstacleEntity' } }
-        sliceList:    { type: array, items: { $ref: '#/components/schemas/Slice' } }
-        bsSliceMap:
-          type: object
-          additionalProperties: { type: array, items: { type: integer } }
-          example: { "0": [1, 2], "1": [1] }
-          description: "BS 對應 slice 列表（key = bsId-1）"
-        ueSliceMap:
-          type: object
-          additionalProperties: { type: array, items: { type: integer } }
-          example: { "0": [], "1": [2] }
-          description: "UE 對應 slice 列表（空 array = default slice）"
+        slice:        { $ref: '#/components/schemas/SliceInput' }
         algorithm: { $ref: '#/components/schemas/Algorithm' }
       example:
         taskId: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b"
@@ -1538,9 +1564,10 @@ components:
           - { id: 0, floorId: 0, position: [126.9, 56.1, 1], rxGain: 0 }
         obstacleList:
           - { floorId: 0, position: [185.7, 129.7, 0], obstLength: 17.6, obstWidth: 188.5, obstHeight: 10, angle: 0, materialId: 1, shape: 0, color: "#73805c" }
-        sliceList: []
-        bsSliceMap: {}
-        ueSliceMap: {}
+        slice:
+          list: []
+          bsMap: {}
+          ueMap: {}
         algorithm:
           isSimulation: false
           maxConnectionNum: 32
@@ -1554,7 +1581,7 @@ components:
 
     MapInfo:
       type: object
-      description: 地圖物件。完整結構見 `api-input-payload-v2.md` L283-339。
+      description: 地圖物件。
       properties:
         mapName: { type: string, example: "demo1_1", description: "地圖名稱（pending review per fields-to-remove）" }
         protocol: { type: string, enum: [5G, WiFi], example: "5G" }
@@ -1837,13 +1864,52 @@ components:
         shape:      { type: integer, example: 0 }
         color:      { type: string,  example: "#73805c" }
 
+    SliceInput:
+      type: object
+      description: "Slice 容器（list + bsMap + ueMap）"
+      properties:
+        list:
+          type: array
+          items: { $ref: '#/components/schemas/Slice' }
+        bsMap:
+          type: object
+          description: "BS 對應 slice 列表（key = bsId, 0-based）"
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              properties:
+                sliceId:   { type: integer, example: 1 }
+                type:      { type: string,  example: "eMBB" }
+                bandwidth: { type: number,  example: 10 }
+                priority:  { type: integer, example: 1 }
+          example: { "0": [{ sliceId: 1, type: "eMBB", bandwidth: 10, priority: 1 }] }
+        ueMap:
+          type: object
+          description: "UE 對應 slice 列表（key = ueId, 0-based）"
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              properties:
+                sliceId:       { type: integer, example: 0 }
+                type:          { type: string,  example: "URLLC" }
+                goalUl:        { type: number,  example: 10 }
+                goalDl:        { type: number,  example: 10 }
+                expectedDelay: { type: number,  example: 10 }
+          example: { "0": [{ sliceId: 0, type: "URLLC", goalUl: 10, goalDl: 10, expectedDelay: 10 }] }
+
     Slice:
       type: object
       properties:
-        id:        { type: integer, example: 1 }
-        type:      { type: string,  enum: [URLLC, eMBB, mMTC], example: "URLLC" }
-        useState:  { type: boolean, example: true }
-        bandwidth: { type: number,  example: 25 }
+        id:               { type: integer, example: 1 }
+        type:             { type: string,  enum: [URLLC, eMBB, mMTC], example: "URLLC" }
+        bandwidth:        { type: number,  example: 20, description: "單位 MHz" }
+        ueConnect:        { type: integer, example: 5 }
+        avgUlThroughput:  { type: number,  example: 20 }
+        avgDlThroughput:  { type: number,  example: 20 }
+        expectedDelay:    { type: number,  example: 10 }
+        useState:         { type: boolean, example: true }
 
     Algorithm:
       type: object
@@ -2249,7 +2315,7 @@ components:
           properties:
             pr:    { type: number, nullable: true, example: null }
             avg:   { type: number, nullable: true, example: null }
-            goal:  { type: string, nullable: true, enum: [achieved, unachieved, null], example: null }
+            goal:  { type: string, nullable: true, enum: [achieved, unachieved], example: null }
             ratio: { type: number, nullable: true, example: null }
         coverage:
           type: object
@@ -2342,7 +2408,7 @@ components:
     TaskListItem:
       type: object
       description: |
-        資料來自 progress 資料夾 + 記憶體 taskQueue（**不是 MySQL**）。
+        進行中的任務列表項目。
       properties:
         taskId:     { type: string, example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
         taskName:   { type: string, example: "demo1_1" }
@@ -2358,7 +2424,7 @@ components:
         taskId:     { type: string,  example: "task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b" }
         taskName:   { type: string,  example: "demo1_1" }
         createTime: { type: string,  example: "2026-04-10 15:58:21" }
-        protocol:   { type: string,  example: "5G", description: "從 DB 取的 mapprotocol" }
+        protocol:   { type: string,  example: "5G", description: "通訊協定" }
         groupTask:
           type: array
           items:
@@ -2421,8 +2487,7 @@ components:
     Antenna:
       type: object
       description: |
-        天線資料庫（多表 join：`lib_antennas` + `lib_antenna_frequencies` + `lib_antenna_ports`）。
-        v2 normalize 命名（v1 真實 shape 是 `antennaID` 大寫 / `manufactor` typo / `portID` 大寫 / `frequencyId` vs `frequencyID` 不一致 — v2 全部統一 camelCase + 修 typo）。
+        天線資料。v2 命名統一 camelCase（修正 v1 大小寫不一致 + typo）。
       properties:
         antennaId:    { type: integer, example: 1 }
         antennaType:  { type: string,  example: "全向", description: "全向 / 指向" }
@@ -2666,11 +2731,13 @@ components:
 
     ErrorResponse:
       type: object
-      description: 錯誤回應。實際 `msg` 內容會根據 endpoint 不同而變化。
+      description: |
+        錯誤回應。`msg` 內容根據 endpoint 不同而變化。
+        `statusCode` 僅在同一 HTTP status code 需要細分情境時才會出現（例如 400_002 vs 400_003）。
       properties:
         msg:        { type: string, description: "錯誤訊息" }
-        statusCode: { type: string, description: "內部錯誤碼（optional）" }
-      example: { msg: "Authentication failed: invalid session", statusCode: "401_001" }
+        statusCode: { type: string, description: "內部錯誤碼（僅在需要細分情境時出現）" }
+      example: { msg: "Request body is missing a param: name", statusCode: "400_002" }
 
     MsgResponse:
       type: object
@@ -2683,6 +2750,6 @@ components:
       type: object
       description: 新增成功回應（add* endpoints 用）
       properties:
-        insertId: { type: integer, description: "新建 record 的 SQL ID" }
+        insertId: { type: integer, description: "新建 record 的 ID" }
         msg:      { type: string,  description: "成功訊息" }
       example: { insertId: 67, msg: "add successfully." }

@@ -2,7 +2,8 @@
 .topbar-panel-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.45);
+  top: 48px; /* 遮罩要從 topbar 底下開始 */
   z-index: 2100;
 }
 
@@ -13,9 +14,12 @@
   left: 0;
 
   width: 320px;
-  height: calc(100vh - 56px);
+  height: 100%;
 
-  background: var(--card-bg);
+  background: var(--war-glass, linear-gradient(90deg, rgba(73,119,132,.55), rgba(10,23,47,.65)));
+  border-right: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
 
   z-index: 2200;
 
@@ -29,11 +33,11 @@
   justify-content: space-between;
 
   padding: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.12));
 }
 
 .topbar-panel__title {
-  color: #fff;
+  color: var(--war-text, #fff);
   font-weight: 600;
 }
 
@@ -45,16 +49,18 @@
 }
 
 .topbar-panel__btn {
-  color:#fff;
+  color: var(--war-text, #fff);
   font-size: 20px;
 }
 
 .topbar-panel__item {
   justify-content: flex-start;
-  color: #fff;
+  color: var(--war-text, #fff);
   border-radius: 6px;
+  border: 1px solid transparent;
     &:hover {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.2);
+    background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
+    border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
+    box-shadow: 0 0 7px rgba(128, 255, 232, 0.42);
     }
 }

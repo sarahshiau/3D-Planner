@@ -23,6 +23,8 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   preset: PresetType = 'system';
   rows: RisManageRow[] = [];
+  page = 1;
+  pageSize = 8;
   loadingList = false;
   errorMsg: string | null = null;
 
@@ -116,6 +118,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
     const pending = this.buildPendingRowFromDraft(risPayload);
     const pendingKey = pending.__uiKey || '';
     this.rows = [pending, ...(this.rows ?? [])];
+    this.page = 1;
 
     this.adding = true;
     let pendingRemoved = false;
@@ -216,7 +219,12 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   }
 
   get currentRows(): RisManageRow[] {
-    return this.rows;
+    const start = (this.page - 1) * this.pageSize;
+    return this.rows.slice(start, start + this.pageSize);
+  }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil((this.rows ?? []).length / this.pageSize));
   }
 
   // ===== [RIS][Derived] existing names for Add/Edit validation =====
@@ -263,6 +271,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (rows) => {
           this.rows = rows;
+          this.clampPage();
           console.log(`[RisManageModal] refreshList (${this.preset}): ${rows.length} rows`);
         },
         error: (err) => {
@@ -281,7 +290,23 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   onPresetChange(next: PresetType): void {
     this.preset = next;
+    this.page = 1;
     this.refreshList();
+  }
+
+  prevPage(): void {
+    if (this.page <= 1) return;
+    this.page--;
+  }
+
+  nextPage(): void {
+    if (this.page >= this.totalPages) return;
+    this.page++;
+  }
+
+  private clampPage(): void {
+    if (this.page > this.totalPages) this.page = this.totalPages;
+    if (this.page < 1) this.page = 1;
   }
 
   // 查看：開「配置管理」

@@ -96,6 +96,7 @@ import {
   FieldCardSelectPayload,
 } from './components/panels/edit-field-panel/edit-field-panel.component';
 import { AntennaService } from 'src/app/services/antenna.service';
+import { AuthService } from 'src/app/services/auth.service';
 import { AntennaApiDto } from 'src/app/models/antenna/antenna.api.dto';
 import {
   toBsSourceRows,
@@ -106,6 +107,7 @@ import {
 import { getExistingBsFieldDefaults } from 'src/app/models/existing-bs-defaults.helper';
 
 import { ViewFilters } from './components/banner/banner.component';
+import { environment } from 'src/environments/environment';
 
 // 你原本的型別（此處維持）
 export type RightPanelType = 'file' | 'task' | 'field' | null;
@@ -683,6 +685,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   /* ================== Services ================== */
   private readonly fieldDomainStore = inject(FieldDomainStoreService);
   private readonly antennaService = inject(AntennaService);
+  public readonly auth = inject(AuthService);
   private readonly http = inject(HttpClient);
 
   // ===== [Patch 1] Antenna Preload State =====
@@ -721,14 +724,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     showObserveZones: true,
     showCustomRegions: true,
   };
-
-  // ========================================================
-  // ===== [SIM_API_PHASE3][TEMP_SESSION] ====================
-  // TEMPORARY HARDCODED SESSION FOR DEVELOPMENT ONLY
-  // TODO: TEMP_SESSION_REMOVE_AFTER_LOGIN_SYSTEM
-  // ========================================================
-  private readonly DEV_TEMP_SESSION =
-    'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
 
   // ===== [Step2A][Registry] Scene Object Registry =====
   private sceneObjectRegistry = new Map<string, SceneObjectRegistryEntry>();
@@ -3081,6 +3076,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     // 分流：你若有更精準的 id 規則，可之後再改（目前用命名包含判斷，最不侵入）
     const id = (shapeId || '').toLowerCase();
 
+    if ((id === 'ris_panel' || id === 'ris_placeable') && !this.auth.canUseRis()) {
+      this.placementMode = 'none';
+      this.phase4PendingItemId = null;
+      this.phase4SingleShot = null;
+      console.warn('[RIS][License] placement blocked by enable_ris=0');
+      return;
+    }
+
     // DAS 天線
     if (id === 'das_antenna') {
       this.placementMode = 'antenna';
@@ -3252,10 +3255,15 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   public goalMode: GoalMode = 'simulation';
   
   public get visibleAntennaShapes() {
+    const allowedByLicense = this.antennaShapes.filter((shape) => {
+      const id = String(shape.id ?? '').toLowerCase();
+      return this.auth.canUseRis() || (id !== 'ris_panel' && id !== 'ris_placeable');
+    });
+
     if (this.goalMode === 'planning') {
-      return this.antennaShapes;
+      return allowedByLicense;
     }
-    return this.antennaShapes.filter(
+    return allowedByLicense.filter(
       (shape) => shape.id !== 'antenna_placeable' && shape.id !== 'ris_placeable'
     );
   }
@@ -11892,7 +11900,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
 
     try {
       const risRows = await firstValueFrom(
-        this.http.get<any[]>(`/son/getRis/${session}`)
+        this.http.get<any[]>(`${environment.apiUrl}/son/getRis/${session}`)
       );
       const firstRis = (risRows ?? [])[0];
       const risIDRaw = firstRis?.risID;
@@ -11903,7 +11911,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       }
 
       const profileRows = await firstValueFrom(
-        this.http.get<any[]>(`/son/getRisProfiles/${risID}/${session}`)
+        this.http.get<any[]>(`${environment.apiUrl}/son/getRisProfiles/${risID}/${session}`)
       );
       const firstProfile = (profileRows ?? [])[0];
       const profileIDRaw = firstProfile?.profileID;
@@ -12042,6 +12050,15 @@ onModelButtonClick(shape: any): void {
         );
 
   const resolvedKey = (key ?? '').toString().trim();
+  const normalizedKey = resolvedKey.toLowerCase();
+
+  if ((normalizedKey === 'ris_panel' || normalizedKey === 'ris_placeable' || normalizedKey.startsWith('ris')) && !this.auth.canUseRis()) {
+    this.placementMode = 'none';
+    this.phase4PendingItemId = null;
+    this.phase4SingleShot = null;
+    console.warn('[RIS][License] model placement blocked by enable_ris=0');
+    return;
+  }
   
   if (
     this.goalMode === 'simulation' &&
@@ -18110,7 +18127,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
    */
   private buildPhase1TaskId(): string {
     // TODO: Replace with stable UUID generator when available
-    const username = 'user'; // TODO: Get from auth service if available
+    const username = this.auth.getUserId() || 'user';
     const timestamp = Date.now();
     const randomStr = Math.random().toString(36).substring(2, 8);
     return `task_${username}_${timestamp}_${randomStr}`;
@@ -18122,6 +18139,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   private resolvePhase1SessionId(): string {
     const isValidSession = (v: unknown): v is string =>
       typeof v === 'string' && v.trim().length > 0;
+
+    const authSession = this.auth.getSessionInfo();
+    if (isValidSession(authSession)) {
+      return authSession.trim();
+    }
 
     const componentSessionCandidates = [
       (this as any).sessionId,
@@ -18141,11 +18163,6 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return windowSession.trim();
     }
 
-    if (isValidSession(this.DEV_TEMP_SESSION)) {
-      console.warn('[SIM_API_PHASE3][session] using DEV_TEMP_SESSION before localStorage');
-      return this.DEV_TEMP_SESSION.trim();
-    }
-
     try {
       const localStorageKeys = ['son_session', 'sessionId', 'session', '__sonSession'];
       for (const key of localStorageKeys) {
@@ -18159,13 +18176,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       console.warn('[SIM_API_PHASE3][session] localStorage unavailable', err);
     }
 
-    console.warn(
-      '[SIM_API_PHASE3][TEMP_SESSION_FALLBACK] Using hardcoded development session.',
-      {
-        note: 'TODO: remove after login/session system implemented',
-      }
-    );
-    return this.DEV_TEMP_SESSION;
+    console.warn('[SIM_API_PHASE3][session] missing session from login API');
+    return '';
   }
 
   /**
@@ -18918,7 +18930,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
     const maxAttempts = 40;
     const intervalMs = 3000;
     const requestTimeoutMs = 10000;
-    const url = `/son/progress/${encodeURIComponent(taskId)}/${encodeURIComponent(sessionId)}`;
+    const url = `${environment.apiUrl}/son/progress/${encodeURIComponent(taskId)}/${encodeURIComponent(sessionId)}`;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {

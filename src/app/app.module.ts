@@ -59,6 +59,7 @@ import { MapTestComponent } from './pages/MapTest/map-test.component';
 import { NewProjectComponent } from './pages/NewProject/new-project.component';
 import { ComputeResultComponent } from './pages/ComputeResult/compute-result.component';
 import { GLBmapComponent } from './pages/GLBmap/glbmap.component';
+import { LoginComponent } from './pages/Login/login.component';
 
 // ✅ 右側三個 panel（你切出來的 components）
 import { EditFilePanelComponent } from './pages/EditScene/components/panels/edit-file-panel/edit-file-panel.component';
@@ -114,6 +115,7 @@ import { NgxEchartsModule } from 'ngx-echarts';
     NewProjectComponent,
     ComputeResultComponent,
     GLBmapComponent,
+    LoginComponent,
     // EditScene scoped components
     LeftSidebarComponent,
     

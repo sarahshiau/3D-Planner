@@ -4,6 +4,7 @@ import { AntennaRow as AntennaRowModel } from '../../../models/antenna/antenna.u
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaAddConfirmPayload } from '../antenna-add-modal/antenna-add-modal.component';
 import { AlertService } from 'src/app/services/alert.service';
+import { AuthService } from 'src/app/services/auth.service';
 export type AntennaRow = Omit<AntennaRowModel, 'id' | 'property'> & {
   id?: number;
   property?: string;
@@ -51,7 +52,11 @@ export class AntennaManageModalComponent implements OnInit {
   }
 
   
-  constructor(private antennaService: AntennaService, private alertService: AlertService) {}
+  constructor(
+    private antennaService: AntennaService,
+    private alertService: AlertService,
+    private auth: AuthService
+  ) {}
 
   ngOnInit(): void {
     this.refresh();
@@ -142,7 +147,7 @@ export class AntennaManageModalComponent implements OnInit {
   onView(row: AntennaRow): void {
     console.log('[AntennaManageModal] view clicked', row);
 
-    this.patternAntenna = row;
+    this.patternAntenna = { ...row };
     this.patternOpen = true;
 
     console.log('[AntennaManageModal] open pattern modal, antenna=', row.name);
@@ -166,7 +171,7 @@ export class AntennaManageModalComponent implements OnInit {
     // [B] Guard against double-click during upload
     if (this.uploading) return;
 
-    const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+    const session = this.auth.getSessionInfo();
     const { draft, file, sha256sum } = payload;
 
     // [C] Build and insert pending row for optimistic UI
@@ -317,4 +322,3 @@ onEditConfirm(draft: AntennaUpsertDraft): void {
   }
 
 }
-

@@ -7,28 +7,29 @@
   width: 360px;
   max-width: calc(100vw - 32px);
   border-radius: 10px;
-  background: #0b1020;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-bottom: 1px solid rgba(205, 219, 232, 0.55);
-  color: #e7eaf0;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  background: var(--war-glass, linear-gradient(90deg, rgba(73,119,132,.55), rgba(10,23,47,.65)));
+  border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
+  border-bottom: 1px solid var(--war-border-strong, rgba(160, 230, 220, 0.55));
+  color: var(--war-text, #e7eaf0);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
   overflow: hidden;
 }
 
 .planner-modal-card.type-success {
-  border-bottom-color: rgba(97, 214, 140, 0.65);
+  border-bottom-color: var(--war-accent, rgba(128, 255, 232, 1));
 }
 
 .planner-modal-card.type-error {
-  border-bottom-color: rgba(255, 120, 120, 0.75);
+  border-bottom-color: var(--war-danger, rgba(255, 140, 140, 0.95));
 }
 
 .planner-modal-card.type-info {
-  border-bottom-color: rgba(129, 199, 255, 0.75);
+  border-bottom-color: var(--war-accent, rgba(128, 255, 232, 1));
 }
 
 .planner-modal-card.type-question {
-  border-bottom-color: rgba(205, 219, 232, 0.55);
+  border-bottom-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
 }
 
 /* Header */
@@ -38,7 +39,7 @@
   justify-content: space-between;
 
   padding: 14px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
 }
 
 .title {
@@ -48,18 +49,18 @@
 }
 
 .close-btn {
-  background: rgba(80, 140, 220, 0.22);
-  color: #fff;
-  border-color: rgba(120, 180, 255, 0.55);
+  background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
+  color: var(--war-text, #fff);
+  border-color: var(--war-border, rgba(160, 230, 220, 0.38));
   border-radius: 10px;
   font-size: 12px;
   cursor: pointer;
   padding: 3px 4px 0px 4px;
 }
 .close-btn:hover {
-    background: rgba(76, 125, 194, 0.8);  /* 背景變亮 */
-    border-color: rgba(120, 180, 255, 0.9);    /* 邊框發亮 */
-    box-shadow: 0 0 6px rgba(120, 180, 255, 0.45); /* 邊框光暈 */
+    background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
+    border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
+    box-shadow: 0 0 7px rgba(128, 255, 232, 0.5);
 }
 
 /* Body */
@@ -70,7 +71,7 @@
 .message {
   font-size: 13px;
   line-height: 1.6;
-  color: rgba(231, 234, 240, 0.92);
+  color: var(--war-text, rgba(231, 234, 240, 0.92));
   white-space: pre-line;
 }
 
@@ -81,16 +82,16 @@
   gap: 10px;
 
   padding: 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
 }
 
 /* buttons */
 .view-btn {
   padding: 8px 14px;
   border-radius: 25px;
-  border-color: rgba(120,180,255,0.55);
-  background: rgba(80,140,220,0.22);
-  color: #fff;
+  border-color: var(--war-border, rgba(160, 230, 220, 0.38));
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--war-text, #fff);
   cursor: pointer;
 
   transition:
@@ -101,22 +102,22 @@
 
 
   .view-btn:hover {
-      background: rgba(76, 125, 194, 0.8);  /* 背景變亮 */
-      border-color: rgba(120, 180, 255, 0.9);    /* 邊框發亮 */
-      box-shadow: 0 0 6px rgba(120, 180, 255, 0.45); /* 邊框光暈 */
+      background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
+      border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
+      box-shadow: 0 0 7px rgba(128, 255, 232, 0.5);
   }
 
 .primary {
-  border-color: rgba(120,180,255,0.55);
-  background: rgba(80,140,220,0.22);
+  border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
+  background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
 }
 
 .danger-btn {
   padding: 8px 14px;
   border-radius: 25px;
-  border: 1px solid rgba(255, 120, 120, 0.9);
-  background: rgba(255, 0, 0, 0.06);
-  color: #fff;
+  border: 1px solid rgba(255, 140, 140, 0.9);
+  background: var(--war-danger-soft, rgba(255, 140, 140, 0.16));
+  color: var(--war-text, #fff);
   cursor: pointer;
 
   transition:

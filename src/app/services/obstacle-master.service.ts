@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, of, map, tap } from 'rxjs';
 
 import { AuthService } from './auth.service';
+import { environment } from 'src/environments/environment';
 
 export interface ObstacleOption {
   id: number;
@@ -30,7 +31,7 @@ export class ObstacleMasterService {
     }
 
     const sessionToken = this.authService.getSessionInfo();
-    const url = `/son/getObstacle/${sessionToken}`;
+    const url = `${environment.apiUrl}/son/getObstacle/${sessionToken}`;
 
     return this.http.get<any>(url).pipe(
       map((resp) => this.normalizeObstacleResponse(resp)),
@@ -101,4 +102,3 @@ export class ObstacleMasterService {
     });
   }
 }
-

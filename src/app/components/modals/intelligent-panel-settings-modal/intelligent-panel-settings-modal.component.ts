@@ -9,6 +9,7 @@ import {
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from 'src/app/services/auth.service';
+import { environment } from 'src/environments/environment';
 
 export interface IntelligentPanelSettingsRowLike {
   id: string;
@@ -194,7 +195,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     const session = this.authService.getSessionInfo();
 
     this.http
-      .get<any[]>(`/son/getRis/${session}`)
+      .get<any[]>(`${environment.apiUrl}/son/getRis/${session}`)
       .subscribe({
         next: (rows) => {
           this.risOptions = (rows || []).map((row: any) => ({
@@ -245,7 +246,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     const session = this.authService.getSessionInfo();
 
     this.http
-      .get<any[]>(`/son/getRisProfiles/${risId}/${session}`)
+      .get<any[]>(`${environment.apiUrl}/son/getRisProfiles/${risId}/${session}`)
       .subscribe({
         next: (rows) => {
           this.profileOptions = (rows || []).map((row: any) => ({

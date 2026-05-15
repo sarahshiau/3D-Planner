@@ -35,7 +35,8 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
 
   // ===== [AP][WP-A2][Adapter] rawData -> PatternSheet =====
   private buildPatternSheetFromApi(resp: AntennaRawDataResponseDto): PatternSheet {
-    const port0 = resp.rawData?.[0];
+    const sortedRawData = this.sortRawDataByDisplayOrder(resp.rawData ?? []);
+    const port0 = sortedRawData[0];
     if (!port0 || !Array.isArray(port0.pattern) || port0.pattern.length === 0) {
       throw new Error('Antenna rawData is empty');
     }
@@ -55,6 +56,18 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
       horizontal: { phiDeg: deg, gainDb: h },
       vertical: { thetaDeg: deg, gainDb: v },
     };
+  }
+
+  private sortRawDataByDisplayOrder(rawData: AntennaRawDataResponseDto['rawData']): AntennaRawDataResponseDto['rawData'] {
+    return [...(rawData ?? [])].sort((a, b) => {
+      const nameCompare = this.naturalCompare(a?.portName ?? '', b?.portName ?? '');
+      if (nameCompare !== 0) return nameCompare;
+      return Number(a?.frequency ?? 0) - Number(b?.frequency ?? 0);
+    });
+  }
+
+  private naturalCompare(a: string, b: string): number {
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   }
 
   ngAfterViewInit(): void {
@@ -93,8 +106,8 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
           console.log('[AntennaPatternModal][WP-A2] rawData loaded', {
             antennaName: resp.antennaName,
             rawPorts: resp.rawData?.length ?? 0,
-            sampleSheet: resp.rawData?.[0]?.portName,
-            sampleFreq: resp.rawData?.[0]?.frequency
+            rawPortOrder: (resp.rawData ?? []).map(port => port.portName),
+            displayPortOrder: this.sortRawDataByDisplayOrder(resp.rawData ?? []).map(port => port.portName),
           });
           sheet = this.buildPatternSheetFromApi(resp);
         } catch (apiErr) {

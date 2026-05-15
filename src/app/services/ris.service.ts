@@ -18,6 +18,7 @@ import {
 import { RisAddSubmitPayload } from '../components/modals/ris-add-modal/ris-add-modal.component';
 import { MOCK_RIS_LIST, MOCK_RIS_MATERIALS, MOCK_RIS_PROFILES_BY_RISID, MOCK_RIS_RAWDATA_BY_KEY, makeRisKey } from '../mocks/ris.mock';
 import { AuthService } from './auth.service'; // 請根據實際檔案路徑調整，通常在同個資料夾下
+import { environment } from 'src/environments/environment';
 /**
  * [RIS][UPDATE] Backend response DTO for updateRis endpoint.
  */
@@ -70,7 +71,7 @@ export class RisService {
   }
 
   // ===== [API-TPL v1.1][RIS][List] base + session helpers =====
-  private readonly apiBase = ''; // dev walks proxy (/son -> target)
+  private readonly apiBase = `${environment.apiUrl}/son`;
 
   private getSession(): string {
     // 1. 優先詢問 AuthService 拿你寫死的那個正確 ID
@@ -160,7 +161,7 @@ export class RisService {
       return throwError(() => new Error('[RIS] missing session (son_session)'));
     }
 
-    const url = `/son/getRis/${session}`;
+    const url = `${this.apiBase}/getRis/${session}`;
     console.log('[RisService] GET', url, { session });
 
     return this.http.get<RisApi[]>(url).pipe(
@@ -372,7 +373,7 @@ export class RisService {
       return throwError(() => new Error('[RIS] missing session (son_session)'));
     }
 
-    const url = `/son/addRis/${session}`;
+    const url = `${this.apiBase}/addRis/${session}`;
 
     // ===== [PATCH][RIS][ADD][HEADER_MATCH_LEGACY] =====
     // Keep Content-Type EXACTLY as legacy: "text/plain"
@@ -448,7 +449,7 @@ export class RisService {
       return throwError(() => new Error('[RIS] missing session (son_session)'));
     }
 
-    const url = `/son/addRisProfile/${risID}/${session}`;
+    const url = `${this.apiBase}/addRisProfile/${risID}/${session}`;
 
     const fd = new FormData();
     fd.append('profileName', payload.profileName);
@@ -479,7 +480,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][profiles] invalid risID'));
     }
 
-    const url = `${this.apiBase}/son/getRisProfiles/${id}/${session}`;
+    const url = `${this.apiBase}/getRisProfiles/${id}/${session}`;
 
     return this.http.get<RisProfileDto[]>(url).pipe(
       map((res) => Array.isArray(res) ? res : [])
@@ -501,7 +502,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][rawData] invalid profileID'));
     }
 
-    const url = `${this.apiBase}/son/getRisRawData/${rid}/${pid}/${session}`;
+    const url = `${this.apiBase}/getRisRawData/${rid}/${pid}/${session}`;
     console.log('[RisService] GET', url, { risID: rid, profileID: pid });
 
     return this.http.get<RisRawDataApi>(url).pipe(
@@ -543,7 +544,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][profileUpdate] invalid profileID'));
     }
 
-    const url = `${this.apiBase}/son/updateRisProfile/${rid}/${session}`;
+    const url = `${this.apiBase}/updateRisProfile/${rid}/${session}`;
     const fd = new FormData();
     fd.append('profileID', String(pid));
     fd.append('profileName', String(payload?.profileName ?? ''));
@@ -595,7 +596,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][profileDelete] invalid profileID'));
     }
 
-    const url = `${this.apiBase}/son/deleteRisProfile/${rid}/${pid}/${session}`;
+    const url = `${this.apiBase}/deleteRisProfile/${rid}/${pid}/${session}`;
     console.log('[RisService] DELETE', url, { risID: rid, profileID: pid });
 
     return this.http
@@ -627,7 +628,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][update] missing session (son_session)'));
     }
 
-    const url = `/son/updateRis/${session}`;
+    const url = `${this.apiBase}/updateRis/${session}`;
 
     // Keep Content-Type EXACTLY as legacy.
     const headers = new HttpHeaders({
@@ -680,7 +681,7 @@ export class RisService {
       return throwError(() => new Error('[RIS][delete] invalid risID'));
     }
 
-    const url = `${this.apiBase}/son/deleteRis/${id}/${session}`;
+    const url = `${this.apiBase}/deleteRis/${id}/${session}`;
 
     // Many legacy endpoints still return JSON, but we parse safely via text.
     const headers = new HttpHeaders({

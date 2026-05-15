@@ -54,6 +54,10 @@
         </thead>
 
         <tbody>
+          <tr *ngIf="!loadingList && currentRowsPage.length === 0">
+            <td class="table-empty" [attr.colspan]="isCustom ? 3 : 2">無任何資料</td>
+          </tr>
+
           <tr *ngFor="let r of currentRowsPage">
             <td class="col-name">{{ r.name }}</td>
             <td class="col-decay">{{ r.decay }}</td>

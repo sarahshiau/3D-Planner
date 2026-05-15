@@ -34,6 +34,8 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   @Output() close = new EventEmitter<void>();
 
   rows: RisProfileListRow[] = [];
+  page = 1;
+  pageSize = 8;
   isLoading = false;
   errorMsg: string | null = null;
 
@@ -54,6 +56,30 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+  }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil((this.rows ?? []).length / this.pageSize));
+  }
+
+  get currentRows(): RisProfileListRow[] {
+    const start = (this.page - 1) * this.pageSize;
+    return this.rows.slice(start, start + this.pageSize);
+  }
+
+  prevPage(): void {
+    if (this.page <= 1) return;
+    this.page--;
+  }
+
+  nextPage(): void {
+    if (this.page >= this.totalPages) return;
+    this.page++;
+  }
+
+  private clampPage(): void {
+    if (this.page > this.totalPages) this.page = this.totalPages;
+    if (this.page < 1) this.page = 1;
   }
 
   /**
@@ -97,6 +123,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
             refEl: String(p.refVertical ?? ''),
             reflGainDb: Number(p.refCoefficient ?? 0),
           })) as any;
+          this.clampPage();
         },
         error: (err) => {
           this.errorMsg = `Failed to load profiles: ${err?.message || 'Unknown error'}`;

@@ -246,3 +246,63 @@
   text-overflow: ellipsis;
   max-width: 320px; // 視你的欄位寬度可調
 }
+
+/* ===== War-room color alignment ===== */
+.modal-card {
+  background: linear-gradient(90deg, rgba(73, 119, 132, 0.55) 0%, rgba(10, 23, 47, 0.72) 100%);
+  border-color: rgba(160, 230, 220, 0.42);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.modal-header {
+  background: rgba(15, 26, 51, 0.82);
+  border-bottom-color: rgba(160, 230, 220, 0.38);
+}
+
+.form-grid {
+  background: rgba(10, 23, 47, 0.3);
+  border-color: rgba(160, 230, 220, 0.34);
+}
+
+.form-row + .form-row,
+.label-cell,
+.modal-footer {
+  border-color: rgba(160, 230, 220, 0.24);
+}
+
+.label-cell {
+  background: rgba(128, 255, 232, 0.08);
+}
+
+.text-input,
+.select-input {
+  background: rgba(8, 17, 31, 0.36);
+  border-color: rgba(160, 230, 220, 0.34);
+
+  &:focus {
+    border-color: rgba(128, 255, 232, 0.9);
+    box-shadow: 0 0 0 1px rgba(128, 255, 232, 0.16);
+  }
+}
+
+.view-btn,
+.primary-btn {
+  border-color: rgba(160, 230, 220, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+
+  &:hover {
+    background: rgba(128, 255, 232, 0.14);
+    border-color: rgba(128, 255, 232, 0.72);
+  }
+}
+
+.primary-btn {
+  background: rgba(128, 255, 232, 0.16);
+  border-color: rgba(128, 255, 232, 0.68);
+}
+
+.link-btn {
+  color: rgba(128, 255, 232, 0.95);
+}

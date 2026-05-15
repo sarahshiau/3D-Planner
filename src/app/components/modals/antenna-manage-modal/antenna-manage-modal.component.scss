@@ -107,8 +107,8 @@
 
 /* ===== Table Area ===== */
 .table-wrap {
-  padding: 10px 16px 0;
-  overflow: auto; /* 表格超出時可滾動 */
+  padding: 10px 16px 12px;
+  overflow: hidden;
   flex: 1;        /* 讓 table 區塊吃滿中間高度 */
 }
 
@@ -269,16 +269,5 @@
 @keyframes listSpin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }

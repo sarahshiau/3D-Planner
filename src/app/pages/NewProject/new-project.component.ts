@@ -7,6 +7,8 @@ import { AlertService } from 'src/app/services/alert.service';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { ResultDataService } from 'src/app/services/result-data.service';
+import { AuthService } from 'src/app/services/auth.service';
+import { environment } from 'src/environments/environment';
 
 type ProjectSourceType = 'gis' | 'glb';
 type HistoryTaskItem = {
@@ -22,6 +24,7 @@ type HistoryGroupItem = {
   createTime: string;
   groupTask: HistoryTaskItem[];
 };
+type NetworkOption = { value: '5G' | 'WiFi' | '5G+WiFi'; label: string };
 
 @Component({
   selector: 'app-new-project',
@@ -29,6 +32,9 @@ type HistoryGroupItem = {
   styleUrls: ['./new-project.component.scss'],
 })
 export class NewProjectComponent implements OnInit {
+  /** 勿用 getter 在模板 *ngFor：每輪 CD 新陣列／新物件會導致 radio 被整批銷毀重建，嚴重時主執行緒卡死。 */
+  networkOptions: NetworkOption[] = [];
+
   projects: HistoryGroupItem[] = [];
   expandedGroupIds = new Set<number>();
 
@@ -57,18 +63,33 @@ export class NewProjectComponent implements OnInit {
     private glbTestService: GlbTestService,
     private alertService: AlertService,
     private http: HttpClient,
-    private resultData: ResultDataService
+    private resultData: ResultDataService,
+    public auth: AuthService
   ) {}
 
   ngOnInit(): void {
+    this.ensureAllowedNetworkType();
     void this.loadHistoryProjects();
+  }
+
+  trackByNetworkOption(_index: number, option: NetworkOption): string {
+    return option.value;
+  }
+
+  private refreshNetworkOptions(): void {
+    const all: NetworkOption[] = [
+      { value: '5G', label: '5G' },
+      { value: 'WiFi', label: 'Wi-Fi' },
+      { value: '5G+WiFi', label: '5G + Wi-Fi' },
+    ];
+    this.networkOptions = all.filter((option) => this.auth.canUseNetwork(option.value));
   }
 
   private async loadHistoryProjects(): Promise<void> {
     const auth = this.resolveHistoryAuth();
 
     try {
-      const url = `/son/history/${encodeURIComponent(auth.id)}/${encodeURIComponent(auth.session)}`;
+      const url = `${environment.apiUrl}/son/history/${encodeURIComponent(auth.id)}/${encodeURIComponent(auth.session)}`;
       console.log('[NewProject] load history', { url, id: auth.id, session: auth.session });
       const res = await firstValueFrom(this.http.get<any>(url));
       const rawHistory = Array.isArray(res?.history) ? res.history : [];
@@ -81,8 +102,8 @@ export class NewProjectComponent implements OnInit {
   }
 
   private resolveHistoryAuth(): { id: string; session: string } {
-    const id = 'boway';
-    const session = 'son_session_51be2d41-a9a0-4404-91e3-75a7389b25af';
+    const id = this.auth.getUserId();
+    const session = this.auth.getSessionInfo();
 
     return { id, session };
   }
@@ -145,6 +166,10 @@ export class NewProjectComponent implements OnInit {
   }
 
   onOpenCreateModal(): void {
+    if (!this.auth.canAddDelete()) {
+      return;
+    }
+    this.ensureAllowedNetworkType();
     this.showCreateModal = true;
   }
 
@@ -153,6 +178,12 @@ export class NewProjectComponent implements OnInit {
   }
 
   onCreateConfirm(): void {
+    this.ensureAllowedNetworkType();
+    if (!this.draftForm.networkType) {
+      this.alertService.info('目前帳號沒有可新增的網路種類權限');
+      return;
+    }
+
     // 這裡是視窗1按下「確認」
     const meta = {
       ...this.draftForm,
@@ -237,6 +268,15 @@ export class NewProjectComponent implements OnInit {
     // 新建專案進場時必須回到編輯模式，否則會沿用舊的結果模式 UI。
     this.resultData.resetToEdit();
     this.router.navigate(['/editscene']);
+  }
+
+  private ensureAllowedNetworkType(): void {
+    this.refreshNetworkOptions();
+    const options = this.networkOptions;
+    const currentAllowed = options.some((option) => option.value === this.draftForm.networkType);
+    if (!currentAllowed) {
+      this.draftForm.networkType = options[0]?.value ?? '';
+    }
   }
 
 }

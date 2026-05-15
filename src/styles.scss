@@ -3,34 +3,50 @@
 @import "leaflet-draw/dist/leaflet.draw.css";
 
 :root {
-  /* ===== VS Code 基底（灰階系統） ===== */
+  /* ===== War-room glass palette ===== */
+  --war-bg: #08111f;
+  --war-bg-deep: #0a172f;
+  --war-panel: rgba(10, 23, 47, 0.65);
+  --war-panel-strong: rgba(15, 26, 51, 0.82);
+  --war-glass: linear-gradient(90deg, rgba(73, 119, 132, 0.55) 0%, rgba(10, 23, 47, 0.65) 100%);
+  --war-glass-soft: rgba(255, 255, 255, 0.03);
+  --war-glass-hover: rgba(255, 255, 255, 0.08);
+  --war-border: rgba(160, 230, 220, 0.38);
+  --war-border-soft: rgba(255, 255, 255, 0.08);
+  --war-border-strong: rgba(160, 230, 220, 0.55);
+  --war-accent: rgba(128, 255, 232, 1);
+  --war-accent-soft: rgba(128, 255, 232, 0.16);
+  --war-text: rgba(255, 255, 255, 0.95);
+  --war-text-muted: rgba(255, 255, 255, 0.72);
+  --war-danger: rgba(255, 140, 140, 0.95);
+  --war-danger-soft: rgba(255, 140, 140, 0.16);
 
   /* 背景 */
-  --dt-bg: #1E1E1E;          /* page */
-  --dt-bg-darker: #252526;   /* navbar / canvas 底 */
+  --dt-bg: var(--war-bg);          /* page */
+  --dt-bg-darker: var(--war-bg-deep);   /* navbar / canvas 底 */
 
   /* 補層級（可選，但建議加） */
-  --dt-surface: #2D2D30;     /* sidebar / panel */
-  --dt-card: #252526;        /* card */
-  --dt-hover: #2A2D2E;       /* hover */
+  --dt-surface: var(--war-panel);     /* sidebar / panel */
+  --dt-card: var(--war-panel-strong);        /* card */
+  --dt-hover: var(--war-glass-hover);       /* hover */
 
-  /* Accent（唯一藍） */
-  --dt-accent: #007ACC;
-  --dt-accent-2: #1A85D6;
+  /* Accent */
+  --dt-accent: var(--war-accent);
+  --dt-accent-2: rgba(128, 255, 232, 0.82);
 
-  /* Border（VS Code 精髓） */
-  --dt-border: #3C3C3C;
-  --dt-border-subtle: #2A2A2A;
-  --dt-border-strong: #454545;
-  --dt-border-hover: #4A4A4A;
+  /* Border */
+  --dt-border: var(--war-border);
+  --dt-border-subtle: var(--war-border-soft);
+  --dt-border-strong: var(--war-border-strong);
+  --dt-border-hover: rgba(128, 255, 232, 0.58);
 
   /* 文字 */
-  --dt-text: #D4D4D4;
-  --dt-text-secondary: #9DA3A6;
+  --dt-text: var(--war-text);
+  --dt-text-secondary: var(--war-text-muted);
 
   /* Danger */
-  --dt-danger: #F14C4C;
-  --dt-danger-soft: rgba(241,76,76,0.15);
+  --dt-danger: var(--war-danger);
+  --dt-danger-soft: var(--war-danger-soft);
 }
 
 *{box-sizing:border-box}
@@ -104,5 +120,183 @@ html, body { height: 100%; margin: 0; color: var(--dt-text); background: var(--d
 
   background-color: transparent !important;
   box-shadow: none !important;
+}
+
+/* ===== War-room shared surfaces for project-management / management panels ===== */
+.modal-card,
+.pattern-card,
+.planner-modal-card,
+.dt-modal-card,
+.list-card,
+.gis-modal-host,
+.topbar-panel {
+  position: relative;
+  background: var(--war-glass) !important;
+  border: 0 !important;
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  backdrop-filter: blur(var(--glass-blur, 14px)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px)) !important;
+}
+
+.modal-card,
+.pattern-card,
+.planner-modal-card,
+.dt-modal-card,
+.list-card,
+.gis-modal-host {
+  border-radius: 21px !important;
+}
+
+.topbar-panel {
+  border-radius: 0 !important;
+}
+
+.topbar-panel::before {
+  border-radius: 0 !important;
+}
+
+.modal-card::before,
+.pattern-card::before,
+.planner-modal-card::before,
+.dt-modal-card::before,
+.list-card::before,
+.gis-modal-host::before,
+.topbar-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 0.3px rgba(160, 230, 220, 0.55);
+  mask-image: linear-gradient(152deg, black 0%, black 18%, transparent 40%, transparent 62%, black 86%, black 100%);
+  opacity: 0.95;
+}
+
+.topbar-panel::before {
+  border-radius: 0 !important;
+}
+
+.modal-header,
+.pattern-header,
+.modal-tabs,
+.modal-title {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: var(--war-border-soft) !important;
+}
+
+.data-table,
+.table {
+  width: 100%;
+  min-width: 0 !important;
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: transparent !important;
+}
+
+.data-table th,
+.data-table td,
+.table th,
+.table td {
+  text-align: left !important;
+  color: var(--war-text) !important;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.05) !important;
+  padding: 12px 14px !important;
+  vertical-align: middle !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-table th,
+.table thead th,
+.list-header {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-bottom: 1px solid var(--war-border-soft) !important;
+  font-weight: 300 !important;
+}
+
+.data-table tbody tr,
+.table tbody tr {
+  background: transparent !important;
+}
+
+.data-table tbody tr:hover td,
+.table tbody tr.row:hover td,
+.list-row:hover {
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+.table-empty,
+.empty {
+  color: var(--war-text-muted) !important;
+  text-align: left !important;
+}
+
+.modal-footer,
+.planner-modal-footer,
+.dt-modal-footer,
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-top: 0 !important;
+  background: transparent !important;
+  user-select: none;
+}
+
+.pager-btn,
+.pg-link {
+  appearance: none;
+  border: 0 !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.78) !important;
+  cursor: pointer;
+  min-width: 26px;
+  transition: 140ms ease;
+}
+
+.pager-btn:hover:not(:disabled),
+.pg-link:hover:not(:disabled) {
+  color: var(--war-text) !important;
+  transform: translateY(-1px);
+  box-shadow: none !important;
+}
+
+.pager-current,
+.pg-link.is-active {
+  color: var(--war-accent) !important;
+  font-weight: 300 !important;
+}
+
+.pager-btn:disabled,
+.pg-link:disabled {
+  opacity: 0.35;
+  transform: none;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 255, 232, 0.42) transparent !important;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 255, 232, 0.42) !important;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 255, 232, 0.68) !important;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent !important;
 }
 @import './styles/theme-shared.scss';

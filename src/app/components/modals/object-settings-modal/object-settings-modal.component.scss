@@ -73,8 +73,8 @@
   overflow-y: auto;
   overflow-x: hidden;
 
-  scrollbar-width: auto;
-  scrollbar-color: #8d8d8d #efefef;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 255, 232, 0.42) transparent;
 }
 
 .form-grid {
@@ -174,4 +174,3 @@
   opacity: 0.7;
   cursor: not-allowed;
 }
-

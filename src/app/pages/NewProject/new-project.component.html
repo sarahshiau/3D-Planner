@@ -1,17 +1,21 @@
 <div class="page">
   <div class="top">
     <div class="title">專案管理</div>
-    <button class="primary" (click)="onOpenCreateModal()">新增專案</button>
+    <button *ngIf="auth.canAddDelete()" class="primary" (click)="onOpenCreateModal()">新增專案</button>
   </div>
 
   <!-- 歷史專案列表（Phase 0: mock） -->
   <div class="list-card">
-    <div class="list-header list-header-one">
+    <div class="list-header">
       <div class="col name">專案名稱</div>
       <div class="col type">網路種類</div>
       <div class="col time">建立時間</div>
       <div class="col act">編輯</div>
-      <div class="col act">刪除</div>
+      <div class="col act" *ngIf="auth.canAddDelete()">刪除</div>
+    </div>
+
+    <div class="list-row empty-row" *ngIf="projects.length === 0">
+      <div class="table-empty">無任何資料</div>
     </div>
 
     <div class="project-group" *ngFor="let p of projects">
@@ -34,7 +38,7 @@
         <div class="col act">
           <button class="icon-btn edit-btn" title="編輯">✎</button>
         </div>
-        <div class="col act">
+        <div class="col act" *ngIf="auth.canAddDelete()">
           <button class="icon-btn delete-btn" title="刪除">🗑</button>
         </div>
       </div>
@@ -47,7 +51,7 @@
           <div class="col act">
             <button class="icon-btn edit-btn" title="編輯">✎</button>
           </div>
-          <div class="col act">
+          <div class="col act" *ngIf="auth.canAddDelete()">
             <button class="icon-btn delete-btn" title="刪除">🗑</button>
           </div>
         </div>
@@ -72,17 +76,9 @@
           <div class="row">
             <div class="label">網路種類</div>
             <div class="radio-row">
-              <label class="radio">
-                <input type="radio" name="networkType" [(ngModel)]="draftForm.networkType" value="5G" />
-                <span>5G</span>
-              </label>
-              <label class="radio">
-                <input type="radio" name="networkType" [(ngModel)]="draftForm.networkType" value="WiFi" />
-                <span>Wi-Fi</span>
-              </label>
-              <label class="radio">
-                <input type="radio" name="networkType" [(ngModel)]="draftForm.networkType" value="5G+WiFi" />
-                <span>5G + Wi-Fi</span>
+              <label class="radio" *ngFor="let option of networkOptions; trackBy: trackByNetworkOption">
+                <input type="radio" name="networkType" [(ngModel)]="draftForm.networkType" [value]="option.value" />
+                <span>{{ option.label }}</span>
               </label>
             </div>
           </div>

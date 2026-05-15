@@ -1,23 +1,23 @@
-/* ========= 1) VS Code-like Tokens ========= */
+/* ========= 1) War-room-like Tokens ========= */
 :root {
-  --page-bg: #1E1E1E;
-  --navbar-bg: #252526;
-  --surface-bg: #2D2D30;
-  --card-bg: #252526;
-  --card-hover: #2A2D2E;
+  --page-bg: var(--war-bg, #08111f);
+  --navbar-bg: var(--war-panel-strong, rgba(15, 26, 51, 0.82));
+  --surface-bg: var(--war-panel, rgba(10, 23, 47, 0.65));
+  --card-bg: var(--war-panel-strong, rgba(15, 26, 51, 0.82));
+  --card-hover: var(--war-glass-hover, rgba(255, 255, 255, 0.08));
 
-  --border-subtle: #2A2A2A;
-  --border-default: #3C3C3C;
+  --border-subtle: var(--war-border-soft, rgba(255, 255, 255, 0.08));
+  --border-default: var(--war-border, rgba(160, 230, 220, 0.38));
 
-  --text-primary: #D4D4D4;
-  --text-secondary: #9DA3A6;
+  --text-primary: var(--war-text, rgba(255, 255, 255, 0.95));
+  --text-secondary: var(--war-text-muted, rgba(255, 255, 255, 0.72));
 
-  --accent: #007ACC;
-  --accent-hover: #1A85D6;
-  --accent-soft: rgba(0,122,204,0.15);
+  --accent: var(--war-accent, rgba(128, 255, 232, 1));
+  --accent-hover: rgba(128, 255, 232, 0.82);
+  --accent-soft: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
 
-  --danger: #F14C4C;
-  --danger-soft: rgba(241,76,76,0.15);
+  --danger: var(--war-danger, rgba(255, 140, 140, 0.95));
+  --danger-soft: var(--war-danger-soft, rgba(255, 140, 140, 0.16));
 }
 
 /* ========= 2) Page 基礎 ========= */
@@ -73,7 +73,7 @@ tr {
 /* 主按鈕（如果你有 primary class） */
 [class*='primary'] {
   background: var(--accent) !important;
-  color: #fff !important;
+  color: #08121c !important;
   border: none !important;
 }
 

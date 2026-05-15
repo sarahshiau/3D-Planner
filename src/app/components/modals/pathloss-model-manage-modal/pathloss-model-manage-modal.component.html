@@ -54,6 +54,10 @@
         </thead>
 
         <tbody>
+          <tr *ngIf="!loadingList && currentRows.length === 0">
+            <td class="table-empty" [attr.colspan]="isCustom ? 5 : 4">無任何資料</td>
+          </tr>
+
           <tr *ngFor="let r of currentRows; trackBy: trackByRow">
             <td class="col-name">
               <span *ngIf="r.__uiStatus !== 'uploading'">{{ r.name }}</span>
@@ -77,17 +81,11 @@
       </div>
     </div>
 
-    <!-- Footer：system 顯示分頁；custom 先保留樣式一致 -->
+    <!-- Footer / Pager -->
     <div class="modal-footer">
-      <ng-container *ngIf="!isCustom; else customFooter">
-        <button class="pager-btn" type="button" (click)="prevSystemPage()" [disabled]="systemPage === 1">&lt;</button>
-        <span class="pager-current">{{ systemPage }}</span>
-        <button class="pager-btn" type="button" (click)="nextSystemPage()" [disabled]="systemPage === systemTotalPages">&gt;</button>
-      </ng-container>
-
-      <ng-template #customFooter>
-        <span class="pager-spacer"></span>
-      </ng-template>
+      <button class="pager-btn" type="button" (click)="prevPage()" [disabled]="currentPage === 1">&lt;</button>
+      <span class="pager-current">{{ currentPage }}</span>
+      <button class="pager-btn" type="button" (click)="nextPage()" [disabled]="currentPage >= currentTotalPages">&gt;</button>
     </div>
 
   </div>

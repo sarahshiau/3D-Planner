@@ -10,6 +10,7 @@ import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { BaseTaskPayload } from '../models/task-payload.model';
+import { environment } from 'src/environments/environment';
 
 @Injectable({
   providedIn: 'root'
@@ -22,7 +23,7 @@ export class SimulationApiService {
    * Post simulation request
    */
   postSimulation(payload: BaseTaskPayload): Observable<HttpResponse<string>> {
-    const url = '/son/simulation';
+    const url = `${environment.apiUrl}/son/simulation`;
     const body = JSON.stringify(payload);
     const headers = this.buildHeaders();
 

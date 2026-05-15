@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, firstValueFrom, from, map } from 'rxjs';
 import { AuthService } from './auth.service';
+import { environment } from 'src/environments/environment';
 
 export type PathlossProperty = 'default' | 'customized';
 
@@ -46,7 +47,7 @@ export interface PathlossRow {
 
 @Injectable({ providedIn: 'root' })
 export class PathLossModelService {
-  private readonly baseUrl = '';
+  private readonly baseUrl = `${environment.apiUrl}/son`;
 
   constructor(private http: HttpClient, private auth: AuthService) {}
 
@@ -162,7 +163,7 @@ export class PathLossModelService {
 
   async getList(sessionOverride?: string): Promise<PathlossApiDto[]> {
     const session = encodeURIComponent(sessionOverride ?? this.getSession());
-    const url = `${this.baseUrl}/son/getPathLossModel/${session}`;
+    const url = `${this.baseUrl}/getPathLossModel/${session}`;
 
     try {
       const res = await firstValueFrom(this.http.get<any>(url));
@@ -185,7 +186,7 @@ export class PathLossModelService {
     sessionOverride?: string
   ): Promise<{ insertId: number; msg: string }> {
     const session = encodeURIComponent(sessionOverride ?? this.getSession());
-    const url = `${this.baseUrl}/son/addPathLossModel/${session}`;
+    const url = `${this.baseUrl}/addPathLossModel/${session}`;
     const normalized = this.normalizeDto({ ...draft, property: draft.property ?? 'customized' });
 
     const payload = {
@@ -218,7 +219,7 @@ export class PathLossModelService {
     sessionOverride?: string
   ): Promise<{ msg: string }> {
     const session = encodeURIComponent(sessionOverride ?? this.getSession());
-    const url = `${this.baseUrl}/son/updatePathLossModel/${session}`;
+    const url = `${this.baseUrl}/updatePathLossModel/${session}`;
     const normalized = this.normalizeDto({ ...draft, property: draft.property ?? 'customized' });
 
     const payload = {
@@ -251,7 +252,7 @@ export class PathLossModelService {
     sessionOverride?: string
   ): Promise<{ msg: string }> {
     const session = encodeURIComponent(sessionOverride ?? this.getSession());
-    const url = `${this.baseUrl}/son/deletePathLossModel/${session}`;
+    const url = `${this.baseUrl}/deletePathLossModel/${session}`;
 
     const payload = {
       id: Number(draft.id ?? 0),
@@ -295,7 +296,7 @@ export class PathLossModelService {
     args: { file: File; name: string; sha256sum: string; property: 'customized' }
   ): Promise<{ id: number; msg: string }> {
     const sessionEncoded = encodeURIComponent(session || this.getSession());
-    const url = `${this.baseUrl}/son/calculatePathLossModel/${sessionEncoded}`;
+    const url = `${this.baseUrl}/calculatePathLossModel/${sessionEncoded}`;
 
     const formData = new FormData();
     formData.append('file', args.file);
@@ -316,7 +317,7 @@ export class PathLossModelService {
 
   async pollPathlossModel(session: string, ids: number[]): Promise<any[]> {
     const sessionEncoded = encodeURIComponent(session || this.getSession());
-    const url = `${this.baseUrl}/son/pollingPathLossModel/${sessionEncoded}`;
+    const url = `${this.baseUrl}/pollingPathLossModel/${sessionEncoded}`;
 
     const idsArray = ids.map(id => ({ id }));
     const bodyText = JSON.stringify(idsArray);

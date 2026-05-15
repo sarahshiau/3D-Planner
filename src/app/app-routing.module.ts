@@ -9,31 +9,30 @@ import { MapTestComponent } from './pages/MapTest/map-test.component';
 import { NewProjectComponent } from './pages/NewProject/new-project.component';
 import { ComputeResultComponent } from './pages/ComputeResult/compute-result.component';
 import { GLBmapComponent } from './pages/GLBmap/glbmap.component';
+import { LoginComponent } from './pages/Login/login.component';
+import { authGuard } from './services/auth.guard';
 
 const routes: Routes = [
   // ✅ 保留你原本預設導向 editscene
   { path: '', redirectTo: 'project/new', pathMatch: 'full' },
+  { path: 'login', component: LoginComponent },
 
   // ✅ 新增專案流程（你可手動開 /project/new）
-  { path: 'project/new', component: NewProjectComponent },
+  { path: 'project/new', component: NewProjectComponent, canActivate: [authGuard] },
 
   // ✅ GLB 測試頁面
-  { path: 'GLBmap', component: GLBmapComponent },
+  { path: 'GLBmap', component: GLBmapComponent, canActivate: [authGuard] },
 
   // ✅ 你既有頁面（全部保留）
-  { path: 'editscene', component: EditSceneComponent },
-  { path: 'osmscene', component: osmSceneComponent },
-  { path: 'map-test', component: MapTestComponent },
+  { path: 'editscene', component: EditSceneComponent, canActivate: [authGuard] },
+  { path: 'osmscene', component: osmSceneComponent, canActivate: [authGuard] },
+  { path: 'map-test', component: MapTestComponent, canActivate: [authGuard] },
 
   // ✅ 運算結果頁
-  { path: 'result', component: ComputeResultComponent },
+  { path: 'result', component: ComputeResultComponent, canActivate: [authGuard] },
 
-  // ✅ 任意未知路由回 editscene（符合你目前習慣）
+  // 萬用路由必須放在最後；勿對 Root AppModule 做 loadChildren（會造成循環／執行期異常）
   { path: '**', redirectTo: 'project/new' },
-  {
-    path:'app',
-    loadChildren: () => import('./app.module').then(m => m.AppModule)
-  }
 ];
 
 @NgModule({

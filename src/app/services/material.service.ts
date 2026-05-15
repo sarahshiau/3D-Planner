@@ -8,12 +8,13 @@ import {
   UpdateMaterialPayload,
 } from '../models/material.model';
 import { AuthService } from './auth.service';
+import { environment } from 'src/environments/environment';
 
 @Injectable({
   providedIn: 'root',
 })
 export class MaterialService {
-  private apiBase = '/son';
+  private apiBase = `${environment.apiUrl}/son`;
 
   constructor(private http: HttpClient, private authService: AuthService) {}
 

@@ -1,4 +1,5 @@
 import { Component, EventEmitter, Output } from '@angular/core';
+import { AuthService } from 'src/app/services/auth.service';
 
 @Component({
   selector: 'app-topbar-panel',
@@ -41,7 +42,7 @@ export class TopbarPanelComponent {
     this.close.emit();
   }
 
-  constructor() {
+  constructor(public auth: AuthService) {
     console.log('[TopbarPanel] constructor');
 }
 
