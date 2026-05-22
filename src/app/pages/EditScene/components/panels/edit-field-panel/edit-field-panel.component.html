@@ -51,15 +51,60 @@
                 [(ngModel)]="fieldSettingsState.projectName" />
             </div>
 
-            <div class="field-line">
+            <ng-container *ngIf="isGlbFieldMapSource; else gisFieldSizeBlock">
+              <div class="field-line field-line--field-size">
+                <span class="field-label">場域尺寸</span>
+                <div class="field-size-grid">
+                  <div class="field-size-item">
+                    <span class="field-size-tag">長</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      min="0.01"
+                      step="0.01"
+                      [(ngModel)]="fieldSettingsState.length" />
+                    <span class="unit-text">公尺</span>
+                  </div>
+                  <div class="field-size-item">
+                    <span class="field-size-tag">寬</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      min="0.01"
+                      step="0.01"
+                      [(ngModel)]="fieldSettingsState.width" />
+                    <span class="unit-text">公尺</span>
+                  </div>
+                  <div class="field-size-item">
+                    <span class="field-size-tag">高</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      min="0.01"
+                      step="0.01"
+                      [(ngModel)]="fieldSettingsState.height" />
+                    <span class="unit-text">公尺</span>
+                  </div>
+                </div>
+              </div>
+              <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">
+                  修改僅影響運算／匯出設定，不會改變 GLB 場域模型與已放置物件的 3D 比例（元件比例於新建專案時依「GLB 原生÷宣告場域」鎖定）。
+                </span>
+              </div>
+            </ng-container>
+            <ng-template #gisFieldSizeBlock>
+              <div class="field-line">
                 <span class="field-label">場域尺寸</span>
                 <span class="field-setting-value--triple">{{ basicFieldSizeText }}</span>
                 <span class="unit-text">公尺</span>
-            </div>
-            <div class="field-line field-line--readonly-hint">
-              <span class="field-label"></span>
-              <span class="unit-text">（由地圖框選範圍自動計算，無法手動修改）</span>
-            </div>
+              </div>
+              <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">（由地圖框選範圍自動計算，無法手動修改）</span>
+              </div>
+            </ng-template>
 
             <div class="field-line">
                 <span class="field-label">網路種類</span>

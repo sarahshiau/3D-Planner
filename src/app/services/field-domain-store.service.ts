@@ -35,6 +35,10 @@ import {
   SubfieldRowInput,
   SubfieldRowPatch,
 } from '../models/field-domain.model';
+import {
+  formatFieldObjectId,
+  sanitizeFieldObjectName,
+} from '../utils/field-object-id.util';
 
 @Injectable({
   providedIn: 'root',
@@ -50,6 +54,9 @@ export class FieldDomainStoreService {
     ...EMPTY_FIELD_SEQ_STATE,
   };
 
+  // New Map-based sequential state for name-based ID generation (e.g., "tree_001", "antenna_001")
+  private nameSeqState: Map<string, number> = new Map();
+
   /* ================== Getters ================== */
 
   /** Current immutable snapshot (includes regionalDivisions, subfields). */
@@ -63,34 +70,30 @@ export class FieldDomainStoreService {
     this.stateSubject.next(next);
   }
 
-  private getPrefix(category: FieldCategory): string {
-    switch (category) {
-      case 'obstacle':
-        return 'obs';
-      case 'existingBs':
-        return 'bs';
-      case 'intelligentPanel':
-        return 'ris';
-      case 'candidateBs':
-        return 'cbs';
-      case 'candidateRis':
-        return 'cris';
-      case 'ue':
-        return 'ue';
-      case 'zone':
-        return 'zone';
-      case 'observe':
-        return 'obv';
-      default:
-        const _exhaustive: never = category;
-        return _exhaustive;
-    }
-  }
-
   private takeNextSeq(category: FieldCategory): number {
     const current = this.seqState[category];
     this.seqState[category] += 1;
     return current;
+  }
+
+  /**
+   * 產生「物件名稱_###」ID（001 起算），同類同名稱各自累加。
+   */
+  private takeNextObjectId(category: FieldCategory, objectName: string): string {
+    const safeName = sanitizeFieldObjectName(objectName || 'object');
+    const key = `${category}_${safeName}`;
+    const current = this.nameSeqState.get(key) ?? 0;
+    const next = current + 1;
+    this.nameSeqState.set(key, next);
+    return formatFieldObjectId(safeName, next);
+  }
+
+  private resolveUeObjectName(type?: string): string {
+    const normalized = sanitizeFieldObjectName(type ?? 'phone');
+    if (normalized === 'terminal') {
+      return 'phone';
+    }
+    return normalized;
   }
 
   private takeNextRegionalDivisionNumericId(): number {
@@ -124,10 +127,11 @@ export class FieldDomainStoreService {
   /* ================== Add Methods ================== */
 
   addObstacle(
-    data: Omit<ObstacleFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<ObstacleFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): ObstacleFieldRow {
+    const objectName = data.objectName ?? data.shape ?? 'obstacle';
+    const id = this.takeNextObjectId('obstacle', objectName);
     const seq = this.takeNextSeq('obstacle');
-    const id = `obs_${seq}`;
 
     const newRow: ObstacleFieldRow = {
       id,
@@ -146,10 +150,11 @@ export class FieldDomainStoreService {
   }
 
   addExistingBs(
-    data: Omit<ExistingBsFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<ExistingBsFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): ExistingBsFieldRow {
+    const objectName = data.objectName ?? data.antennaName ?? 'antenna';
+    const id = this.takeNextObjectId('existingBs', objectName);
     const seq = this.takeNextSeq('existingBs');
-    const id = `bs_${seq}`;
 
     const newRow: ExistingBsFieldRow = {
       id,
@@ -168,10 +173,11 @@ export class FieldDomainStoreService {
   }
 
   addIntelligentPanel(
-    data: Omit<IntelligentPanelFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<IntelligentPanelFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): IntelligentPanelFieldRow {
+    const objectName = data.objectName ?? 'ris_panel';
+    const id = this.takeNextObjectId('intelligentPanel', objectName);
     const seq = this.takeNextSeq('intelligentPanel');
-    const id = `ris_${seq}`;
 
     const newRow: IntelligentPanelFieldRow = {
       id,
@@ -190,10 +196,11 @@ export class FieldDomainStoreService {
   }
 
   addCandidateBs(
-    data: Omit<CandidateBsFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<CandidateBsFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): CandidateBsFieldRow {
+    const objectName = data.objectName ?? 'antenna_placeable';
+    const id = this.takeNextObjectId('candidateBs', objectName);
     const seq = this.takeNextSeq('candidateBs');
-    const id = `cbs_${seq}`;
 
     const newRow: CandidateBsFieldRow = {
       id,
@@ -212,10 +219,11 @@ export class FieldDomainStoreService {
   }
 
   addCandidateRis(
-    data: Omit<CandidateRisFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<CandidateRisFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): CandidateRisFieldRow {
+    const objectName = data.objectName ?? 'ris_placeable';
+    const id = this.takeNextObjectId('candidateRis', objectName);
     const seq = this.takeNextSeq('candidateRis');
-    const id = `cris_${seq}`;
 
     const newRow: CandidateRisFieldRow = {
       id,
@@ -234,10 +242,11 @@ export class FieldDomainStoreService {
   }
 
   addUe(
-    data: Omit<UeFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<UeFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): UeFieldRow {
+    const objectName = data.objectName ?? this.resolveUeObjectName(data.type);
+    const id = this.takeNextObjectId('ue', objectName);
     const seq = this.takeNextSeq('ue');
-    const id = `ue_${seq}`;
 
     const newRow: UeFieldRow = {
       id,
@@ -256,10 +265,11 @@ export class FieldDomainStoreService {
   }
 
   addZone(
-    data: Omit<ZoneFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<ZoneFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): ZoneFieldRow {
+    const objectName = data.objectName ?? 'zone';
+    const id = this.takeNextObjectId('zone', objectName);
     const seq = this.takeNextSeq('zone');
-    const id = `zone_${seq}`;
 
     const newRow: ZoneFieldRow = {
       id,
@@ -278,10 +288,11 @@ export class FieldDomainStoreService {
   }
 
   addObserve(
-    data: Omit<ObserveFieldRow, 'id' | 'seq' | 'category'>
+    data: Omit<ObserveFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): ObserveFieldRow {
+    const objectName = data.objectName ?? 'observe';
+    const id = this.takeNextObjectId('observe', objectName);
     const seq = this.takeNextSeq('observe');
-    const id = `obv_${seq}`;
 
     const newRow: ObserveFieldRow = {
       id,
@@ -574,6 +585,34 @@ export class FieldDomainStoreService {
   reset(): void {
     this.setState({ ...EMPTY_FIELD_DOMAIN_STATE });
     this.seqState = { ...EMPTY_FIELD_SEQ_STATE };
+    this.nameSeqState.clear();
+  }
+
+  /** 從現有列還原各 (category, objectName) 的序號計數（載入專案時可選用） */
+  rehydrateNameSeqFromState(state: FieldDomainState = this.snapshot): void {
+    const bump = (category: FieldCategory, rowId: string): void => {
+      const match = /^([a-z][a-z0-9]*)_(\d{3})$/i.exec(rowId);
+      if (!match) {
+        return;
+      }
+      const objectName = sanitizeFieldObjectName(match[1]);
+      const seq = Number.parseInt(match[2], 10);
+      if (!Number.isFinite(seq)) {
+        return;
+      }
+      const key = `${category}_${objectName}`;
+      const prev = this.nameSeqState.get(key) ?? 0;
+      this.nameSeqState.set(key, Math.max(prev, seq));
+    };
+
+    state.obstacles.forEach((row) => bump('obstacle', row.id));
+    state.existingBs.forEach((row) => bump('existingBs', row.id));
+    state.intelligentPanels.forEach((row) => bump('intelligentPanel', row.id));
+    state.candidateBs.forEach((row) => bump('candidateBs', row.id));
+    state.candidateRis.forEach((row) => bump('candidateRis', row.id));
+    state.ueList.forEach((row) => bump('ue', row.id));
+    state.zones.forEach((row) => bump('zone', row.id));
+    state.observes.forEach((row) => bump('observe', row.id));
   }
 
   exportState(): FieldDomainState {

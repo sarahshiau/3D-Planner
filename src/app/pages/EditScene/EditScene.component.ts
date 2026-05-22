@@ -78,6 +78,11 @@ import {
   CandidateRisFieldRow,
   UeFieldRow,
 } from 'src/app/models/field-domain.model';
+import {
+  fieldRowIdHasObjectPrefix,
+  isLegacyCategoryFieldRowId,
+  isNameBasedFieldRowId,
+} from 'src/app/utils/field-object-id.util';
 import { Subscription, firstValueFrom, timeout, TimeoutError } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
 
@@ -1178,7 +1183,24 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       };
     }
 
-    const isObstacleRowId = typeof rowId === 'string' && rowId.startsWith('obs_');
+    const rowCategory = meta?.category ?? null;
+    const isObstacleRowId =
+      rowCategory === 'obstacle' ||
+      rowCategory === 'landscape' ||
+      (typeof rowId === 'string' &&
+        (isLegacyCategoryFieldRowId(rowId, 'obs') ||
+          (isNameBasedFieldRowId(rowId) &&
+            fieldRowIdHasObjectPrefix(rowId, [
+              'tree',
+              'box',
+              'sphere',
+              'cylinder',
+              'obstacle',
+              'landscape',
+              'building',
+            ])) ||
+          rowId.startsWith('obstacle_') ||
+          rowId.startsWith('landscape_')));
 
     if (type === 'obstacle' || type === 'landscape' || isBuildingCandidate || isObstacleRowId) {
       resolvedRowResult = this.resolveObstacleRowForOwner(owner as any);
@@ -1263,9 +1285,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           ? meta.seq
           : null;
     const subtitleText =
-      kind === 'obstacle' && (resolvedRowResult.isBuildingObstacle === true || String(resolvedRow?.shape ?? '').toLowerCase() === 'building')
-        ? `建築物${seq ?? '—'}`
-        : this.buildContextMenuDisplayId(kind, seq);
+      typeof rowId === 'string' && rowId
+        ? rowId
+        : kind === 'obstacle' &&
+            (resolvedRowResult.isBuildingObstacle === true ||
+              String(resolvedRow?.shape ?? '').toLowerCase() === 'building')
+          ? `建築物${seq ?? '—'}`
+          : this.buildContextMenuDisplayId(kind, seq);
 
     console.log('[BuildingConsume][ResolvedTarget]', {
       rowId,
@@ -1391,14 +1417,54 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const ridRaw = typeof rowId === 'string' ? rowId : '';
     const rid = ridRaw.toLowerCase();
-    if (rid.startsWith('bs_') || rid.startsWith('cbs_') || rid.startsWith('ant_')) {
+    if (
+      rid.startsWith('bs_') ||
+      rid.startsWith('cbs_') ||
+      rid.startsWith('ant_') ||
+      rid.startsWith('antenna_') ||
+      rid.startsWith('candidate_bs_') ||
+      (isNameBasedFieldRowId(rid) &&
+        fieldRowIdHasObjectPrefix(rid, ['antenna', 'antenna_placeable']))
+    ) {
       return 'existingBs';
     }
-    if (rid.startsWith('ris_') || rid.startsWith('cris_')) return 'ris';
-    if (rid.startsWith('ue_')) return 'ue';
-    if (rid.startsWith('obs_')) return 'obstacle';
-    if (rid.startsWith('obv_') || rid.startsWith('observe_')) return 'observe';
-    if (rid.startsWith('zone_') || rid.startsWith('rdiv_') || rid.startsWith('region_')) {
+    if (
+      rid.startsWith('ris_') ||
+      rid.startsWith('cris_') ||
+      rid.startsWith('candidate_ris_') ||
+      (isNameBasedFieldRowId(rid) &&
+        fieldRowIdHasObjectPrefix(rid, ['ris', 'ris_panel', 'ris_placeable']))
+    ) {
+      return 'ris';
+    }
+    if (
+      rid.startsWith('ue_') ||
+      rid.startsWith('terminal_') ||
+      (isNameBasedFieldRowId(rid) && fieldRowIdHasObjectPrefix(rid, ['phone', 'ue', 'terminal']))
+    ) {
+      return 'ue';
+    }
+    if (
+      rid.startsWith('obs_') ||
+      rid.startsWith('obstacle_') ||
+      rid.startsWith('tree_') ||
+      rid.startsWith('box_') ||
+      rid.startsWith('sphere_') ||
+      rid.startsWith('landscape_')
+    ) return 'obstacle';
+    if (
+      rid.startsWith('obv_') ||
+      rid.startsWith('observe_') ||
+      (isNameBasedFieldRowId(rid) && fieldRowIdHasObjectPrefix(rid, ['observe', 'observe_zone']))
+    ) {
+      return 'observe';
+    }
+    if (
+      rid.startsWith('zone_') ||
+      rid.startsWith('rdiv_') ||
+      rid.startsWith('region_') ||
+      (isNameBasedFieldRowId(rid) && fieldRowIdHasObjectPrefix(rid, ['zone', 'custom_zone']))
+    ) {
       return 'zone';
     }
 
@@ -4899,6 +4965,7 @@ private __antennaPlaceableSeq = 0;
         y: mathPos.y,
         z: mathPos.z,
         ownerMeshId: root.uniqueId,
+        objectName: 'antenna_placeable',
       });
       // [Step2A][CandidateBsRegistry] Attach metadata and register
       this.attachFieldRowMetadata(root, candidateBsRow.id);
@@ -4939,6 +5006,7 @@ private __antennaPlaceableSeq = 0;
         y: mathPos.y,
         z: mathPos.z,
         ownerMeshId: root.uniqueId,
+        objectName: 'ris_placeable',
       });
       // [Step2A][CandidateRisRegistry] Attach metadata and register
       this.attachFieldRowMetadata(root, candidateRisRow.id);
@@ -9255,6 +9323,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
       antenna: antennaForBs,
+      antennaName: 'antenna',
       ...defaults,
     });
 
@@ -9558,6 +9627,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
       antenna: antennaForBs,
+      antennaName: 'antenna',
       ...defaults,
     });
 
@@ -10071,6 +10141,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       y: local.y,
       z: scenePos.y,
       type: 'terminal',
+      objectName: 'phone',
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
     });
@@ -10537,6 +10608,32 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   }
 
   // [Step2A][ObstacleClear] Detect removed obstacle rows and dispose linked scene objects by metadata rowId
+  /** obstacle / observe / zone 等非 registry 列（含 tree_001、observe_001 與舊版 obs_ 格式） */
+  private isNonRegistryFieldRowRef(
+    rowId: string | null | undefined,
+    rowCategory: string | null | undefined
+  ): boolean {
+    if (rowCategory === 'obstacle' || rowCategory === 'observe' || rowCategory === 'zone' || rowCategory === 'landscape') {
+      return true;
+    }
+    if (typeof rowId !== 'string' || !rowId) {
+      return false;
+    }
+    if (isLegacyCategoryFieldRowId(rowId, 'obs') || isLegacyCategoryFieldRowId(rowId, 'obv')) {
+      return true;
+    }
+    if (isNameBasedFieldRowId(rowId)) {
+      const base = rowId.replace(/_\d{3}$/i, '');
+      const registryNames = new Set(['antenna', 'antenna_placeable', 'ris', 'ris_panel', 'ris_placeable', 'phone', 'ue']);
+      return !registryNames.has(base);
+    }
+    return (
+      rowId.startsWith('obstacle_') ||
+      rowId.startsWith('observe_') ||
+      rowId.startsWith('zone_')
+    );
+  }
+
   private reconcileRemovedObstacleSceneObjects(state: FieldDomainState): void {
     if (!this.scene) return;
 
@@ -10545,9 +10642,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
     for (const mesh of this.scene.meshes) {
       const rowId = mesh?.metadata?.fieldRowId;
-      const isNonRegistryFieldRow =
-        typeof rowId === 'string' &&
-        (rowId.startsWith('obs_') || rowId.startsWith('obv_') || rowId.startsWith('zone_'));
+      const rowCategory = mesh?.metadata?.category;
+      const isNonRegistryFieldRow = this.isNonRegistryFieldRowRef(rowId, rowCategory);
 
       if (isNonRegistryFieldRow && !activeObstacleRowIds.has(rowId)) {
         removedObstacleRowIds.add(rowId);
@@ -10556,9 +10652,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
     for (const node of this.scene.transformNodes) {
       const rowId = node?.metadata?.fieldRowId;
-      const isNonRegistryFieldRow =
-        typeof rowId === 'string' &&
-        (rowId.startsWith('obs_') || rowId.startsWith('obv_') || rowId.startsWith('zone_'));
+      const rowCategory = node?.metadata?.category;
+      const isNonRegistryFieldRow = this.isNonRegistryFieldRowRef(rowId, rowCategory);
 
       if (isNonRegistryFieldRow && !activeObstacleRowIds.has(rowId)) {
         removedObstacleRowIds.add(rowId);
@@ -10631,13 +10726,30 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     console.log('[Step2A][ClearPipeline][NON_REGISTRY][START]', { rowId });
 
     try {
+      const target = this.findSceneNodeByFieldRowId(rowId) as any;
+      const rowCategory = target?.metadata?.category;
+
       // Keep obstacle disposal semantics/logs centralized.
-      if (rowId?.startsWith('obs_')) {
+      if (
+        rowCategory === 'obstacle' ||
+        rowCategory === 'landscape' ||
+        rowId?.startsWith('obs_') ||
+        rowId?.startsWith('obstacle_') ||
+        (isNameBasedFieldRowId(rowId) &&
+          fieldRowIdHasObjectPrefix(rowId, [
+            'tree',
+            'box',
+            'sphere',
+            'obstacle',
+            'landscape',
+            'building',
+          ]))
+      ) {
         this.disposeObstacleSceneObjectByRowId(rowId);
         return;
       }
 
-      const target = this.findSceneNodeByFieldRowId(rowId) as any;
+      if (!target) return;
       if (!target) return;
 
       const ownerMeshUniqueId = target?.metadata?.ownerMeshUniqueId;
@@ -11438,6 +11550,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       width: 50,   // 5x from original 10
       angle: this.degFromRad(box.rotation?.y ?? 0),
       meshId: box.uniqueId,
+      objectName: 'zone',
     });
     this.attachFieldRowMetadata(box, zoneRow.id);
     rowId = zoneRow.id;
@@ -11451,6 +11564,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       y: this.roundFieldNum(local.y),
       z: this.roundFieldNum(scenePos.y),
       meshId: box.uniqueId,
+      objectName: 'observe',
     });
     console.log('[OBS_CREATE_AFTER_ADD_OBSERVE][v1]', {
       observes: this.fieldDomainStore.snapshot?.observes ?? [],
@@ -11812,6 +11926,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       y: local.y,
       z: scenePos.y,
       position: { x: local.x, y: local.y, z: scenePos.y },
+      objectName: 'ris_panel',
       risID: defaultRisInit.risID,
       risId: defaultRisInit.risID,
       profileID: defaultRisInit.profileID,

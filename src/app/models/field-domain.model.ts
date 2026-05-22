@@ -68,7 +68,7 @@ export type FieldCategory =
 /* ================== Base Row Interface ================== */
 
 export interface FieldRowBase {
-  id: string;        // e.g., obs_1, bs_2, ris_3
+  id: string;        // e.g., tree_001, antenna_001, ris_001
   seq: number;       // display sequence, increments on add, doesn't reorder on delete
   category: FieldCategory;
   

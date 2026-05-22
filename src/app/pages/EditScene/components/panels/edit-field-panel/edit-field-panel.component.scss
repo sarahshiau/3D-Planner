@@ -366,6 +366,31 @@
   white-space: nowrap;
 }
 
+.field-line--field-size {
+  align-items: flex-start;
+}
+
+.field-size-grid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field-size-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.field-size-tag {
+  width: 1.5em;
+  font-size: 13px;
+  color: var(--rs-text-weak);
+}
+
 .field-line--readonly-hint .unit-text {
   white-space: normal;
   line-height: 1.4;

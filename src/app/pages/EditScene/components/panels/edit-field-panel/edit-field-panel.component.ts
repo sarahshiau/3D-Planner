@@ -134,6 +134,10 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     return `長 ${this.format2(this.fieldSettingsState.length)} × 寬 ${this.format2(this.fieldSettingsState.width)} × 高 ${this.format2(this.fieldSettingsState.height)}`;
   }
 
+  get isGlbFieldMapSource(): boolean {
+    return this.fieldSettingsState?.fieldMapSource === 'glb';
+  }
+
   networkTypeOptions = [
     { value: '4G', label: '4G' },
     { value: '5G', label: '5G' },

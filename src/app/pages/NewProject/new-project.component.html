@@ -113,6 +113,10 @@
             <div class="sub" *ngIf="draftForm.fieldMapSource === 'glb'">
               <input type="file" accept=".glb" (change)="onPickFile($event, 'glb')" />
               <div class="hint" *ngIf="selectedGlbFile">已選：{{ selectedGlbFile.name }}</div>
+              <div class="hint" *ngIf="glbFieldSizeLoading">正在依 GLB 模型計算場域尺寸…</div>
+              <div class="hint" *ngIf="glbFieldSizeAuto && !glbFieldSizeLoading">
+                已依 GLB 自動帶入場域尺寸，可自行修改後再建立專案。
+              </div>
             </div>
 
             <div class="sub" *ngIf="draftForm.fieldMapSource === 'gis'">
@@ -124,6 +128,9 @@
         <div class="form-section" *ngIf="draftForm.fieldMapSource !== 'gis'">
           <div class="row">
             <div class="label">場域尺寸</div>
+            <div class="hint field-size-hint">
+              預設為 GLB 模型實際大小。調整參數不影響 GLB 模型比例。
+            </div>
             <div class="size-grid">
               <div class="size-item">
                 <span class="tag">長</span>

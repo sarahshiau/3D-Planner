@@ -1,1 +1,782 @@
-<canvas id="renderCanvas"></canvas>
+<div class="ui-root">
+  <!-- 載入中覆蓋層 -->
+  <div class="loading-overlay" *ngIf="loading">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <div class="loading-title">{{ loadingMessage || '載入中…' }}</div>
+
+      <div class="loading-error" *ngIf="loadingError">
+        {{ loadingError || '無法載入 GLB 檔案，請再試一次' }}
+      </div>
+
+      <div class="loading-actions" *ngIf="loadingError">
+        <button class="retry-btn secondary" type="button" (click)="retryBootstrapLoading()">
+          再試一次
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 運算中覆蓋層 -->
+  <div class="loading-overlay" *ngIf="computeLoading">
+    <div class="loading-card">
+      <div class="spinner" *ngIf="!computeLoadingError"></div>
+
+      <div class="loading-title">運算中...</div>
+
+      <div class="loading-error" *ngIf="computeLoadingError">
+        {{ computeLoadingErrorMessage || '運算失敗，請再試一次' }}
+      </div>
+
+      <div class="loading-actions" *ngIf="computeLoadingError">
+        <button class="retry-btn secondary" type="button" (click)="retryStartCompute()">
+          再試一次
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <app-top-bar></app-top-bar>
+
+  <div class="ui-content">
+    <div class="main-layout">
+      <app-left-sidebar
+        *ngIf="isEditMode()"
+        (toolChange)="handleLeftToolChange($event)">
+      </app-left-sidebar>
+
+      <main class="content-area">
+        <div class="scene-container">
+          <!-- Babylon 畫布：置於中央場景區，隨側欄與視窗縮放（對齊 EditScene） -->
+          <div
+            #babylonHost
+            class="babylon-host"
+            [class.is-edit]="isEditMode()"
+            [style.cursor]="placementMode !== 'none' ? 'crosshair' : ''"
+            (contextmenu)="$event.preventDefault()">
+            <canvas #renderCanvas class="shared-canvas"></canvas>
+
+            <div class="glbmap-overlay" *ngIf="isGlbLoaded && !loading">
+              <span>左鍵：放置 / 選取</span><br />
+              <span>右鍵：物件選單</span><br />
+              <span>左鍵 + 拖曳：水平移動</span><br />
+              <span>左鍵 + Alt：垂直移動</span>
+            </div>
+
+            <div class="placement-hint" *ngIf="placementMode !== 'none'">
+              <span *ngIf="placementMode === 'obstacle'">點擊場景以放置基本物件</span>
+              <span *ngIf="placementMode === 'landscape'">點擊場景以放置景觀物件</span>
+              <span *ngIf="placementMode === 'antenna'">點擊場景以放置通訊元件</span>
+              <span *ngIf="placementMode === 'terminal'">點擊場景以放置行動終端</span>
+              <span *ngIf="placementMode === 'observeZone'">點擊場景以放置觀測區</span>
+              <span *ngIf="placementMode === 'customZone'">點擊場景以放置自訂分區</span>
+              <span *ngIf="placementMode === 'ris'">點擊場景以放置 RIS</span>
+              <span *ngIf="placementMode === 'model'">
+                點擊場景以放置模型
+                <ng-container *ngIf="lastExtraGlbName">（{{ lastExtraGlbName }}）</ng-container>
+              </span>
+              <button type="button" (click)="cancelPlacement()">取消</button>
+            </div>
+
+            <div class="placement-hint active-transform-hint" *ngIf="activeTransformHint">
+              {{ activeTransformHint }}
+            </div>
+
+            <div
+              class="floating-menu"
+              *ngIf="isMenuVisible"
+              [style.left.px]="menuPosition.x"
+              [style.top.px]="menuPosition.y"
+              (click)="$event.stopPropagation()">
+              <div class="menu-header" (mousedown)="onMenuHeaderMouseDown($event)" (click)="$event.stopPropagation()">
+                <div class="menu-title-block">
+                  <span class="menu-title">物件參數調整</span>
+                  <span class="menu-subtitle" *ngIf="selectedMesh">{{ getContextMenuDisplayId() }}</span>
+                </div>
+                <button class="menu-close-btn" type="button" (click)="onMenuHeaderClose($event)">✕</button>
+              </div>
+
+              <div *ngIf="!isPropertiesMode" class="menu-actions">
+                <button
+                  class="menu-item"
+                  type="button"
+                  *ngFor="let item of getContextMenuItems()"
+                  (click)="onMenuAction(item.id)">
+                  {{ item.label }}
+                </button>
+              </div>
+
+              <div *ngIf="isPropertiesMode" class="properties-panel">
+                <div class="properties-content">
+                  <div class="property-group">
+                    <label>大小 (全比例)</label>
+                    <input
+                      type="number"
+                      class="property-input"
+                      [value]="selectedMesh?.scaling.x || 1"
+                      step="0.1"
+                      min="0.1"
+                      (input)="updateMeshTransform('scale', toNum($any($event.target).value), undefined, undefined)" />
+                  </div>
+
+                  <div class="property-group">
+                    <label>尺寸 (長/高/寬)</label>
+                    <div class="transform-row">
+                      <div class="axis-input">
+                        <span class="axis-label">長(X)</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentScale('x')"
+                          step="0.1"
+                          min="0.1"
+                          (input)="updateMeshTransform('scaleX', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                      <div class="axis-input">
+                        <span class="axis-label">高(Y)</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentScale('y')"
+                          step="0.1"
+                          min="0.1"
+                          (input)="updateMeshTransform('scaleY', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                      <div class="axis-input">
+                        <span class="axis-label">寬(Z)</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentScale('z')"
+                          step="0.1"
+                          min="0.1"
+                          (input)="updateMeshTransform('scaleZ', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="property-group">
+                    <label>高度 (Y)</label>
+                    <input
+                      type="number"
+                      class="property-input"
+                      [value]="selectedMesh?.position.y || 0"
+                      step="0.5"
+                      min="0"
+                      (input)="updateMeshTransform('height', toNum($any($event.target).value), undefined, undefined)" />
+                  </div>
+
+                  <div class="property-group">
+                    <label>旋轉 (度)</label>
+                    <div class="transform-row">
+                      <div class="axis-input">
+                        <span class="axis-label">X</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentRotationDegrees('x')"
+                          step="5"
+                          (input)="updateMeshTransform('rotationX', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                      <div class="axis-input">
+                        <span class="axis-label">Y</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentRotationDegrees('y')"
+                          step="5"
+                          (input)="updateMeshTransform('rotationY', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                      <div class="axis-input">
+                        <span class="axis-label">Z</span>
+                        <input
+                          type="number"
+                          class="property-input"
+                          [value]="getCurrentRotationDegrees('z')"
+                          step="5"
+                          (input)="updateMeshTransform('rotationZ', toNum($any($event.target).value), undefined, undefined)" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="action-buttons">
+                    <button class="confirm-btn" type="button" (click)="confirmChanges()">確定</button>
+                    <button class="cancel-btn" type="button" (click)="cancelChanges()">取消</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="glbmap-error" *ngIf="loadingError && !loading">
+              <p>{{ loadingError }}</p>
+              <button type="button" (click)="retryBootstrapLoading()">重新載入</button>
+            </div>
+          </div>
+
+          <app-banner
+            *ngIf="!isEditMode()"
+            [sceneName]="fieldSettingsState.projectName"
+            location="GLB 匯入模型"
+            [isSimulationDone]="isSimulationDone"
+            [sliceHeight]="sliceHeight"
+            [sliceHeightOptions]="sliceHeightOptions"
+            [hasTerminals]="(fieldDomainStore.snapshot.ueList?.length ?? 0) > 0"
+            [hasAntennas]="(fieldDomainStore.snapshot.existingBs?.length ?? 0) > 0"
+            [hasObserveZones]="(fieldDomainStore.snapshot.observes?.length ?? 0) > 0"
+            [hasCustomRegions]="(fieldDomainStore.snapshot.zones?.length ?? 0) > 0"
+            [hasObstacles]="(fieldDomainStore.snapshot.obstacles?.length ?? 0) > 0"
+            (backToEditMode)="onBackToEditMode()"
+            (saveClick)="openSaveConfirm('banner')"
+            (sliceHeightChange)="onSliceHeightChange($event)"
+            (heatmapModeChange)="onHeatmapModeChange($event)"
+            (viewFiltersChange)="onViewFiltersChange($event)"
+            (coverageThresholdChange)="onCoverageThresholdChange($event)"
+            (dynamicRangeChange)="onDynamicRangeChange($event)">
+          </app-banner>
+
+          <div class="stage-b-project-toolbar" *ngIf="isEditMode()">
+            <button
+              mat-icon-button
+              class="toolbar-btn toolbar-btn--back"
+              type="button"
+              (click)="onBackToNewProject()">
+              <mat-icon fontSet="material-symbols-outlined">arrow_left_alt</mat-icon>
+            </button>
+
+            <div class="toolbar-project-name" [title]="glbFileName">
+              {{ glbFileName }}
+            </div>
+
+            <label class="toolbar-btn toolbar-file-btn">
+              匯入額外 GLB
+              <input type="file" accept=".glb" (change)="onExtraGlbPicked($event)" />
+            </label>
+
+            <button class="toolbar-btn" type="button" (click)="resetCamera()">重設視角</button>
+
+            <button
+              class="toolbar-btn toolbar-btn--primary"
+              type="button"
+              (click)="onStartCompute()"
+              [disabled]="!canStartCompute()"
+              [title]="!canStartCompute() ? '請先放置至少 1 個基地台' : ''">
+              開始運算
+            </button>
+          </div>
+
+          <!-- 左側工具 panel：Edit / Result -->
+          <div
+            class="left-panel panel-base"
+            *ngIf="leftToolType"
+            [class.left-panel--charts]="leftToolType === 'charts'">
+            <ng-container *ngIf="!isEditMode(); else editLeftPanelsTpl">
+              <ng-container [ngSwitch]="leftToolType">
+                <ng-container *ngSwitchCase="'existing'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">既有元件與建議規劃元件</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">既有基站</div>
+                        <div class="v">{{ (resultService.resultMvp()?.existingComponents?.bs || []).length }}</div>
+                      </div>
+                      <div class="kv-row" *ngFor="let b of (resultService.resultMvp()?.existingComponents?.bs || [])">
+                        <div class="k">{{ b.id }}</div>
+                        <div class="v">{{ b.name }}</div>
+                      </div>
+                    </div>
+
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">既有 RIS</div>
+                        <div class="v">{{ (resultService.resultMvp()?.existingComponents?.ris || []).length }}</div>
+                      </div>
+                      <div class="kv-row" *ngFor="let r of (resultService.resultMvp()?.existingComponents?.ris || [])">
+                        <div class="k">{{ r.id }}</div>
+                        <div class="v">{{ r.name }}</div>
+                      </div>
+                    </div>
+
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">建議規劃元件 – 基站清單</div>
+                        <div class="v">
+                          {{ (resultService.resultMvp()?.analysis?.bsPerformance || []).length }} 筆
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      class="kv-block"
+                      *ngFor="let row of (resultService.resultMvp()?.analysis?.bsPerformance || [])">
+                      <div class="kv-row">
+                        <div class="k">基站編號</div>
+                        <div class="v">{{ row.bsId }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">功率 (dBm)</div>
+                        <div class="v">
+                          <ng-container *ngIf="row.txPowerDbm !== undefined && row.txPowerDbm !== null; else naTx">
+                            {{ row.txPowerDbm }} dBm
+                          </ng-container>
+                          <ng-template #naTx>—</ng-template>
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">中心頻率 (MHz)</div>
+                        <div class="v">{{ row.centerFreqMhz ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">子載波間距 (kHz)</div>
+                        <div class="v">{{ row.scsKhz ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">頻寬 (MHz)</div>
+                        <div class="v">{{ row.bandwidthMhz ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">上行調變能力</div>
+                        <div class="v">{{ row.ulModulation ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">下行調變能力</div>
+                        <div class="v">{{ row.dlModulation ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">上行資料串流層數</div>
+                        <div class="v">{{ row.ulLayers ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">下行資料串流層數</div>
+                        <div class="v">{{ row.dlLayers ?? '—' }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">服務 UE</div>
+                        <div class="v">{{ row.servedUe }}</div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">平均下行吞吐量</div>
+                        <div class="v">{{ row.avgThroughputMbps }} Mbps</div>
+                      </div>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'coverage'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">整體場域範圍分析</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">地圖切面高度</div>
+                        <div class="v">{{ resultService.resultMvp()?.meta?.sliceHeightM ?? '—' }} m</div>
+                      </div>
+                    </div>
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">RSRP ≥ -120 dBm 覆蓋率</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.coveragePct ?? '—' }} %
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">RSRP ≥ -90 dBm 覆蓋率</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.coverageRsrp90Pct ?? '—' }} %
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">SINR ≥ 15 dB 覆蓋率</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.coverageSinr15Pct ?? '—' }} %
+                        </div>
+                      </div>
+                    </div>
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">場域平均訊號品質</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.avgSinrDb ?? '—' }} dB
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">場域平均訊號強度</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.avgRsrpDbm ?? '—' }} dBm
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'bsPerf'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">基站效能分析</h3>
+                  </div>
+                  <div class="panel-body">
+                    <ng-container *ngIf="(resultService.resultMvp()?.analysis?.bsPerformance || []).length > 0; else noBsPerf">
+                      <div
+                        class="kv-block"
+                        *ngFor="let row of (resultService.resultMvp()?.analysis?.bsPerformance || [])">
+                        <div class="kv-row">
+                          <div class="k">基站</div>
+                          <div class="v">{{ row.bsName }}（{{ row.bsId }}）</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">服務行動終端數量</div>
+                          <div class="v">{{ row.servedUe }}</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">平均下行傳輸速率</div>
+                          <div class="v">{{ row.avgThroughputMbps }} Mbps</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">總下行傳輸速率</div>
+                          <div class="v">
+                            <ng-container *ngIf="row.servedUe !== undefined && row.avgThroughputMbps !== undefined; else naRowDl">
+                              {{ (row.servedUe * row.avgThroughputMbps) | number:'1.0-2' }} Mbps
+                            </ng-container>
+                            <ng-template #naRowDl>—</ng-template>
+                          </div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">平均上行傳輸速率</div>
+                          <div class="v">{{ row.ulAvgRateMbps ?? '—' }} Mbps</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">總上行傳輸速率</div>
+                          <div class="v">{{ row.ulTotalRateMbps ?? '—' }} Mbps</div>
+                        </div>
+                      </div>
+
+                      <div class="kv-block">
+                        <div class="kv-row">
+                          <div class="k">場域總和</div>
+                          <div class="v">彙總</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">服務行動終端總數</div>
+                          <div class="v">{{ bsPerfTotalUe }}</div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">平均下行傳輸速率</div>
+                          <div class="v">
+                            <ng-container *ngIf="bsPerfWeightedAvgDlMbps !== null; else naAvgDl">
+                              {{ bsPerfWeightedAvgDlMbps | number:'1.0-2' }} Mbps
+                            </ng-container>
+                            <ng-template #naAvgDl>—</ng-template>
+                          </div>
+                        </div>
+                        <div class="kv-row">
+                          <div class="k">總下行傳輸速率</div>
+                          <div class="v">
+                            <ng-container *ngIf="bsPerfTotalDlMbps !== null; else naTotalDl">
+                              {{ bsPerfTotalDlMbps | number:'1.0-2' }} Mbps
+                            </ng-container>
+                            <ng-template #naTotalDl>—</ng-template>
+                          </div>
+                        </div>
+                      </div>
+                    </ng-container>
+                    <ng-template #noBsPerf>
+                      <div class="hint-text">目前沒有基站效能資料。</div>
+                    </ng-template>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'uePerf'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">行動終端效能分析</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="kv-block">
+                      <div class="kv-row">
+                        <div class="k">行動終端覆蓋率</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.ueAnalysis?.coveragePct ?? '—' }} %
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">平均訊號品質</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.avgSinrDb ?? '—' }} dB
+                        </div>
+                      </div>
+                      <div class="kv-row">
+                        <div class="k">平均訊號強度</div>
+                        <div class="v">
+                          {{ resultService.resultMvp()?.analysis?.overallCoverage?.avgRsrpDbm ?? '—' }} dBm
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'charts'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">統計資訊</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="stats-grid">
+                      <div class="stats-card" *ngIf="chartOptModHist; else naChart">
+                        <div
+                          echarts
+                          [options]="chartOptModHist"
+                          (chartInit)="onChartInit($event)"
+                          style="width:100%;height:260px;">
+                        </div>
+                      </div>
+                      <div class="stats-card" *ngIf="chartOptModCdf; else naChart">
+                        <div
+                          echarts
+                          [options]="chartOptModCdf"
+                          (chartInit)="onChartInit($event)"
+                          style="width:100%;height:260px;">
+                        </div>
+                      </div>
+                      <div class="stats-card" *ngIf="chartOptStrengthHist; else naChart">
+                        <div
+                          echarts
+                          [options]="chartOptStrengthHist"
+                          (chartInit)="onChartInit($event)"
+                          style="width:100%;height:260px;">
+                        </div>
+                      </div>
+                      <div class="stats-card" *ngIf="chartOptStrengthCdf; else naChart">
+                        <div
+                          echarts
+                          [options]="chartOptStrengthCdf"
+                          (chartInit)="onChartInit($event)"
+                          style="width:100%;height:260px;">
+                        </div>
+                      </div>
+                      <ng-template #naChart>
+                        <div class="stats-card">
+                          <div class="stats-na">—</div>
+                        </div>
+                      </ng-template>
+                    </div>
+                  </div>
+                </ng-container>
+              </ng-container>
+            </ng-container>
+
+            <ng-template #editLeftPanelsTpl>
+              <ng-container [ngSwitch]="leftToolType">
+                <ng-container *ngSwitchCase="'primitive'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">基本物件</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of primitiveShapes"
+                        (click)="onShapeButtonClick(shape.id)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'landscape'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">景觀物件</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of landscapeShapes"
+                        (click)="onModelButtonClick(shape)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'antenna'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">通訊元件</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of visibleAntennaShapes"
+                        (click)="onModelButtonClick(shape)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'terminal'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">行動終端</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of terminalShapes"
+                        (click)="onModelButtonClick(shape)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'observe'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">觀測區域</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of observeShapes"
+                        (click)="onShapeButtonClick(shape.id)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'zone'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">自訂分區</h3>
+                  </div>
+                  <div class="panel-body">
+                    <div class="leftsidepatal-grid">
+                      <button
+                        class="leftsidepatal-btn"
+                        type="button"
+                        *ngFor="let shape of zoneShapes"
+                        (click)="onShapeButtonClick(shape.id)"
+                        [class.active]="phase4PendingItemId === shape.id && placementMode !== 'none'">
+                        <img class="btn-icon" [src]="shape.icon" [alt]="shape.label" />
+                        <span class="btn-text">{{ shape.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngSwitchCase="'model'">
+                  <div class="panel-header">
+                    <h3 class="panel-title">模型匯入</h3>
+                  </div>
+                  <div class="panel-body">
+                    <label class="file-input-label">
+                      選擇 GLB 檔案
+                      <input type="file" accept=".glb" (change)="onExtraGlbPicked($event)" />
+                    </label>
+                    <p class="hint" *ngIf="lastExtraGlbName">已選擇：{{ lastExtraGlbName }}</p>
+                    <p class="hint" *ngIf="!lastExtraGlbName">選擇檔案後，於場景中點擊以放置模型。</p>
+                    <p class="hint" *ngIf="placementMode === 'model'">放置模式已啟用，請在場景中點擊目標位置。</p>
+                  </div>
+                </ng-container>
+              </ng-container>
+            </ng-template>
+          </div>
+
+          <div
+            class="right-panel panel-base"
+            *ngIf="rightPanelType"
+            [class.right-panel--charts]="leftToolType === 'charts'">
+            <app-edit-file-panel
+              *ngIf="rightPanelType === 'file'"
+              (saveClick)="openSaveConfirm('edit-file')">
+            </app-edit-file-panel>
+
+            <app-edit-task-panel
+              *ngIf="rightPanelType === 'task'"
+              (planningModeCommitted)="onPlanningModeCommitted($event)">
+            </app-edit-task-panel>
+
+            <app-edit-field-panel
+              *ngIf="rightPanelType === 'field'"
+              [fieldSettingsState]="fieldSettingsState"
+              [selectedContextRowId]="selectedContextRowId"
+              [pendingSettingsOpenAction]="pendingSettingsOpenAction"
+              (settingsActionConsumed)="onFieldPanelSettingsActionConsumed()"
+              (zonePathLossClick)="openZonePathLoss($event)"
+              (fieldCardSelect)="onFieldCardSelect($event)"
+              (sectionCollapsed)="onSectionCollapsed($event)">
+            </app-edit-field-panel>
+          </div>
+        </div>
+      </main>
+
+      <app-right-sidebar
+        [showCustomZoneAnalysisTab]="showCustomZoneAnalysisTab"
+        [showObserveAnalysisTab]="showObserveAnalysisTab"
+        [analysisSubfields]="analysisSubfields"
+        [executionMode]="goalMode"
+        (panelChange)="handleRightPanelChange($event)"
+        (saveProject)="onRightSidebarSaveProject()"
+        (exportProject)="onRightSidebarExportProject()"
+        (openAnalysis)="handleOpenAnalysis($event)"
+        (objectCardSelect)="onObjectCardSelect($event)">
+      </app-right-sidebar>
+    </div>
+  </div>
+</div>
+
+<app-zone-pathloss-settings-modal
+  [visible]="zonePathLossOpen"
+  [rows]="zonePathLossRows"
+  [defaultPathLossModelId]="zonePathLossDefaultModelId"
+  [zIndexBase]="4300"
+  (close)="closeZonePathLoss()"
+  (confirm)="onConfirmZonePathLoss($event)">
+</app-zone-pathloss-settings-modal>
+
+<app-existing-bs-settings-modal
+  [visible]="existingBsSettingsOpen"
+  [row]="existingBsSettingsTarget"
+  [zIndexBase]="4000"
+  (close)="closeExistingBsSettings()"
+  (confirm)="onConfirmExistingBsSettings($event)">
+</app-existing-bs-settings-modal>
+
+<app-intelligent-panel-settings-modal
+  [visible]="risSettingsOpen"
+  [row]="risSettingsTarget"
+  [zIndexBase]="4100"
+  (close)="closeRisSettings()"
+  (confirm)="onConfirmRisSettings($event)">
+</app-intelligent-panel-settings-modal>
+
+<app-antenna-settings-modal
+  [visible]="antennaSettingsOpen"
+  [row]="antennaSettingsTarget"
+  [zIndexBase]="4100"
+  (close)="closeAntennaSettings()"
+  (confirm)="onConfirmAntennaSettings($event)">
+</app-antenna-settings-modal>
+
+<app-object-settings-modal
+  [visible]="objectSettingsOpen"
+  [row]="objectSettingsTarget"
+  [zIndexBase]="4200"
+  (close)="closeObjectSettings()"
+  (confirm)="onConfirmObjectSettings($event)">
+</app-object-settings-modal>

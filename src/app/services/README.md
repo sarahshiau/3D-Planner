@@ -12,7 +12,7 @@
 - 以 `BehaviorSubject<FieldDomainState>` 驅動，訂閱者自動更新
 - 管理的物件類型：`obstacle`（障礙物）、`existingBs`（既有基站）、`intelligentPanel`（RIS）、`candidateBs`（候選基站）、`candidateRis`（候選 RIS）、`ue`（終端）、`zone`（區域）、`observe`（觀測區）、`regionalDivision`（區域分割）、`subfield`（子場域）
 - 每類物件提供 `add / remove / update` 方法，所有操作皆為 immutable（不直接改原陣列）
-- ID 格式：`obs_0`、`bs_1`、`ris_2`、`ue_3`、`zone_4`、`obv_5` 等，序號不因刪除而重置
+- ID 格式：`物件名稱_###`（三位數序號，如 `tree_001`、`antenna_001`、`ris_panel_001`）；同類同名稱各自累加；仍相容舊版 `obs_1` 等格式
 
 **注意**：重置（`reset()`）會清空所有場域物件與序號計數器。
 

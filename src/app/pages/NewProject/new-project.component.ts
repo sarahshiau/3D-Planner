@@ -8,6 +8,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { ResultDataService } from 'src/app/services/result-data.service';
 import { AuthService } from 'src/app/services/auth.service';
+import { GlbBoundsService } from 'src/app/services/glb-bounds.service';
 import { environment } from 'src/environments/environment';
 
 type ProjectSourceType = 'gis' | 'glb';
@@ -53,6 +54,8 @@ export class NewProjectComponent implements OnInit {
 
   selectedGisFile: File | null = null;
   selectedGlbFile: File | null = null;
+  glbFieldSizeLoading = false;
+  glbFieldSizeAuto = false;
 
   projectName = '未命名專案';
 
@@ -64,7 +67,8 @@ export class NewProjectComponent implements OnInit {
     private alertService: AlertService,
     private http: HttpClient,
     private resultData: ResultDataService,
-    public auth: AuthService
+    public auth: AuthService,
+    private glbBounds: GlbBoundsService
   ) {}
 
   ngOnInit(): void {
@@ -202,9 +206,10 @@ export class NewProjectComponent implements OnInit {
         return;
       }
 
-      // 儲存檔案到 GlbTestService
+      // 儲存檔案與專案 meta（含場域尺寸）供 GLBmap 使用
       this.glbTestService.setFile(this.selectedGlbFile);
       this.glbTestService.isGlbMode = true;
+      this.draft.setProjectMeta(meta);
 
       console.log('[NewProject] confirm form with GLB -> navigate to GLBmap', {
         fileName: this.selectedGlbFile.name,
@@ -247,6 +252,8 @@ export class NewProjectComponent implements OnInit {
       }
 
       this.selectedGlbFile = file;
+      this.glbFieldSizeAuto = false;
+      void this.applyGlbDefaultFieldSize(file);
     }
 
     if (type === 'gis') this.selectedGisFile = file;
@@ -268,6 +275,21 @@ export class NewProjectComponent implements OnInit {
     // 新建專案進場時必須回到編輯模式，否則會沿用舊的結果模式 UI。
     this.resultData.resetToEdit();
     this.router.navigate(['/editscene']);
+  }
+
+  private async applyGlbDefaultFieldSize(file: File): Promise<void> {
+    this.glbFieldSizeLoading = true;
+    try {
+      const size = await this.glbBounds.measureFieldSizeMeters(file);
+      this.draftForm.fieldSize = { ...size };
+      this.glbFieldSizeAuto = true;
+    } catch (err) {
+      console.warn('[NewProject] GLB field size measure failed', err);
+      this.alertService.info('無法自動讀取 GLB 尺寸，請手動輸入場域尺寸');
+      this.glbFieldSizeAuto = false;
+    } finally {
+      this.glbFieldSizeLoading = false;
+    }
   }
 
   private ensureAllowedNetworkType(): void {
