@@ -174,7 +174,9 @@ app-banner,
 .glbmap-overlay {
   right: 16px;
   bottom: 16px;
+  z-index: 5;
   max-width: min(280px, calc(100% - 32px));
+  pointer-events: none;
 }
 
 .placement-hint {
@@ -275,9 +277,14 @@ app-banner,
 }
 
 .toolbar-btn--primary,
-.toolbar-btn:hover {
+.toolbar-btn:hover:not(.toolbar-btn--disabled) {
   background: rgba(58, 97, 255, 0.95);
   border-color: rgba(112, 146, 255, 0.8);
+}
+
+.toolbar-btn--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .panel-base {
@@ -626,18 +633,6 @@ app-banner,
 .left-panel.left-panel--charts,
 .right-panel.right-panel--charts {
   width: min(600px, calc(100% - 24px));
-}
-
-/* 上方膠囊列：相對於中央場景區定位（非整個視窗 fixed） */
-.scene-container ::ng-deep app-banner .banner {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 16px);
-}
-
-.scene-container ::ng-deep app-banner .capsule {
-  width: clamp(280px, 100%, 720px);
 }
 
 @media (max-width: 1100px) {

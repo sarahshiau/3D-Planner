@@ -56,13 +56,6 @@
             (contextmenu)="$event.preventDefault()">
             <canvas #renderCanvas class="shared-canvas"></canvas>
 
-            <div class="glbmap-overlay" *ngIf="isGlbLoaded && !loading">
-              <span>左鍵：放置 / 選取</span><br />
-              <span>右鍵：物件選單</span><br />
-              <span>左鍵 + 拖曳：水平移動</span><br />
-              <span>左鍵 + Alt：垂直移動</span>
-            </div>
-
             <div class="placement-hint" *ngIf="placementMode !== 'none'">
               <span *ngIf="placementMode === 'obstacle'">點擊場景以放置基本物件</span>
               <span *ngIf="placementMode === 'landscape'">點擊場景以放置景觀物件</span>
@@ -213,8 +206,15 @@
             </div>
           </div>
 
+          <div class="glbmap-overlay" *ngIf="isGlbLoaded && !loading && isEditMode()">
+            <span>左鍵：放置 / 選取</span><br />
+            <span>右鍵：物件選單</span><br />
+            <span>左鍵 + 拖曳：水平移動</span><br />
+            <span>左鍵 + Alt：垂直移動</span>
+          </div>
+
           <app-banner
-            *ngIf="!isEditMode()"
+            *ngIf="isSimulationDone"
             [sceneName]="fieldSettingsState.projectName"
             location="GLB 匯入模型"
             [isSimulationDone]="isSimulationDone"
@@ -243,24 +243,25 @@
               <mat-icon fontSet="material-symbols-outlined">arrow_left_alt</mat-icon>
             </button>
 
-            <div class="toolbar-project-name" [title]="glbFileName">
-              {{ glbFileName }}
+            <div class="toolbar-project-name" [title]="toolbarProjectName">
+              {{ toolbarProjectName }}
             </div>
-
-            <label class="toolbar-btn toolbar-file-btn">
-              匯入額外 GLB
-              <input type="file" accept=".glb" (change)="onExtraGlbPicked($event)" />
-            </label>
-
-            <button class="toolbar-btn" type="button" (click)="resetCamera()">重設視角</button>
 
             <button
               class="toolbar-btn toolbar-btn--primary"
               type="button"
               (click)="onStartCompute()"
-              [disabled]="!canStartCompute()"
-              [title]="!canStartCompute() ? '請先放置至少 1 個基地台' : ''">
+              [class.toolbar-btn--disabled]="!canStartCompute()"
+              [title]="!hasBaseStationForCompute() ? '請先放置至少 1 個基地台' : ''">
               開始運算
+            </button>
+
+            <button
+              class="toolbar-btn"
+              type="button"
+              aria-label="運算結果"
+              (click)="toggleResultMode()">
+              運算結果
             </button>
           </div>
 

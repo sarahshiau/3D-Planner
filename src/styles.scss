@@ -133,9 +133,6 @@ html, body { height: 100%; margin: 0; color: var(--dt-text); background: var(--d
   position: relative;
   background: var(--war-glass) !important;
   border: 0 !important;
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
   backdrop-filter: blur(var(--glass-blur, 14px)) !important;
   -webkit-backdrop-filter: blur(var(--glass-blur, 14px)) !important;
 }

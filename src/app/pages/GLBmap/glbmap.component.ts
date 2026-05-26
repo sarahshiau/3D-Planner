@@ -615,16 +615,32 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     this.router.navigate(['/project/new']);
   }
 
-  public canStartCompute(): boolean {
-    if (!this.isEditMode() || this.computeLoading || !this.scene) {
-      return false;
+  public get toolbarProjectName(): string {
+    const projectName = this.fieldSettingsState.projectName?.trim();
+    if (projectName) {
+      return projectName;
     }
+    return this.glbFileName || '未命名專案';
+  }
+
+  public hasBaseStationForCompute(): boolean {
     const state = this.fieldDomainStore.snapshot;
     return state.existingBs.length > 0 || state.candidateBs.length > 0;
   }
 
+  public canStartCompute(): boolean {
+    if (!this.isEditMode() || this.computeLoading || !this.scene) {
+      return false;
+    }
+    return this.hasBaseStationForCompute();
+  }
+
   public async onStartCompute(): Promise<void> {
-    if (!this.canStartCompute()) {
+    if (!this.isEditMode() || this.computeLoading || !this.scene) {
+      return;
+    }
+    if (!this.hasBaseStationForCompute()) {
+      this.alertService.info('請先放置至少 1 個基地台');
       return;
     }
 
@@ -1813,10 +1829,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
     mesh.parent = owner;
     mesh.position.y = sizeVec.y * 0.5;
-    mesh.material = this.createStandardMaterial(
-      `mat_${Date.now()}`,
-      type === 'box' ? new Color3(0.16, 0.64, 0.92) : new Color3(0.92, 0.64, 0.16)
-    );
+    mesh.material = this.createStandardMaterial(`mat_${Date.now()}`, new Color3(1, 1, 1));
     this.markChildEditable(mesh, owner, 'obstacle');
     const row = this.fieldDomainStore.addObstacle({
       x: position.x,
@@ -1826,7 +1839,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       length: sizeVec.x,
       width: sizeVec.z,
       angle: 0,
-      material: type === 'box' ? 'Concrete' : 'Plastic',
+      material: this.getDefaultObstacleMaterial('primitive'),
       position: { x: position.x, y: position.y, z: position.z },
       shape: type,
       meshId: mesh.uniqueId,
@@ -2041,20 +2054,20 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    const zoneSize = this.scalePlacementVector(new Vector3(3, 0.05, 3));
-    const discRadius = this.scalePlacementLength(1.5, 'x');
+    const zoneSize = this.scalePlacementVector(new Vector3(3, 0.9, 3));
     const owner = this.createEditableOwner('observe', '觀測區', position, zoneSize);
-    const plane = MeshBuilder.CreateDisc(`observe_zone_${Date.now()}`, { radius: discRadius, tessellation: 64 }, this.scene);
-    plane.parent = owner;
-    plane.rotation.x = Math.PI / 2;
-    plane.material = this.createStandardMaterial(`observeMat_${Date.now()}`, new Color3(0.94, 0.35, 0.30), 0.36);
-    this.markChildEditable(plane, owner, 'observe');
+    const box = this.createRegionBoxMesh(
+      `observe_zone_${Date.now()}`,
+      owner,
+      zoneSize,
+      'observe'
+    );
     const row = this.fieldDomainStore.addObserve({
       x: position.x,
       y: position.z,
       z: position.y,
       objectName: 'observe',
-      meshId: plane.uniqueId,
+      meshId: box.uniqueId,
       ownerMeshId: owner.uniqueId,
     });
     owner.metadata.rowId = row.id;
@@ -2066,20 +2079,22 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    const zoneFootprint = this.scalePlacementLength(2.4, 'x');
-    const owner = this.createEditableOwner('zone', '自訂分區', position, this.scalePlacementVector(new Vector3(2.4, 0.05, 2.4)));
-    const quad = MeshBuilder.CreateGround(`zone_${Date.now()}`, { width: zoneFootprint, height: zoneFootprint }, this.scene);
-    quad.parent = owner;
-    quad.material = this.createStandardMaterial(`zoneMat_${Date.now()}`, new Color3(0.42, 0.62, 0.96), 0.28);
-    this.markChildEditable(quad, owner, 'zone');
+    const zoneSize = this.scalePlacementVector(new Vector3(2.4, 0.72, 2.4));
+    const owner = this.createEditableOwner('zone', '自訂分區', position, zoneSize);
+    const box = this.createRegionBoxMesh(
+      `zone_${Date.now()}`,
+      owner,
+      zoneSize,
+      'zone'
+    );
     const row = this.fieldDomainStore.addZone({
       x: position.x,
       y: position.z,
-      length: zoneFootprint,
-      width: zoneFootprint,
+      length: zoneSize.x,
+      width: zoneSize.z,
       angle: 0,
       objectName: 'zone',
-      meshId: quad.uniqueId,
+      meshId: box.uniqueId,
       ownerMeshId: owner.uniqueId,
     });
     owner.metadata.rowId = row.id;
@@ -2097,7 +2112,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       length: bounds.size.x,
       width: bounds.size.z,
       angle: 0,
-      material: 'Wood',
+      material: this.getDefaultObstacleMaterial('landscape'),
       position: { x: position.x, y: position.y, z: position.z },
       shape: 'tree',
       meshId: owner.getChildMeshes(false)[0]?.uniqueId,
@@ -2289,6 +2304,51 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     if (typeof material.backFaceCulling === 'boolean') {
       material.backFaceCulling = false;
     }
+  }
+
+  private getDefaultObstacleMaterial(kind: 'primitive' | 'landscape'): string {
+    return kind === 'landscape' ? 'Wood' : '304牆壁_殼';
+  }
+
+  private createRegionBoxMesh(
+    name: string,
+    owner: Mesh,
+    size: Vector3,
+    regionType: 'observe' | 'zone'
+  ): Mesh {
+    const box = MeshBuilder.CreateBox(name, {
+      width: Math.max(size.x, 0.2),
+      height: Math.max(size.y, 0.2),
+      depth: Math.max(size.z, 0.2),
+    }, this.scene!);
+    box.parent = owner;
+    box.position.y = size.y * 0.5;
+
+    const material = new StandardMaterial(`${name}_mat`, this.scene!);
+    if (regionType === 'observe') {
+      material.diffuseColor = new Color3(1, 0.6, 0.2);
+      material.alpha = 0.25;
+    } else {
+      material.diffuseColor = new Color3(1, 1, 1);
+      material.alpha = 0.3;
+    }
+    material.backFaceCulling = false;
+
+    box.material = material;
+    box.renderingGroupId = 3;
+    box.onBeforeRenderObservable.add(() => {
+      (this.engine as any)?.setDepthFunctionToAlways?.();
+    });
+    box.onAfterRenderObservable.add(() => {
+      (this.engine as any)?.setDepthFunctionToLessOrEqual?.();
+    });
+    box.metadata = {
+      ...(box.metadata ?? {}),
+      regionKind: regionType === 'observe' ? 'observeZone' : 'customZone',
+      blocksSignal: false,
+    };
+    this.markChildEditable(box, owner, regionType);
+    return box;
   }
 
   private createStandardMaterial(name: string, color: Color3, alpha = 1): StandardMaterial {
