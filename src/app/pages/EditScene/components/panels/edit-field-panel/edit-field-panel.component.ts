@@ -11,6 +11,7 @@ import {
 import { Subscription } from 'rxjs';
 import { take } from 'rxjs/operators';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
+import { FieldSizeMeters } from 'src/app/services/glb-bounds.service';
 import { MaterialService } from 'src/app/services/material.service';
 import { ExistingBsSettingsConfirmPayload } from 'src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
 import { IntelligentPanelSettingsConfirmPayload } from 'src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
@@ -63,6 +64,7 @@ export type FieldCardSelectPayload = {
 })
 export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() fieldSettingsState!: EditFieldPanelFieldSettingsState;
+  @Input() defaultFieldSize: FieldSizeMeters | null = null;
   /** 由右鍵選單導向時帶入的 field row id（EditScene.selectedContextRowId） */
   @Input() selectedContextRowId: string | null = null;
   /** 右鍵要求開 RIS / UE 設定時由 EditScene 傳入（消費後應請父層清 null） */
@@ -136,6 +138,43 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   get isGlbFieldMapSource(): boolean {
     return this.fieldSettingsState?.fieldMapSource === 'glb';
+  }
+
+  get showResetFieldSizeButton(): boolean {
+    return this.isGlbFieldMapSource && this.defaultFieldSize !== null;
+  }
+
+  get isFieldSizeAtDefault(): boolean {
+    if (!this.defaultFieldSize) {
+      return true;
+    }
+
+    return (
+      this.normalizeFieldSizeValue(this.fieldSettingsState.length) ===
+        this.normalizeFieldSizeValue(this.defaultFieldSize.length) &&
+      this.normalizeFieldSizeValue(this.fieldSettingsState.width) ===
+        this.normalizeFieldSizeValue(this.defaultFieldSize.width) &&
+      this.normalizeFieldSizeValue(this.fieldSettingsState.height) ===
+        this.normalizeFieldSizeValue(this.defaultFieldSize.height)
+    );
+  }
+
+  resetFieldSizeToDefault(): void {
+    if (!this.defaultFieldSize) {
+      return;
+    }
+
+    this.fieldSettingsState.length = this.normalizeFieldSizeValue(this.defaultFieldSize.length);
+    this.fieldSettingsState.width = this.normalizeFieldSizeValue(this.defaultFieldSize.width);
+    this.fieldSettingsState.height = this.normalizeFieldSizeValue(this.defaultFieldSize.height);
+  }
+
+  private normalizeFieldSizeValue(value: number): number {
+    const nextValue = Number(value);
+    if (!Number.isFinite(nextValue) || nextValue <= 0) {
+      return 0;
+    }
+    return Math.round(nextValue * 100) / 100;
   }
 
   networkTypeOptions = [
@@ -357,6 +396,11 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   // Obstacle
   onClearObstacle(item: ObstacleFieldRow): void {
     this.fieldDomainStore.removeObstacle(item.id);
+  }
+
+  getObstacleDisplayTitle(row: ObstacleFieldRow): string {
+    const rowId = String(row?.id ?? '').trim();
+    return rowId || '未識別障礙物';
   }
 
   /** 場域障礙物表單套用（與 ObstacleFieldRow / scene sync 一致） */

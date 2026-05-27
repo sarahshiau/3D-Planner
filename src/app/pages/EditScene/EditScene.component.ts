@@ -1291,7 +1291,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
             (resolvedRowResult.isBuildingObstacle === true ||
               String(resolvedRow?.shape ?? '').toLowerCase() === 'building')
           ? `建築物${seq ?? '—'}`
-          : this.buildContextMenuDisplayId(kind, seq);
+          : this.buildContextMenuDisplayId(kind, rowId, seq);
 
     console.log('[BuildingConsume][ResolvedTarget]', {
       rowId,
@@ -1596,10 +1596,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return { rowId: null, row: null, source: 'none', isBuildingObstacle: false };
   }
 
-  private buildContextMenuDisplayId(kind: ContextMenuKind | null, seq: number | null): string {
+  private buildContextMenuDisplayId(
+    kind: ContextMenuKind | null,
+    rowId: string | null,
+    seq: number | null
+  ): string {
     const n = seq ?? '—';
     switch (kind) {
-      case 'obstacle': return `障礙物${n}`;
+      case 'obstacle': return rowId || '未識別障礙物';
       case 'existingBs': return `基地台${n}`;
       case 'ris': return `智慧反射面板${n}`;
       case 'ue': return `行動終端${n}`;

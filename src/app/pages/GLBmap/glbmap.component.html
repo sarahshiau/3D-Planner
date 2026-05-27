@@ -715,6 +715,7 @@
             <app-edit-field-panel
               *ngIf="rightPanelType === 'field'"
               [fieldSettingsState]="fieldSettingsState"
+              [defaultFieldSize]="defaultFieldSize"
               [selectedContextRowId]="selectedContextRowId"
               [pendingSettingsOpenAction]="pendingSettingsOpenAction"
               (settingsActionConsumed)="onFieldPanelSettingsActionConsumed()"

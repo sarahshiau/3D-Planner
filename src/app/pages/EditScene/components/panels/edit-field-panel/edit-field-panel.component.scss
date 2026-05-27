@@ -370,6 +370,10 @@
   align-items: flex-start;
 }
 
+.field-line--field-size-actions {
+  margin-top: -2px;
+}
+
 .field-size-grid {
   flex: 1;
   display: flex;
@@ -389,6 +393,33 @@
   width: 1.5em;
   font-size: 13px;
   color: var(--rs-text-weak);
+}
+
+.field-size-actions {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.field-size-reset-btn {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--rs-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.field-size-reset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.field-size-reset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .field-line--readonly-hint .unit-text {

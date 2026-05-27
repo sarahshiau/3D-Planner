@@ -8,7 +8,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { ResultDataService } from 'src/app/services/result-data.service';
 import { AuthService } from 'src/app/services/auth.service';
-import { GlbBoundsService } from 'src/app/services/glb-bounds.service';
+import { FieldSizeMeters, GlbBoundsService } from 'src/app/services/glb-bounds.service';
 import { environment } from 'src/environments/environment';
 
 type ProjectSourceType = 'gis' | 'glb';
@@ -56,6 +56,7 @@ export class NewProjectComponent implements OnInit {
   selectedGlbFile: File | null = null;
   glbFieldSizeLoading = false;
   glbFieldSizeAuto = false;
+  glbDefaultFieldSize: FieldSizeMeters | null = null;
 
   projectName = '未命名專案';
 
@@ -181,6 +182,33 @@ export class NewProjectComponent implements OnInit {
     this.showCreateModal = false;
   }
 
+  get isFieldSizeAtDefault(): boolean {
+    if (!this.glbDefaultFieldSize) {
+      return true;
+    }
+
+    return (
+      this.normalizeFieldSizeValue(this.draftForm.fieldSize.length) ===
+        this.normalizeFieldSizeValue(this.glbDefaultFieldSize.length) &&
+      this.normalizeFieldSizeValue(this.draftForm.fieldSize.width) ===
+        this.normalizeFieldSizeValue(this.glbDefaultFieldSize.width) &&
+      this.normalizeFieldSizeValue(this.draftForm.fieldSize.height) ===
+        this.normalizeFieldSizeValue(this.glbDefaultFieldSize.height)
+    );
+  }
+
+  resetFieldSizeToDefault(): void {
+    if (!this.glbDefaultFieldSize) {
+      return;
+    }
+
+    this.draftForm.fieldSize = {
+      length: this.normalizeFieldSizeValue(this.glbDefaultFieldSize.length),
+      width: this.normalizeFieldSizeValue(this.glbDefaultFieldSize.width),
+      height: this.normalizeFieldSizeValue(this.glbDefaultFieldSize.height),
+    };
+  }
+
   onCreateConfirm(): void {
     this.ensureAllowedNetworkType();
     if (!this.draftForm.networkType) {
@@ -243,6 +271,7 @@ export class NewProjectComponent implements OnInit {
         this.alertService.info('請只選擇 .glb 檔案');
         input.value = ''; // 清空輸入
         this.selectedGlbFile = null;
+        this.glbDefaultFieldSize = null;
         return;
       }
 
@@ -281,15 +310,25 @@ export class NewProjectComponent implements OnInit {
     this.glbFieldSizeLoading = true;
     try {
       const size = await this.glbBounds.measureFieldSizeMeters(file);
+      this.glbDefaultFieldSize = { ...size };
       this.draftForm.fieldSize = { ...size };
       this.glbFieldSizeAuto = true;
     } catch (err) {
       console.warn('[NewProject] GLB field size measure failed', err);
       this.alertService.info('無法自動讀取 GLB 尺寸，請手動輸入場域尺寸');
+      this.glbDefaultFieldSize = null;
       this.glbFieldSizeAuto = false;
     } finally {
       this.glbFieldSizeLoading = false;
     }
+  }
+
+  private normalizeFieldSizeValue(value: number): number {
+    const nextValue = Number(value);
+    if (!Number.isFinite(nextValue) || nextValue <= 0) {
+      return 0;
+    }
+    return Math.round(nextValue * 100) / 100;
   }
 
   private ensureAllowedNetworkType(): void {

@@ -55,6 +55,13 @@ const SIMULATION_SEED_FALLBACK = {
   pathLossModelId: 12,
 };
 
+const MOVABLE_PREFIXES = ['chair_', 'table_', 'refrigerator', 'washer_dryer', 'storage_cabinet_'];
+const STRUCTURAL_PREFIXES = ['wall_', 'floor_', 'door_', 'window_', 'joint_'];
+const isMovableMesh = (name: string) => MOVABLE_PREFIXES.some((p) => name.startsWith(p));
+const isStructuralMesh = (name: string) => STRUCTURAL_PREFIXES.some((p) => name.startsWith(p));
+const isVerticalStructuralMesh = (name: string) =>
+  name.startsWith('wall_') || name.startsWith('door_') || name.startsWith('window_');
+
 type PlacementMode =
   | 'none'
   | 'landscape'
@@ -164,6 +171,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     rsrpThreshold: -90,
     sinrThreshold: 15,
   };
+  public defaultFieldSize: FieldSizeMeters | null = null;
 
   public primitiveShapes = [
     { id: 'box', label: '立方體', icon: 'assets/icons/square3Dbtn.png' },
@@ -445,6 +453,21 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private roundFieldDim(value: number): number {
     return Math.round(value * 100) / 100;
+  }
+
+  private resolveDefaultFieldDim(value: number, fallback: number): number {
+    if (Number.isFinite(value) && value > 0) {
+      return this.roundFieldDim(value);
+    }
+    return this.roundFieldDim(fallback);
+  }
+
+  private captureDefaultFieldSize(fallback: FieldSizeMeters): void {
+    this.defaultFieldSize = {
+      length: this.resolveDefaultFieldDim(this.fieldSettingsState.length, fallback.length),
+      width: this.resolveDefaultFieldDim(this.fieldSettingsState.width, fallback.width),
+      height: this.resolveDefaultFieldDim(this.fieldSettingsState.height, fallback.height),
+    };
   }
 
   private scaleRatio(target: number, native: number): number {
@@ -1595,19 +1618,145 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private async loadMainGlbFile(file: File): Promise<void> {
     const result = await this.importGlbMeshes(file, 'base');
     this.baseModelRoot = new TransformNode('glbmap_base_model_root', this.scene!);
+    const movableFurnitureMeshes: { mesh: AbstractMesh; classifiedName: string }[] = [];
     result.meshes.forEach((mesh) => {
       if (mesh !== this.baseModelRoot) {
         mesh.parent = this.baseModelRoot;
-        mesh.isPickable = true;
         this.makeMeshMaterialDoubleSided(mesh);
-        mesh.metadata = {
-          ...(mesh.metadata ?? {}),
-          glbmapBase: true,
-        };
+
+        const importedName = String(mesh.name ?? '').trim();
+        const classifiedName = importedName.startsWith('base_')
+          ? importedName.slice('base_'.length)
+          : importedName;
+
+        if (classifiedName && isMovableMesh(classifiedName)) {
+          mesh.isPickable = true;
+          mesh.metadata = {
+            ...(mesh.metadata ?? {}),
+            glbmapBase: true,
+            movable: true,
+          };
+          movableFurnitureMeshes.push({ mesh, classifiedName });
+        } else if (classifiedName && isStructuralMesh(classifiedName)) {
+          // 結構件需可被 raycast 命中，放置時才能取得正確地板/牆面高度
+          mesh.isPickable = true;
+          mesh.metadata = {
+            ...(mesh.metadata ?? {}),
+            glbmapBase: true,
+            movable: false,
+          };
+        } else {
+          mesh.isPickable = true;
+          mesh.metadata = {
+            ...(mesh.metadata ?? {}),
+            glbmapBase: true,
+          };
+        }
       }
     });
     this.baseModelRoot.scaling.x = -1;
     this.baseModelRoot.computeWorldMatrix(true);
+    movableFurnitureMeshes.forEach(({ mesh, classifiedName }) => {
+      this.registerBaseFurnitureObstacle(mesh, classifiedName);
+    });
+  }
+
+  private registerBaseFurnitureObstacle(mesh: AbstractMesh, classifiedName: string): void {
+    if (!this.scene || mesh.isDisposed()) {
+      return;
+    }
+
+    mesh.computeWorldMatrix(true);
+    mesh.refreshBoundingInfo(false, false);
+    const box = mesh.getBoundingInfo().boundingBox;
+    const size = box.maximumWorld.subtract(box.minimumWorld);
+    const ownerPosition = new Vector3(
+      box.minimumWorld.x + size.x * 0.5,
+      box.minimumWorld.y,
+      box.minimumWorld.z + size.z * 0.5
+    );
+    const objectName = this.resolveBaseFurnitureObjectName(classifiedName);
+    const owner = this.createEditableOwner(
+      'obstacle',
+      this.resolveBaseFurnitureLabel(classifiedName),
+      ownerPosition,
+      size
+    );
+
+    mesh.setParent(owner, true);
+    mesh.isPickable = true;
+    mesh.metadata = {
+      ...(mesh.metadata ?? {}),
+      glbmapBase: false,
+      movable: true,
+      glbmapOwnerId: owner.uniqueId,
+      glbmapKind: 'obstacle',
+    };
+
+    this.alignPlacedOwnerBottom(owner, ownerPosition.y);
+    const bounds = this.getOwnerWorldBounds(owner);
+    const row = this.fieldDomainStore.addObstacle({
+      x: owner.position.x,
+      y: owner.position.z,
+      startHeight: bounds.minimum.y,
+      height: bounds.size.y,
+      length: bounds.size.x,
+      width: bounds.size.z,
+      angle: owner.rotation.y,
+      material: this.getDefaultObstacleMaterial('primitive'),
+      position: { x: owner.position.x, y: bounds.minimum.y, z: owner.position.z },
+      shape: objectName,
+      objectName,
+      meshId: mesh.uniqueId,
+      ownerMeshId: owner.uniqueId,
+    });
+
+    owner.metadata = {
+      ...(owner.metadata ?? {}),
+      rowId: row.id,
+      label: this.resolveBaseFurnitureLabel(classifiedName),
+      fieldCategory: 'obstacle',
+      glbmapKind: 'obstacle',
+      sourceName: classifiedName,
+      sourceType: 'baseFurniture',
+    };
+  }
+
+  private resolveBaseFurnitureObjectName(classifiedName: string): string {
+    if (classifiedName.startsWith('chair_')) {
+      return 'chair';
+    }
+    if (classifiedName.startsWith('table_')) {
+      return 'table';
+    }
+    if (classifiedName.startsWith('refrigerator')) {
+      return 'refrigerator';
+    }
+    if (classifiedName.startsWith('washer_dryer')) {
+      return 'washer_dryer';
+    }
+    if (classifiedName.startsWith('storage_cabinet_')) {
+      return 'storage_cabinet';
+    }
+    return 'furniture';
+  }
+
+  private resolveBaseFurnitureLabel(classifiedName: string): string {
+    const objectName = this.resolveBaseFurnitureObjectName(classifiedName);
+    switch (objectName) {
+      case 'chair':
+        return '椅子';
+      case 'table':
+        return '桌子';
+      case 'refrigerator':
+        return '冰箱';
+      case 'washer_dryer':
+        return '洗烘衣機';
+      case 'storage_cabinet':
+        return '收納櫃';
+      default:
+        return classifiedName || '家具';
+    }
   }
 
   private async importExtraModelFile(file: File, position: Vector3): Promise<void> {
@@ -1626,6 +1775,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     });
 
     this.applyComponentPlacementScaleToOwner(owner);
+    this.alignPlacedOwnerBottom(owner, position.y);
     this.lastExtraGlbName = file.name;
     this.focusMesh(owner);
   }
@@ -1779,37 +1929,38 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private async placePendingItem(position: Vector3): Promise<void> {
     const shapeId = this.phase4PendingItemId;
+    const placementPosition = this.resolvePlacementPosition(position);
 
     if (this.placementMode === 'model' && this.pendingExtraModelFile) {
       const file = this.pendingExtraModelFile;
       this.pendingExtraModelFile = null;
-      await this.importExtraModelFile(file, position);
+      await this.importExtraModelFile(file, placementPosition);
       this.clearPlacementMode();
       return;
     }
 
     if (shapeId === 'box' || shapeId === 'sphere') {
-      this.placePrimitive(shapeId, position);
+      this.placePrimitive(shapeId, placementPosition);
     } else if (shapeId === 'tree') {
-      await this.placeLandscape(position);
+      await this.placeLandscape(placementPosition);
     } else if (shapeId === 'phone') {
-      await this.placeTerminal(position);
+      await this.placeTerminal(placementPosition);
     } else if (shapeId === 'observe_rect') {
-      this.placeObserveZone(position);
+      this.placeObserveZone(placementPosition);
     } else if (shapeId === 'zone_rect') {
-      this.placeZone(position);
+      this.placeZone(placementPosition);
     } else if (
       this.placementMode === 'ris' ||
       shapeId === 'ris_panel' ||
       shapeId === 'ris_placeable'
     ) {
-      this.placeRis(position);
+      this.placeRis(placementPosition);
     } else if (shapeId === 'antenna_placeable') {
-      this.placeCandidateAntenna(position);
+      this.placeCandidateAntenna(placementPosition);
     } else if (shapeId === 'ris_placeable') {
-      this.placeCandidateRis(position);
+      this.placeCandidateRis(placementPosition);
     } else {
-      await this.placeAntenna(position);
+      await this.placeAntenna(placementPosition);
     }
 
     this.clearPlacementMode();
@@ -1831,16 +1982,19 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     mesh.position.y = sizeVec.y * 0.5;
     mesh.material = this.createStandardMaterial(`mat_${Date.now()}`, new Color3(1, 1, 1));
     this.markChildEditable(mesh, owner, 'obstacle');
+    this.alignPlacedOwnerBottom(owner, position.y);
+    const bounds = this.getOwnerWorldBounds(owner);
+    const startHeight = bounds.minimum.y;
     const row = this.fieldDomainStore.addObstacle({
-      x: position.x,
-      y: position.z,
-      startHeight: position.y,
+      x: owner.position.x,
+      y: owner.position.z,
+      startHeight,
       height: sizeVec.y,
       length: sizeVec.x,
       width: sizeVec.z,
       angle: 0,
       material: this.getDefaultObstacleMaterial('primitive'),
-      position: { x: position.x, y: position.y, z: position.z },
+      position: { x: owner.position.x, y: startHeight, z: owner.position.z },
       shape: type,
       meshId: mesh.uniqueId,
       ownerMeshId: owner.uniqueId,
@@ -1852,9 +2006,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private async placeAntenna(position: Vector3): Promise<void> {
     const owner = await this.createOwnerFromModelAsset(this.modelAssets.antenna, position);
     const row = this.fieldDomainStore.addExistingBs({
-      x: position.x,
-      y: position.y,
-      z: position.z,
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
       txPower: 24,
       txPowerUnit: 'dBm',
       centerFrequency: 4850,
@@ -1888,13 +2042,14 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       risComponent: 'main_panel',
     };
 
-    this.alignOwnerBottomToWorldY(owner, position.y);
+    this.alignPlacedOwnerBottom(owner, position.y);
 
+    const bounds = this.getOwnerWorldBounds(owner);
     const row = this.fieldDomainStore.addIntelligentPanel({
-      x: position.x,
-      y: position.y,
-      z: position.z,
-      position: { x: position.x, y: position.y, z: position.z },
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
+      position: { x: owner.position.x, y: owner.position.y, z: owner.position.z },
       objectName: 'ris_panel',
       installHorizontalAngle: 0,
       installVerticalAngle: 0,
@@ -2011,9 +2166,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private placeCandidateAntenna(position: Vector3): void {
     const owner = this.createMarker('antenna', '可放置基站位置', position, new Color3(0.35, 0.55, 1));
     const row = this.fieldDomainStore.addCandidateBs({
-      x: position.x,
-      y: position.y,
-      z: position.z,
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
       objectName: 'antenna_placeable',
       ownerMeshId: owner.uniqueId,
     });
@@ -2024,9 +2179,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private placeCandidateRis(position: Vector3): void {
     const owner = this.createMarker('antenna', '可放置RIS位置', position, new Color3(0.55, 0.95, 1));
     const row = this.fieldDomainStore.addCandidateRis({
-      x: position.x,
-      y: position.y,
-      z: position.z,
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
       objectName: 'ris_placeable',
       ownerMeshId: owner.uniqueId,
     });
@@ -2037,9 +2192,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private async placeTerminal(position: Vector3): Promise<void> {
     const owner = await this.createOwnerFromModelAsset(this.modelAssets.terminal, position);
     const row = this.fieldDomainStore.addUe({
-      x: position.x,
-      y: position.y,
-      z: position.z,
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
       type: 'phone',
       objectName: 'phone',
       meshId: owner.getChildMeshes(false)[0]?.uniqueId,
@@ -2062,10 +2217,12 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       zoneSize,
       'observe'
     );
+    this.alignPlacedOwnerBottom(owner, position.y);
+    const bounds = this.getOwnerWorldBounds(owner);
     const row = this.fieldDomainStore.addObserve({
-      x: position.x,
-      y: position.z,
-      z: position.y,
+      x: owner.position.x,
+      y: owner.position.z,
+      z: bounds.minimum.y,
       objectName: 'observe',
       meshId: box.uniqueId,
       ownerMeshId: owner.uniqueId,
@@ -2087,9 +2244,10 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       zoneSize,
       'zone'
     );
+    this.alignPlacedOwnerBottom(owner, position.y);
     const row = this.fieldDomainStore.addZone({
-      x: position.x,
-      y: position.z,
+      x: owner.position.x,
+      y: owner.position.z,
       length: zoneSize.x,
       width: zoneSize.z,
       angle: 0,
@@ -2104,16 +2262,17 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private async placeLandscape(position: Vector3): Promise<void> {
     const owner = await this.createOwnerFromModelAsset(this.modelAssets.tree, position);
     const bounds = this.getOwnerWorldBounds(owner);
+    const startHeight = bounds.minimum.y;
     const row = this.fieldDomainStore.addObstacle({
-      x: position.x,
-      y: position.z,
-      startHeight: position.y,
+      x: owner.position.x,
+      y: owner.position.z,
+      startHeight,
       height: bounds.size.y,
       length: bounds.size.x,
       width: bounds.size.z,
       angle: 0,
       material: this.getDefaultObstacleMaterial('landscape'),
-      position: { x: position.x, y: position.y, z: position.z },
+      position: { x: owner.position.x, y: startHeight, z: owner.position.z },
       shape: 'tree',
       meshId: owner.getChildMeshes(false)[0]?.uniqueId,
       ownerMeshId: owner.uniqueId,
@@ -2156,8 +2315,82 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     base.material = this.createStandardMaterial(`markerBaseMat_${Date.now()}`, color.scale(0.35), 0.85);
     this.markChildEditable(base, owner, kind);
 
+    this.alignPlacedOwnerBottom(owner, position.y);
     this.focusMesh(owner);
     return owner;
+  }
+
+  private resolvePlacementPosition(position: Vector3): Vector3 {
+    const resolved = position.clone();
+    resolved.y = this.resolvePlacementSurfaceY(position.y);
+    return resolved;
+  }
+
+  private resolvePlacementSurfaceY(fallbackY: number): number {
+    if (!this.scene) {
+      return fallbackY;
+    }
+
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (mesh) => {
+      return this.isSurfacePickTarget(mesh);
+    });
+
+    if (!pick?.hit || !pick.pickedPoint) {
+      return fallbackY;
+    }
+
+    return this.resolvePlacementSurfaceYFromPick(pick, fallbackY);
+  }
+
+  private resolvePlacementSurfaceYFromPick(
+    pick: { pickedMesh?: AbstractMesh | null; pickedPoint?: Vector3 | null; getNormal?: (useWorldCoordinates?: boolean) => Vector3 | null } | null | undefined,
+    fallbackY: number
+  ): number {
+    if (!pick?.pickedPoint) {
+      return fallbackY;
+    }
+
+    const pickedMesh = pick.pickedMesh ?? null;
+    if (pickedMesh === this.groundPicker) {
+      return this.groundPicker?.position.y ?? fallbackY;
+    }
+
+    const editableOwner = pickedMesh ? this.resolveEditableOwner(pickedMesh) : null;
+    if (editableOwner) {
+      return this.getOwnerWorldBounds(editableOwner).maximum.y;
+    }
+
+    if (pickedMesh) {
+      pickedMesh.computeWorldMatrix(true);
+      pickedMesh.refreshBoundingInfo(false, false);
+      const bounds = pickedMesh.getBoundingInfo()?.boundingBox ?? null;
+      if (bounds) {
+        const normal = pick.getNormal?.(true);
+        const isUpwardSurface = !!normal && normal.y > 0.35;
+        const pickedNameRaw = String(pickedMesh.name ?? '').trim().toLowerCase();
+        const pickedName = pickedNameRaw.startsWith('base_')
+          ? pickedNameRaw.slice('base_'.length)
+          : pickedNameRaw;
+
+        // 牆面/門窗：維持點擊高度，不跳到 mesh 最高點（智慧反射面板貼牆用）
+        if (isVerticalStructuralMesh(pickedName)) {
+          return pick.pickedPoint.y;
+        }
+
+        if (
+          isUpwardSurface ||
+          pickedMesh.metadata?.movable === true ||
+          isMovableMesh(pickedName) ||
+          pickedName.startsWith('floor_')
+        ) {
+          return bounds.maximumWorld.y;
+        }
+
+        return pick.pickedPoint.y;
+      }
+    }
+
+    return pick.pickedPoint.y;
   }
 
   private async createOwnerFromModelAsset(config: ModelAssetConfig, position: Vector3): Promise<Mesh> {
@@ -2190,7 +2423,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     this.scaleOwnerToTargetHeight(owner, config.targetHeightM);
     this.applyComponentPlacementScaleToOwner(owner);
     owner.position.copyFrom(position);
-    this.alignOwnerBottomToWorldY(owner, position.y);
+    this.alignPlacedOwnerBottom(owner, position.y);
     owner.computeWorldMatrix(true);
     owner.getChildMeshes(false).forEach((mesh) => mesh.computeWorldMatrix(true));
     return owner;
@@ -2219,10 +2452,21 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     owner.getChildMeshes(false).forEach((mesh) => mesh.computeWorldMatrix(true));
   }
 
+  private alignPlacedOwnerBottom(owner: Mesh, surfaceY: number): void {
+    owner.getChildMeshes(true).forEach((mesh) => {
+      mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo(false, false);
+    });
+    owner.computeWorldMatrix(true);
+    owner.refreshBoundingInfo(false, false);
+    this.alignOwnerBottomToWorldY(owner, surfaceY);
+  }
+
   private getOwnerWorldBounds(owner: AbstractMesh | TransformNode): { minimum: Vector3; maximum: Vector3; size: Vector3; center: Vector3 } {
-    const meshes = owner.getChildMeshes?.(false).filter((mesh) => mesh.isEnabled() && mesh.getTotalVertices() > 0) ?? [];
+    const meshes = owner.getChildMeshes?.(true).filter((mesh) => mesh.isEnabled() && mesh.getTotalVertices() > 0) ?? [];
     if (!meshes.length && owner instanceof AbstractMesh) {
       owner.computeWorldMatrix(true);
+      owner.refreshBoundingInfo(false, false);
       const box = owner.getBoundingInfo().boundingBox;
       const size = box.maximumWorld.subtract(box.minimumWorld);
       return {
@@ -2237,6 +2481,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     const max = new Vector3(Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY);
     meshes.forEach((mesh) => {
       mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo(false, false);
       const box = mesh.getBoundingInfo().boundingBox;
       min.minimizeInPlace(box.minimumWorld);
       max.maximizeInPlace(box.maximumWorld);
@@ -2373,7 +2618,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     });
 
     if (pick?.hit && pick.pickedPoint) {
-      return pick.pickedPoint.clone();
+      const resolved = pick.pickedPoint.clone();
+      resolved.y = this.resolvePlacementSurfaceYFromPick(pick, resolved.y);
+      return resolved;
     }
 
     const planeY = this.getSceneGroundY();
@@ -2411,7 +2658,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return true;
     }
     if (this.resolveEditableOwner(mesh)) {
-      return false;
+      return true;
     }
     if (mesh.metadata?.glbmapBase) {
       return true;
@@ -2430,7 +2677,15 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private getSceneGroundY(): number {
-    return this.getSceneBounds().minimum.y;
+    return this.getPlacementFallbackSurfaceY();
+  }
+
+  private getPlacementFallbackSurfaceY(): number {
+    if (!this.scene) {
+      return 0;
+    }
+
+    return this.resolveGroundPickerSurfaceY(this.getBaseModelBounds().minimum.y);
   }
 
   private pickPointOnHorizontalPlane(planeY: number): Vector3 | null {
@@ -3005,13 +3260,41 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.groundPicker?.dispose();
-    const bounds = this.getSceneBounds();
+    const bounds = this.getBaseModelBounds();
     const width = Math.max(20, bounds.size.x * 2.5);
     const height = Math.max(20, bounds.size.z * 2.5);
+    const surfaceY = this.resolveGroundPickerSurfaceY(bounds.minimum.y);
     this.groundPicker = MeshBuilder.CreateGround('glbmap_ground_picker', { width, height }, this.scene);
-    this.groundPicker.position = new Vector3(bounds.center.x, bounds.minimum.y, bounds.center.z);
+    this.groundPicker.position = new Vector3(bounds.center.x, surfaceY, bounds.center.z);
     this.groundPicker.isVisible = false;
     this.groundPicker.isPickable = true;
+  }
+
+  private resolveGroundPickerSurfaceY(fallbackY: number): number {
+    if (!this.scene) {
+      return fallbackY;
+    }
+
+    const floorTopYs = this.scene.meshes
+      .filter((mesh) => {
+        if (!mesh || mesh === this.groundPicker || mesh.getTotalVertices() <= 0) {
+          return false;
+        }
+
+        const rawName = String(mesh.name ?? '').trim().toLowerCase();
+        const meshName = rawName.startsWith('base_') ? rawName.slice('base_'.length) : rawName;
+        return meshName.startsWith('floor_');
+      })
+      .map((mesh) => mesh.getBoundingInfo().boundingBox.maximumWorld.y)
+      .filter((value) => Number.isFinite(value));
+
+    if (!floorTopYs.length) {
+      return fallbackY;
+    }
+
+    return floorTopYs.reduce((bestY, currentY) => {
+      return Math.abs(currentY - fallbackY) < Math.abs(bestY - fallbackY) ? currentY : bestY;
+    }, floorTopYs[0]);
   }
 
   private isBaseModelMesh(mesh: AbstractMesh): boolean {
@@ -3084,6 +3367,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       this.applyFieldSizeToSettings(native);
     }
 
+    this.captureDefaultFieldSize(native);
     this.recomputeComponentPlacementScale();
   }
 

@@ -147,6 +147,15 @@
                 <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.height" />
                 <span class="unit">公尺</span>
               </div>
+              <div class="size-actions">
+                <button
+                  type="button"
+                  class="secondary size-reset-btn"
+                  [disabled]="isFieldSizeAtDefault"
+                  (click)="resetFieldSizeToDefault()">
+                  回復預設值
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -87,6 +87,18 @@
                   </div>
                 </div>
               </div>
+              <div class="field-line field-line--field-size-actions" *ngIf="showResetFieldSizeButton">
+                <span class="field-label"></span>
+                <div class="field-size-actions">
+                  <button
+                    type="button"
+                    class="field-size-reset-btn"
+                    [disabled]="isFieldSizeAtDefault"
+                    (click)="resetFieldSizeToDefault()">
+                    回復預設值
+                  </button>
+                </div>
+              </div>
               <div class="field-line field-line--readonly-hint">
                 <span class="field-label"></span>
                 <span class="unit-text">
@@ -196,7 +208,7 @@
 
                 <!-- 每一個障礙物的標題列（編碼 + 刪除按鈕） -->
                 <div class="obstacle-header">
-                <span>障礙物 {{ obs.seq }}</span>
+                <span>{{ getObstacleDisplayTitle(obs) }}</span>
 
                 <div class="row-actions">
                   <button

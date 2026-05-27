@@ -354,6 +354,15 @@
   }
 }
 
+.size-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.size-reset-btn:disabled {
+  opacity: 0.45;
+}
+
 .modal-footer {
   padding: 12px 14px;
   border-top: 1px solid var(--war-border-soft, rgba(255,255,255,0.10));
