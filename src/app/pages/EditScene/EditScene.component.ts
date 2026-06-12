@@ -3,6 +3,7 @@
 
 import {
   AfterViewInit,
+  ChangeDetectorRef,
   Component,
   ElementRef,
   ViewChild,
@@ -10,6 +11,7 @@ import {
   OnInit,
   effect, inject,
   isDevMode,
+  NgZone,
   signal,
   computed
 } from '@angular/core';
@@ -50,6 +52,7 @@ import { HighlightLayer } from '@babylonjs/core/Layers/highlightLayer';
 
 import '@babylonjs/loaders/glTF';
 import { GLTF2Export } from '@babylonjs/serializers/glTF';
+import '@babylonjs/serializers/glTF/2.0/Extensions';
 import earcut from 'earcut';
 
 import { CreateGreasedLine } from '@babylonjs/core/Meshes/Builders/greasedLineBuilder';
@@ -65,6 +68,8 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
+import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
+import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import {
   ObstacleFieldRow,
@@ -72,6 +77,8 @@ import {
   ObserveFieldRow,
   FieldDomainState,
   FieldRowBase,
+  RegionalDivisionFieldRow,
+  SubfieldRow,
   ExistingBsFieldRow,
   IntelligentPanelFieldRow,
   CandidateBsFieldRow,
@@ -88,8 +95,10 @@ import { HttpClient } from '@angular/common/http';
 
 // ===== [SIM_API_PHASE1] Imports =====
 import { BaseTaskPayloadBuilder } from 'src/app/builders/base-task-payload.builder';
+import { serializeRegionalDivisionPayloadRows } from 'src/app/builders/regional-division-payload.serializer';
 import { serializeSubfieldPayloadRows } from 'src/app/builders/subfield-payload.serializer';
-import { TaskApiService } from 'src/app/services/task-api.service';
+import { normalizeEvaluationFuncForApi } from 'src/app/builders/evaluation-func.serializer';
+import { StoreTaskAction, TaskApiService } from 'src/app/services/task-api.service';
 import { SimulationApiService } from 'src/app/services/simulation-api.service';
 import { ResultApiService } from 'src/app/services/result-api.service';
 import { AlertService } from 'src/app/services/alert.service';
@@ -102,17 +111,58 @@ import {
 } from './components/panels/edit-field-panel/edit-field-panel.component';
 import { AntennaService } from 'src/app/services/antenna.service';
 import { AuthService } from 'src/app/services/auth.service';
+import { ModelToolIconService } from 'src/app/services/model-tool-icon.service';
+import { buildOutdoorStandardAntennaMesh } from 'src/app/utils/outdoor-standard-antenna-mesh.util';
 import { AntennaApiDto } from 'src/app/models/antenna/antenna.api.dto';
 import {
   toBsSourceRows,
   serializeBsPositionsToLegacy,
   serializeBsAntennaToLegacy,
-  buildBsListDefaultBsFromRows,
+  buildStoreTaskApListV2,
+  buildStoreTaskBsListV2,
+  buildStoreTaskCandidateBsFromFieldRows,
+  hasStoreTaskCandidateBsData,
+  normalizeStoreTaskApList,
+  normalizeStoreTaskBsList,
+  partitionExistingBsRowsByProtocol,
 } from 'src/app/builders/bs-legacy-serializer';
-import { getExistingBsFieldDefaults } from 'src/app/models/existing-bs-defaults.helper';
+import {
+  buildStoreTaskRisListV2,
+  unwrapApiListResponse,
+} from 'src/app/builders/ris-serializer.builder';
+import {
+  MOCK_RIS_LIST,
+  MOCK_RIS_PROFILES_BY_RISID,
+} from 'src/app/mocks/ris.mock';
+import {
+  getExistingBsFieldDefaults,
+  getWifiExistingBsFieldDefaults,
+  isWifiExistingBsProtocol,
+} from 'src/app/models/existing-bs-defaults.helper';
+import { normalizeBuildingObstacle } from 'src/app/utils/building-obstacle-normalize.helper';
 
 import { ViewFilters } from './components/banner/banner.component';
 import { environment } from 'src/environments/environment';
+import {
+  mergeHeatmapIntoCompleteCalcResult,
+  normalizeCompleteCalcResultResponse,
+  pickDefaultResultProtocol,
+  resolveAvailableResultProtocols,
+  resolveResultOutputKey,
+  type ResultProtocolKey,
+} from 'src/app/utils/result-payload.util';
+import type { DynamicRange } from './components/banner/banner.component';
+import {
+  buildDefaultPathLossModelForNetwork,
+  DefaultPathLossModel,
+  is5gPathLossEnabled,
+  isWifiPathLossEnabled,
+  normalizeDefaultPathLossModel,
+  normalizeProjectNetworkType,
+  primaryPathLossModelId,
+  ProjectNetworkType,
+  toStoreTaskMapProtocol,
+} from 'src/app/utils/default-path-loss-model.util';
 
 // 你原本的型別（此處維持）
 export type RightPanelType = 'file' | 'task' | 'field' | null;
@@ -182,8 +232,10 @@ type ObstacleRowResolveSource = 'fieldRowId' | 'registry' | 'osmId' | 'none';
 /** 場域設定統一狀態（simulation payload 唯一來源；New Project 僅提供初始值） */
 export type EditSceneFieldSettingsState = {
   projectName: string;
-  networkType: '4G' | '5G';
+  networkType: ProjectNetworkType;
+  defaultPathLossModel: DefaultPathLossModel;
   band: string;
+  wifiBand: string;
   fieldMapSource: 'gis' | 'glb';
   length: number;
   width: number;
@@ -300,11 +352,12 @@ const SIMULATION_REFERENCE_SEED = {
     defaultPathLossModel: { '5g': 12, wifi: -1 },
     regionalDivision: [
       {
-        regionID: 1,
+        regionId: 1,
+        floorId: 1,
         color: 'hsl(55,54%,40%)',
-        pathLossModel: { ID: 1 },
+        pathLossModel: { id: 1 },
         shape: {
-          ID: 0,
+          id: 0,
           vertices: [[1.6, 18.4], [1.6, 19.4], [2.6, 19.4], [2.6, 18.4]],
           radius: 0,
           rotateAngle: 0,
@@ -692,6 +745,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly antennaService = inject(AntennaService);
   public readonly auth = inject(AuthService);
   private readonly http = inject(HttpClient);
+  private readonly modelToolIconService = inject(ModelToolIconService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly ngZone = inject(NgZone);
 
   // ===== [Patch 1] Antenna Preload State =====
   antennaList: AntennaApiDto[] = [];
@@ -707,6 +763,15 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   saveErrorMsg = '';
   pendingSaveMeta: any = null;
   lastSavedAt: string | null = null;
+  isSavingResult = false;
+  /** 後端回傳的 taskId（create / update 後更新） */
+  storedTaskId = '';
+  /** 上次成功儲存時的專案名稱，用於判斷 update vs storeAsNew */
+  lastSavedTaskName = '';
+  private loadedHistoryDetail: any | null = null;
+  private loadedHistorySessionId = '';
+  historyResultAvailable = false;
+  isLoadingStoredResult = false;
 
   // ===== [SIM_API_PHASE1] Component State =====
   lastCompleteCalcResult: any = null;
@@ -759,12 +824,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   });
   get showCustomZoneAnalysisTab(): boolean {
     const snapshot = this.fieldDomainStore.snapshot;
-    return (snapshot?.zones?.length ?? 0) > 0;
+    return (snapshot?.zones?.length ?? 0) > 0 || (snapshot?.regionalDivisions?.length ?? 0) > 0;
   }
 
   get showObserveAnalysisTab(): boolean {
     const snapshot = this.fieldDomainStore.snapshot;
-    return (snapshot?.observes?.length ?? 0) > 0;
+    return (snapshot?.observes?.length ?? 0) > 0 || (snapshot?.subfields?.length ?? 0) > 0;
   }
 
   private hasRegistryCategory(category: RegistryCategory): boolean {
@@ -784,6 +849,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.fieldDomainStore.snapshot?.subfields ?? [];
   }
   private highlightLayer: HighlightLayer | null = null;
+  private outlinedHighlightMeshes = new Map<number, {
+    mesh: AbstractMesh;
+    hadEdgesRenderer: boolean;
+    edgesWidth: number;
+    edgesColor: Color4 | null;
+  }>();
   /** Owner root mesh for hover highlight (never a child pick target). */
   private hoveredPickMesh: AbstractMesh | null = null;
   /** Owner root mesh for pinned highlight (never a child pick target). */
@@ -812,6 +883,179 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     };
   }
 
+  private isOsmBuildingFieldRow(
+    row: ObstacleFieldRow | Record<string, any> | null | undefined,
+    target?: AbstractMesh | TransformNode | null
+  ): boolean {
+    if (!row && !target) return false;
+    const rowMeta = (row as any)?.metadata ?? {};
+    if (rowMeta.osmId != null || rowMeta.osm_id != null) return true;
+    if (target) {
+      const tm = (target as any).metadata ?? {};
+      if (tm.osmId != null || tm.osm_id != null) return true;
+    }
+    return false;
+  }
+
+  /** User-placed primitives / landscape only — OSM buildings use mapSource bbox. */
+  private isUserPlacedObstacleRow(row: any): boolean {
+    if (!row) return false;
+    if (row.isBuildingObstacle === true) return false;
+    const shape = String(row.shape ?? '').toLowerCase();
+    if (shape === 'building') return false;
+    const meta = (row as any).metadata ?? {};
+    if (meta.osmId != null || meta.osm_id != null) return false;
+    return true;
+  }
+
+  private resolveObstacleShapeIdForApi(shape: unknown): number {
+    const s = String(shape ?? '').toLowerCase();
+    if (s === 'sphere' || s === 'circle') return 1;
+    if (s === 'cylinder') return 2;
+    return 0;
+  }
+
+  private buildStoreTaskObstacleListFromRows(rows: any[]): any[] {
+    return rows
+      .filter((row) => this.isUserPlacedObstacleRow(row))
+      .map((row) => ({
+        floorId: 1,
+        position: [
+          Number(row.x ?? row.position?.x ?? 0),
+          Number(row.y ?? row.position?.y ?? 0),
+          Number(row.startHeight ?? row.position?.z ?? 0),
+        ],
+        // Backend obstacle axes are named opposite to the UI row fields here.
+        obstLength: Number(row.width ?? 0),
+        obstWidth: Number(row.length ?? 0),
+        obstHeight: Number(row.height ?? 0),
+        angle: Number(row.angle ?? 0),
+        materialId: Number((row as any).materialId ?? 2),
+        shape: this.resolveObstacleShapeIdForApi(row.shape),
+        color: String(row.color ?? '#73805c'),
+      }));
+  }
+
+  /**
+   * Multi-pick at current pointer position and return all interactable owners,
+   * sorted by INTERACTION_PICK_PRIORITY (preferred types first).
+   * Only call this on click/rightclick events — never on hover (performance).
+   */
+  private collectInteractionOwnersAtPointer(): AbstractMesh[] {
+    if (!this.scene?.activeCamera) return [];
+
+    const ray = this.scene.createPickingRay(
+      this.scene.pointerX,
+      this.scene.pointerY,
+      Matrix.Identity(),
+      this.scene.activeCamera
+    );
+    if (!ray) return [];
+
+    const hits =
+      this.scene.multiPickWithRay(ray, (m) => {
+        if (!m.isPickable) return false;
+        const t = (m as any)?.metadata?.type ?? null;
+        if (t === 'ground' || t === 'floor') return false;
+        const n = (m as any).name?.toLowerCase?.() ?? '';
+        if (n.includes('ground') || n.includes('floor')) return false;
+        return true;
+      }) ?? [];
+
+    const owners: AbstractMesh[] = [];
+    const seen = new Set<number>();
+    for (const hit of hits) {
+      if (!hit.pickedMesh) continue;
+      const owner =
+        (this.resolveSceneObjectOwner(hit.pickedMesh as any) ??
+          hit.pickedMesh) as AbstractMesh;
+      if (!owner || owner === this.floorMesh) continue;
+      const meta = (owner as any).metadata ?? {};
+      const type = meta.type ?? null;
+      if (type === 'ground' || type === 'floor') continue;
+      const uid = owner.uniqueId;
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      owners.push(owner);
+    }
+    return owners;
+  }
+
+  private isLargeHoverOccluder(owner: AbstractMesh | TransformNode | null | undefined): boolean {
+    const type = (owner as any)?.metadata?.type ?? null;
+    return (
+      type === 'building' ||
+      type === 'obstacle' ||
+      type === 'landscape' ||
+      type === 'observeZone' ||
+      type === 'observe' ||
+      type === 'customZone' ||
+      type === 'zone'
+    );
+  }
+
+  private resolvePreferredInteractionOwnerAtPointer(): AbstractMesh | null {
+    const owners = this.collectInteractionOwnersAtPointer();
+    return this.selectOwnerByPickPriority(owners);
+  }
+
+  private selectOwnerByPickPriority(
+    owners: AbstractMesh[]
+  ): AbstractMesh | null {
+    if (!owners.length) return null;
+    for (const t of this.INTERACTION_PICK_PRIORITY) {
+      const found = owners.find((o) => ((o as any).metadata?.type ?? null) === t);
+      if (found) return found;
+    }
+    return owners[0] ?? null;
+  }
+
+  /**
+   * Resolve the first picked owner at the current pointer position.
+   * If the direct pick returns a large blocker, try multiPick to find a higher-priority
+   * object (e.g. UE or antenna placed inside the building) before falling back to building.
+   *
+   * ⚠ Only call this on click/rightclick — not in hover handlers (performance).
+   */
+  private resolveInteractionOwnerAtPointer(): AbstractMesh | null {
+    if (!this.scene?.activeCamera) return null;
+
+    const fastPick = this.scene.pick(this.scene.pointerX, this.scene.pointerY);
+    const fastMesh = fastPick?.pickedMesh as AbstractMesh | null;
+    if (!fastMesh) return null;
+
+    const fastOwner = this.resolveOwnerMeshForInteraction(fastMesh);
+
+    if (fastOwner && this.isLargeHoverOccluder(fastOwner)) {
+      const preferred = this.resolvePreferredInteractionOwnerAtPointer();
+      if (preferred) {
+        return preferred;
+      }
+    }
+
+    return fastOwner instanceof AbstractMesh ? fastOwner : null;
+  }
+
+  /**
+   * Hover normally uses the fast single pick. Large blockers can sit in front of
+   * antennas / RIS / UE, so only then do a ray multi-pick and apply the same
+   * owner priority used by clicks.
+   */
+  private resolveHoverOwnerFromPickedMesh(
+    picked: AbstractMesh | null | undefined
+  ): AbstractMesh | TransformNode | null {
+    const fastOwner = this.resolveOwnerMeshForInteraction(picked);
+    if (!fastOwner || !this.isLargeHoverOccluder(fastOwner)) {
+      return fastOwner;
+    }
+
+    return this.resolvePreferredInteractionOwnerAtPointer() ?? fastOwner;
+  }
+
+  /**
+   * Resolve the interactable owner from a specific picked mesh.
+   * Does NOT do multiPick — safe to call from hover (POINTERMOVE) handlers.
+   */
   private resolveOwnerMeshForInteraction(
     target: AbstractMesh | TransformNode | null | undefined
   ): AbstractMesh | TransformNode | null {
@@ -826,13 +1070,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const name = (owner as any).name?.toLowerCase?.() ?? '';
 
     if (owner === this.floorMesh) return null;
-    if (type === 'ground' || type === 'floor' || type === 'building') return null;
-    if (
-      name.includes('ground') ||
-      name.includes('floor') ||
-      name.includes('building') ||
-      name.includes('bldg')
-    ) {
+    if (type === 'ground' || type === 'floor') return null;
+    if (name.includes('ground') || name.includes('floor')) {
       return null;
     }
 
@@ -880,7 +1119,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.highlightLayer = new HighlightLayer('hl_main', this.scene);
     this.highlightLayer.outerGlow = true;
-    this.highlightLayer.innerGlow = true;   // 原本 false，改 true 會更亮
+    this.highlightLayer.innerGlow = false;
     this.highlightLayer.blurHorizontalSize = 1.2;
     this.highlightLayer.blurVerticalSize = 1.2;
   }
@@ -891,10 +1130,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.floorMesh && mesh === this.floorMesh) return true;
 
     const meshType = (mesh as any)?.metadata?.type ?? null;
-    if (meshType === 'building' || meshType === 'ground' || meshType === 'floor') return true;
+    if (meshType === 'ground' || meshType === 'floor') return true;
 
     const meshName = (mesh as any)?.name?.toLowerCase?.() ?? '';
-    if (meshName.includes('building') || meshName.includes('bldg')) return true;
     if (meshName.includes('ground') || meshName.includes('floor')) return true;
 
     return false;
@@ -916,6 +1154,47 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.isGlowExcluded(mesh)) return true;
     if (this.isHighlightExcludedMesh(mesh)) return true;
     return false;
+  }
+
+  private shouldUseOutlineHighlight(owner: AbstractMesh | TransformNode | null | undefined): boolean {
+    const type = (owner as any)?.metadata?.type ?? null;
+    return (
+      type === 'landscape'
+    );
+  }
+
+  private clearOutlineHighlights(): void {
+    for (const state of this.outlinedHighlightMeshes.values()) {
+      const mesh = state.mesh as any;
+      if (!mesh || mesh.isDisposed?.()) continue;
+      if (!state.hadEdgesRenderer) {
+        mesh.disableEdgesRendering?.();
+        continue;
+      }
+      mesh.edgesWidth = state.edgesWidth;
+      mesh.edgesColor = state.edgesColor ?? mesh.edgesColor;
+    }
+    this.outlinedHighlightMeshes.clear();
+  }
+
+  private addOutlineHighlight(mesh: AbstractMesh, color: Color3): void {
+    if (this.isHighlightDisabledMesh(mesh)) return;
+    if (mesh.isVisible === false || mesh.visibility <= 0.01) return;
+
+    if (!this.outlinedHighlightMeshes.has(mesh.uniqueId)) {
+      const meshAny = mesh as any;
+      this.outlinedHighlightMeshes.set(mesh.uniqueId, {
+        mesh,
+        hadEdgesRenderer: !!meshAny.edgesRenderer,
+        edgesWidth: Number(meshAny.edgesWidth ?? 1),
+        edgesColor: (meshAny.edgesColor?.clone?.() as Color4 | undefined) ?? null,
+      });
+    }
+
+    const meshAny = mesh as any;
+    meshAny.enableEdgesRendering?.(0.95, true);
+    meshAny.edgesColor = new Color4(color.r, color.g, color.b, 1.0);
+    meshAny.edgesWidth = 100.0;
   }
 
   private recomputeActiveCardVM(): void {
@@ -961,6 +1240,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.ensureHighlightLayer();
     if (!this.highlightLayer) return;
     this.highlightLayer.removeAllMeshes();
+    this.clearOutlineHighlights();
 
     let pinnedOwner = this.resolveOwnerMeshForInteraction(this.pinnedPickMesh as any);
     if (!pinnedOwner && this.pinnedOwnerUniqueId != null) {
@@ -983,13 +1263,30 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     ): void => {
       if (!owner || !this.highlightLayer) return;
 
-      if (owner instanceof AbstractMesh && !this.isHighlightDisabledMesh(owner)) {
+      if (this.shouldUseOutlineHighlight(owner)) {
+        if (owner instanceof AbstractMesh) {
+          this.addOutlineHighlight(owner, color);
+        }
+        const outlineChildren = owner.getChildMeshes?.(true) ?? [];
+        for (const child of outlineChildren) {
+          this.addOutlineHighlight(child, color);
+        }
+        return;
+      }
+
+      if (
+        owner instanceof AbstractMesh &&
+        !this.isHighlightDisabledMesh(owner) &&
+        owner.isVisible !== false &&
+        owner.visibility > 0.01
+      ) {
         this.highlightLayer.addMesh(owner as Mesh, color);
       }
 
       const children = owner.getChildMeshes?.(true) ?? [];
       for (const child of children) {
         if (this.isHighlightDisabledMesh(child)) continue;
+        if (child.visibility <= 0.01) continue;
         this.highlightLayer.addMesh(child as Mesh, color);
       }
     };
@@ -1042,14 +1339,44 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.saveSource = source;
     this.pendingSaveMeta = meta ?? null;
     this.saveConfirmOpen = true;
-    const message = source === 'banner' ? '是否要儲存目前規劃內容？' : '是否要儲存目前編輯檔案？';
-    this.alertService.question(message).subscribe(confirmed => {
-      this.saveConfirmOpen = false;
-      if (confirmed) {
-        this.onSaveConfirm();
-      } else {
-        this.closeSaveConfirm();
+
+    void this.fetchExistingTaskNames().then((existingTaskNames) => {
+      if (source === 'edit-file') {
+        this.alertService
+          .saveProjectWithRename(this.resolveCurrentTaskName(), existingTaskNames)
+          .subscribe((result) => {
+            this.saveConfirmOpen = false;
+            if (!result?.confirmed) {
+              this.closeSaveConfirm();
+              return;
+            }
+            const taskName = result.taskName.trim();
+            const action: StoreTaskAction =
+              taskName !== this.lastSavedTaskName ? 'storeAsNew' : 'update';
+            void this.saveCurrentTask(action, taskName);
+          });
+        return;
       }
+
+      const message = '是否要儲存目前規劃內容？';
+      this.alertService.question(message).subscribe((confirmed) => {
+        this.saveConfirmOpen = false;
+        if (!confirmed) {
+          this.closeSaveConfirm();
+          return;
+        }
+        const currentName = this.resolveCurrentTaskName();
+        const action: StoreTaskAction =
+          currentName !== this.lastSavedTaskName ? 'storeAsNew' : 'update';
+        if (
+          action === 'storeAsNew' &&
+          this.isTaskNameTaken(currentName, existingTaskNames)
+        ) {
+          this.alertService.error('專案名稱重複，請修改名稱後再儲存。');
+          return;
+        }
+        void this.saveCurrentTask(action, currentName);
+      });
     });
   }
 
@@ -1059,35 +1386,523 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.pendingSaveMeta = null;
   }
 
-  onSaveConfirm(): void {
-    this.saveCurrentTask();
+  private resolveCurrentTaskName(): string {
+    return String(this.fieldSettingsState.projectName || this.sceneName || '未命名專案').trim();
   }
 
-  async saveCurrentTask(): Promise<void> {
+  private async fetchExistingTaskNames(): Promise<string[]> {
+    const id = this.auth.getUserId();
+    const sessionId = this.auth.getSessionInfo();
+    try {
+      const res = await firstValueFrom(
+        this.taskApiService.getTaskNameGroupList(id, sessionId)
+      );
+      return (res?.taskNameGroupList ?? [])
+        .map((item) => String(item.taskName ?? '').trim())
+        .filter(Boolean);
+    } catch (err) {
+      console.error('[EditScene] load taskNameGroupList failed', err);
+      return [];
+    }
+  }
+
+  private isTaskNameTaken(name: string, existingTaskNames: string[]): boolean {
+    return isDuplicateTaskName(name, existingTaskNames);
+  }
+
+  private applyProjectName(name: string): void {
+    const trimmed = String(name ?? '').trim();
+    if (!trimmed) return;
+    this.fieldSettingsState.projectName = trimmed;
+    this.sceneName = trimmed;
+  }
+
+  private parseTaskIdFromStoreResponse(resp: { body?: string | null }): string | null {
+    try {
+      const respBody = resp?.body;
+      if (!respBody || typeof respBody !== 'string') return null;
+      const parsed = JSON.parse(respBody);
+      const id = parsed?.taskId ?? parsed?.taskid;
+      return typeof id === 'string' && id.trim() ? id.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async executeStoreTask(
+    action: StoreTaskAction,
+    taskNameOverride?: string
+  ): Promise<string | null> {
+    const taskName = (taskNameOverride ?? this.resolveCurrentTaskName()).trim();
+    if (!taskName) {
+      throw new Error('專案名稱不可為空');
+    }
+
+    const payload = await this.buildStoreTaskPayloadForSave();
+    payload.taskName = taskName;
+
+    const taskIdForRequest =
+      action === 'create' || action === 'storeAsCopy' ? '' : (this.storedTaskId || '');
+    const resp = await firstValueFrom(
+      this.taskApiService.postStoreTask(payload, {
+        action,
+        taskId: taskIdForRequest,
+        taskName,
+      })
+    );
+
+    const newTaskId = this.parseTaskIdFromStoreResponse(resp);
+    if (newTaskId) {
+      this.storedTaskId = newTaskId;
+    }
+
+    if (action !== 'storeAsCopy') {
+      this.lastSavedTaskName = taskName;
+      this.applyProjectName(taskName);
+    }
+
+    this.lastSavedAt = new Date().toISOString();
+    console.log('[StoreTask] success', { action, taskId: this.storedTaskId, taskName });
+    return newTaskId;
+  }
+
+  async saveCurrentTask(action: StoreTaskAction, taskNameOverride?: string): Promise<void> {
     if (this.isSavingTask) return;
     this.isSavingTask = true;
     this.saveErrorMsg = '';
     try {
-      const payload = this.buildStoreTaskPayloadForSave();
-      const resp = await firstValueFrom(this.taskApiService.postStoreTask(payload));
+      await this.executeStoreTask(action, taskNameOverride);
       this.closeSaveConfirm();
-      this.lastSavedAt = new Date().toISOString();
-      console.log('[SaveTask] success', { status: resp.status, lastSavedAt: this.lastSavedAt });
       this.alertService.success('儲存成功！');
     } catch (err) {
       this.saveErrorMsg = err instanceof Error ? err.message : '儲存失敗，請稍後再試';
-      console.error('[SaveTask] error', err);
+      console.error('[SaveTask] error', { action, err });
       this.alertService.error(this.saveErrorMsg);
     } finally {
       this.isSavingTask = false;
     }
   }
 
-  buildStoreTaskPayloadForSave(): any {
+  openStoreResultConfirm(): void {
+    if (this.isSavingResult) return;
+
+    this.alertService.question('是否儲存運算結果？').subscribe((confirmed) => {
+      if (!confirmed) return;
+      void this.storeCurrentResult();
+    });
+  }
+
+  storeResultAfterConfirm(): void {
+    if (this.isSavingResult) return;
+    void this.storeCurrentResult();
+  }
+
+  private async storeCurrentResult(): Promise<void> {
+    const taskId = String(this.storedTaskId || this.completeCalcResult?.taskId || '').trim();
+    const sessionId = String(
+      this.completeCalcResult?.sessionId ||
+      this.loadedHistorySessionId ||
+      this.resolvePhase1SessionId() ||
+      ''
+    ).trim();
+    const taskName = this.resolveCurrentTaskName();
+    const userId = this.auth.getUserId();
+
+    if (!taskId) {
+      this.alertService.error('儲存結果失敗：找不到 taskId，請先儲存專案或完成運算。');
+      return;
+    }
+
+    if (!sessionId) {
+      this.alertService.error('儲存結果失敗：找不到 sessionId，請重新登入後再試。');
+      return;
+    }
+
+    if (!taskName) {
+      this.alertService.error('儲存結果失敗：專案名稱不可為空。');
+      return;
+    }
+
+    this.isSavingResult = true;
+    try {
+      const res = await firstValueFrom(
+        this.taskApiService.postStoreResult({
+          userId,
+          sessionId,
+          taskId,
+          taskName,
+        })
+      );
+      this.historyResultAvailable = true;
+      this.alertService.success(res?.msg || '運算結果儲存成功。');
+    } catch (err: any) {
+      console.error('[StoreResult] failed', err);
+      const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
+      this.alertService.error(msg ? `儲存結果失敗：${msg}` : '儲存結果失敗，請稍後再試。');
+    } finally {
+      this.isSavingResult = false;
+    }
+  }
+
+  /**
+   * 場景內所有可視物件（GLB / OSM 建物等）相對地面的最高 Y，作為 storeTask `floorHeight`。
+   */
+  private computeSceneMaxFloorHeightMeters(): number {
+    if (!this.scene) {
+      const h = Number(this.fieldSettingsState.height);
+      return Number.isFinite(h) && h > 0 ? this.roundFieldNum(h) : 0;
+    }
+
+    const floorMinY =
+      this.floorMesh?.getBoundingInfo()?.boundingBox?.minimumWorld?.y ?? 0;
+    let maxTopY = floorMinY;
+
+    for (const mesh of this.scene.meshes) {
+      if (!mesh || mesh === this.floorMesh) continue;
+      const meta = (mesh as any).metadata ?? {};
+      const type = String(meta.type ?? '').toLowerCase();
+      const name = String((mesh as any).name ?? '').toLowerCase();
+      if (type === 'ground' || type === 'floor' || name.includes('ground') || name.includes('floor')) {
+        continue;
+      }
+      const topY = this.getMeshTopWorldY(mesh);
+      if (topY != null && Number.isFinite(topY)) {
+        maxTopY = Math.max(maxTopY, topY);
+      }
+    }
+
+    const heightM = Math.max(0, maxTopY - floorMinY);
+    if (heightM > 0) {
+      return this.roundFieldNum(heightM);
+    }
+
+    const fromSettings = Number(this.fieldSettingsState.height);
+    if (Number.isFinite(fromSettings) && fromSettings > 0) {
+      return this.roundFieldNum(fromSettings);
+    }
+
+    const fromMeta = Number(this.committedMapMeta?.altitudeMeters);
+    if (Number.isFinite(fromMeta) && fromMeta > 0) {
+      return this.roundFieldNum(fromMeta);
+    }
+
+    return 0;
+  }
+
+  /** 組裝 /api/storeTask 用 payload：不帶 mock 假資料，空元件維持空陣列。 */
+  private prepareStoreTaskPayload(payload: any, input: BaseTaskPayloadBuilderInput): any {
+    const snapshot = this.fieldDomainStore.snapshot;
+    const existingBsRows = input?.basicField?.existingBs ?? snapshot?.existingBs ?? [];
+    const intelligentPanels =
+      (snapshot?.intelligentPanels?.length ? snapshot.intelligentPanels : null) ??
+      input?.basicField?.intelligentPanels ??
+      [];
+    const ueRows = input?.basicField?.ueList ?? snapshot?.ueList ?? [];
+    const obstacles = input?.basicField?.obstacles ?? snapshot?.obstacles ?? [];
+
+    const floorHeight = this.computeSceneMaxFloorHeightMeters();
+    payload.altitude = floorHeight;
+    payload.sceneFloorHeight = floorHeight;
+    if (this.fieldSettingsState.height !== floorHeight && floorHeight > 0) {
+      this.fieldSettingsState.height = floorHeight;
+    }
+
+    const isPlanningMode = this.goalMode === 'planning';
+    const candidateBsRows = snapshot?.candidateBs ?? [];
+    const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(existingBsRows);
+
+    let candidateBsForStore: ReturnType<typeof buildStoreTaskCandidateBsFromFieldRows> | null =
+      null;
+    if (isPlanningMode) {
+      const fromPayload = payload?.bsList?.candidateBs;
+      if (hasStoreTaskCandidateBsData(fromPayload)) {
+        candidateBsForStore = fromPayload;
+      } else if (candidateBsRows.length > 0) {
+        const firstCellular = cellularRows[0];
+        candidateBsForStore = buildStoreTaskCandidateBsFromFieldRows(candidateBsRows, {
+          id: firstCellular?.antenna?.antennaID,
+          frequency: firstCellular?.antennaRuntime?.selectedFrequency ?? undefined,
+        });
+      }
+    }
+    const listOptions = { planningMode: isPlanningMode, candidateBs: candidateBsForStore };
+
+    payload.bsList = normalizeStoreTaskBsList(
+      buildStoreTaskBsListV2(cellularRows, listOptions),
+      { planningMode: isPlanningMode }
+    );
+    payload.apList = normalizeStoreTaskApList(
+      buildStoreTaskApListV2(wifiRows, listOptions),
+      { planningMode: isPlanningMode }
+    );
+    payload.defaultBs = '';
+    payload.defaultBsAnt = '';
+    payload.candidateBs = '';
+    payload.candidateBsAnt = '';
+
+    payload.risList = buildStoreTaskRisListV2(intelligentPanels as IntelligentPanelFieldRow[]);
+    payload.ris = payload.risList.defaultRis;
+    console.log('[StoreTask][risList]', {
+      panelCount: intelligentPanels.length,
+      defaultRisCount: payload.risList.defaultRis.length,
+      panels: intelligentPanels.map((r: IntelligentPanelFieldRow) => ({
+        id: r.id,
+        risID: r.risID ?? r.risId,
+        profileID: r.profileID ?? r.profileId,
+        x: r.x,
+        y: r.y,
+        z: r.z,
+      })),
+    });
+
+    if (!ueRows.length) {
+      payload.ueCoordinate = '';
+      payload.ueRxGain = '[]';
+      payload.useUeCoordinate = 0;
+    }
+
+    const userObstacles = (obstacles as any[]).filter((row) =>
+      this.isUserPlacedObstacleRow(row)
+    );
+    payload.obstacleList = this.buildStoreTaskObstacleListFromRows(userObstacles);
+
+    if (
+      !userObstacles.length &&
+      !(input?.basicField?.buildingMeshes?.length)
+    ) {
+      payload.obstacleInfo = '';
+    }
+
+    payload.isSimulation = this.goalMode === 'simulation';
+
+    // storeTask `map.protocol`：新建專案 5G+WiFi → API「5G + Wi-Fi」
+    payload.mapProtocol = toStoreTaskMapProtocol(this.fieldSettingsState.networkType);
+
+    const network = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    const defaultPathLossModel = normalizeDefaultPathLossModel(
+      this.fieldSettingsState.defaultPathLossModel,
+      network
+    );
+    const pathLossModelId = primaryPathLossModelId(defaultPathLossModel);
+    const fs = this.fieldSettingsState;
+    const regionalRows = snapshot?.regionalDivisions ?? [];
+    const subfieldRows = snapshot?.subfields ?? [];
+    const regionalDivision =
+      regionalRows.length > 0
+        ? serializeRegionalDivisionPayloadRows(regionalRows, { fallbackPathLossModelId: pathLossModelId })
+        : Array.isArray(payload.field?.regionalDivision)
+          ? payload.field.regionalDivision
+          : [];
+    const subfieldList =
+      subfieldRows.length > 0
+        ? serializeSubfieldPayloadRows(subfieldRows)
+        : Array.isArray(payload.field?.subfieldList)
+          ? payload.field.subfieldList
+          : [];
+
+    payload.field = {
+      ...(payload.field && typeof payload.field === 'object' ? payload.field : {}),
+      defaultPathLossModel,
+      regionalDivision,
+      subfieldList,
+      threshold: {
+        sinr: Number(fs.sinrThreshold),
+        snr: SIMULATION_SEED_FALLBACK.snrThreshold,
+        rsrp: Number(fs.rsrpThreshold),
+        rssi: SIMULATION_SEED_FALLBACK.rssiThreshold,
+        opt: { sinr: 0, rsrp: -105 },
+      },
+    };
+    payload.pathLossModelId = pathLossModelId;
+
+    const mapMeta = this.committedMapMeta;
+    if (fs.fieldMapSource === 'gis' && mapMeta?.bbox) {
+      payload.mapSource = {
+        type: 'gis',
+        gis: {
+          bbox: {
+            minLat: mapMeta.bbox.south,
+            minLon: mapMeta.bbox.west,
+            maxLat: mapMeta.bbox.north,
+            maxLon: mapMeta.bbox.east,
+          },
+          referencePoint: {
+            lat: mapMeta.centerLatitude,
+            lon: mapMeta.centerLongitude,
+          },
+          provider: 'openstreetmap',
+        },
+      };
+    } else if (fs.fieldMapSource === 'glb') {
+      payload.mapSource = { type: 'glb', glb: { assetId: null, url: null } };
+    }
+
+    return payload;
+  }
+
+  async buildStoreTaskPayloadForSave(): Promise<any> {
+    await this.ensureIntelligentPanelsRisLibraryIds();
     const input = this.collectExecutionInputs();
     const payload = this.baseTaskPayloadBuilder.build(input);
     console.log('[STORETASK_RESOLUTION_CHECK] heatmapGrid:', input.basicField.heatmapGrid, '-> resolution:', payload.resolution);
-    return payload;
+    return this.prepareStoreTaskPayload(payload, input);
+  }
+
+  private finitePositiveId(value: unknown): number | null {
+    const num = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+
+  private resolveDefaultRisInitFromCatalog(): { risID: number | null; profileID: number | null } {
+    const firstRis = MOCK_RIS_LIST[0];
+    if (!firstRis) {
+      return { risID: null, profileID: null };
+    }
+    const risID = this.finitePositiveId(firstRis.risID);
+    if (risID == null) {
+      return { risID: null, profileID: null };
+    }
+    const profiles = MOCK_RIS_PROFILES_BY_RISID[risID] ?? [];
+    const profileID = this.finitePositiveId(profiles[0]?.profileID);
+    return { risID, profileID };
+  }
+
+  private profileIdFromCatalog(risID: number): number | null {
+    const profiles = MOCK_RIS_PROFILES_BY_RISID[risID] ?? [];
+    return this.finitePositiveId(profiles[0]?.profileID);
+  }
+
+  /** 解析預設 lib ris / profile（API → catalog mock）。 */
+  private async resolveDefaultRisLibraryIds(): Promise<{
+    risID: number | null;
+    profileID: number | null;
+  }> {
+    const session = this.resolvePhase1SessionId();
+    if (!session) {
+      console.warn('[RIS][LIB_DEFAULT] missing session, use catalog fallback');
+      return this.resolveDefaultRisInitFromCatalog();
+    }
+
+    try {
+      const risResp = await firstValueFrom(
+        this.http.get<unknown>(`${environment.apiUrl}/api/getRis/${session}`)
+      );
+      const risRows = unwrapApiListResponse(risResp);
+      const firstRis = risRows[0] as Record<string, unknown> | undefined;
+      const risID = this.finitePositiveId(firstRis?.['risID'] ?? firstRis?.['risId']);
+      if (risID == null) {
+        console.warn('[RIS][LIB_DEFAULT] API RIS list empty, use catalog fallback');
+        return this.resolveDefaultRisInitFromCatalog();
+      }
+
+      const profileResp = await firstValueFrom(
+        this.http.get<unknown>(`${environment.apiUrl}/api/getRisProfiles/${risID}/${session}`)
+      );
+      const profileRows = unwrapApiListResponse(profileResp);
+      const firstProfile = profileRows[0] as Record<string, unknown> | undefined;
+      let profileID = this.finitePositiveId(
+        firstProfile?.['profileID'] ?? firstProfile?.['profileId']
+      );
+      if (profileID == null) {
+        profileID = this.profileIdFromCatalog(risID);
+      }
+
+      return { risID, profileID };
+    } catch (err) {
+      console.warn('[RIS][LIB_DEFAULT] API failed, use catalog fallback', err);
+      return this.resolveDefaultRisInitFromCatalog();
+    }
+  }
+
+  private async resolveFirstProfileIdForRis(risID: number): Promise<number | null> {
+    const session = this.resolvePhase1SessionId();
+    if (!session) {
+      return this.profileIdFromCatalog(risID);
+    }
+    try {
+      const profileResp = await firstValueFrom(
+        this.http.get<unknown>(`${environment.apiUrl}/api/getRisProfiles/${risID}/${session}`)
+      );
+      const profileRows = unwrapApiListResponse(profileResp);
+      const firstProfile = profileRows[0] as Record<string, unknown> | undefined;
+      const profileID = this.finitePositiveId(
+        firstProfile?.['profileID'] ?? firstProfile?.['profileId']
+      );
+      return profileID ?? this.profileIdFromCatalog(risID);
+    } catch (err) {
+      console.warn('[RIS][PROFILE_DEFAULT] fetch failed, use catalog', { risID, err });
+      return this.profileIdFromCatalog(risID);
+    }
+  }
+
+  /** 儲存 / storeTask 前：補齊場域列上缺的 risID、profileID。 */
+  private async ensureIntelligentPanelsRisLibraryIds(): Promise<void> {
+    const panels = this.fieldDomainStore.snapshot?.intelligentPanels ?? [];
+    if (!panels.length) {
+      return;
+    }
+
+    const globalDefaults = await this.resolveDefaultRisLibraryIds();
+
+    for (const row of panels) {
+      let risID = this.finitePositiveId(row.risID ?? row.risId);
+      let profileID = this.finitePositiveId(row.profileID ?? row.profileId);
+
+      if (risID == null && globalDefaults.risID != null) {
+        risID = globalDefaults.risID;
+      }
+      if (risID == null) {
+        console.warn('[RIS][STORE_HYDRATE] skip row: no risID', { rowId: row.id });
+        continue;
+      }
+
+      if (profileID == null) {
+        profileID =
+          (await this.resolveFirstProfileIdForRis(risID)) ??
+          (risID === globalDefaults.risID ? globalDefaults.profileID : null);
+      }
+      if (profileID == null) {
+        console.warn('[RIS][STORE_HYDRATE] skip row: no profileID', { rowId: row.id, risID });
+        continue;
+      }
+
+      const prevRis = this.finitePositiveId(row.risID ?? row.risId);
+      const prevProfile = this.finitePositiveId(row.profileID ?? row.profileId);
+      if (prevRis === risID && prevProfile === profileID) {
+        continue;
+      }
+
+      this.fieldDomainStore.updateIntelligentPanel(row.id, {
+        risID,
+        risId: risID,
+        profileID,
+        profileId: profileID,
+      } as Partial<IntelligentPanelFieldRow>);
+    }
+  }
+
+  private async autoStoreTaskOnEnterEdit(): Promise<void> {
+    if (this.initialStoreTaskTriggered) return;
+    this.initialStoreTaskTriggered = true;
+
+    const hasExistingTaskId = String(this.storedTaskId ?? '').trim().length > 0;
+    if (hasExistingTaskId) {
+      console.log('[AutoStoreTask][enter-edit] skipped: existing task detected', {
+        taskId: this.storedTaskId,
+      });
+      return;
+    }
+
+    try {
+      await this.executeStoreTask('create');
+      console.log('[AutoStoreTask][enter-edit] success', {
+        action: 'create',
+        taskId: this.storedTaskId,
+        lastSavedAt: this.lastSavedAt,
+      });
+    } catch (err) {
+      console.error('[AutoStoreTask][enter-edit] failed', err);
+    }
   }
 
     // ===== [RESULT:A-FEATURE] RightSidebar actions =====
@@ -1099,7 +1914,57 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async onRightSidebarExportProject(): Promise<void> {
     console.log('[EditScene] onRightSidebarExportProject()');
-    await this.exportProjectAsGlbAndJson();
+    await this.exportSceneAsGlb();
+  }
+
+  isExportingGlb = false;
+  lastExportedGlbFileName: string | null = null;
+
+  async exportSceneAsGlb(): Promise<void> {
+    if (this.isExportingGlb) return;
+
+    const scene = this.scene;
+    if (!scene) {
+      console.warn('[Export] abort: this.scene is null');
+      this.alertService.info('場景尚未就緒，無法匯出 GLB');
+      return;
+    }
+
+    this.isExportingGlb = true;
+    this.lastExportedGlbFileName = null;
+    const baseName = this.resolveExportBaseName();
+    const fileName = `${baseName}.glb`;
+
+    let restoreMaterials: (() => void) | null = null;
+    try {
+      await scene.whenReadyAsync();
+      restoreMaterials = prepareSceneMaterialsForGlbExport(scene);
+      console.log('[Export] GLBAsync start', { baseName });
+      const glb = await GLTF2Export.GLBAsync(scene, baseName, {
+        shouldExportNode: (node: any) => this.shouldExportNode(node),
+      });
+
+      const glbBlob = glb.glTFFiles[fileName] as Blob | undefined;
+      if (!glbBlob) {
+        throw new Error(`GLB blob missing for ${fileName}`);
+      }
+
+      this.downloadBlob(glbBlob, fileName);
+      console.log('[Export] GLB download ready', { file: fileName });
+      this.lastExportedGlbFileName = fileName;
+      this.alertService.success('GLB 匯出成功');
+    } catch (err) {
+      console.error('[Export] GLB failed', err);
+      this.alertService.error('GLB 匯出失敗，請稍後再試');
+    } finally {
+      restoreMaterials?.();
+      this.isExportingGlb = false;
+    }
+  }
+
+  private resolveExportBaseName(): string {
+    const raw = this.fieldSettingsState?.projectName || this.sceneName || 'project';
+    return String(raw).replace(/\s+/g, '_').replace(/[\\/:*?"<>|]/g, '_').trim() || 'project';
   }
 
   handleOpenAnalysis(type: string): void {
@@ -1171,18 +2036,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       meta?.tags?.building != null ||
       false;
 
-    // 建築物不開啟右鍵功能
-    if (isBuildingCandidate) {
-      return {
-        rowId: null,
-        kind: null,
-        seq: null,
-        displayId: '建築物不支援右鍵功能',
-        isBuildingObstacle: false,
-        row: null,
-      };
-    }
-
     const rowCategory = meta?.category ?? null;
     const isObstacleRowId =
       rowCategory === 'obstacle' ||
@@ -1215,6 +2068,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       type === 'candidateBs'
     ) {
       kind = 'existingBs';
+      const existingBs = this.fieldDomainStore.snapshot.existingBs ?? [];
+      const ownerUid = (owner as any)?.uniqueId;
+      resolvedRow =
+        (typeof rowId === 'string'
+          ? existingBs.find((r: any) => r.id === rowId) ?? null
+          : null) ??
+        existingBs.find(
+          (r: any) => r.meshId === ownerUid || r.ownerMeshId === ownerUid
+        ) ??
+        null;
+      if (resolvedRow?.id) {
+        rowId = resolvedRow.id;
+      }
     } else if (
       type === 'intelligentPanel' ||
       type === 'ris' ||
@@ -1222,6 +2088,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       type === 'candidateRis'
     ) {
       kind = 'ris';
+      const panels = this.fieldDomainStore.snapshot.intelligentPanels ?? [];
+      const ownerUid = (owner as any)?.uniqueId;
+      resolvedRow =
+        (typeof rowId === 'string'
+          ? panels.find((r: any) => r.id === rowId) ?? null
+          : null) ??
+        panels.find(
+          (r: any) => r.meshId === ownerUid || r.ownerMeshId === ownerUid
+        ) ??
+        null;
+      if (resolvedRow?.id) {
+        rowId = resolvedRow.id;
+      }
     } else if (type === 'terminal' || type === 'ue') kind = 'ue';
     else if (type === 'observeZone' || type === 'observe') kind = 'observe';
     else if (type === 'customZone' || type === 'zone') kind = 'zone';
@@ -1409,7 +2288,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (cat === 'ue') return 'ue';
     if (cat === 'observe') return 'observe';
     if (cat === 'zone' || cat === 'regionalDivision') return 'zone';
-    if (cat === 'obstacle' || cat === 'landscape') return 'obstacle';
+    if (cat === 'obstacle' || cat === 'landscape' || cat === 'building') return 'obstacle';
 
     const itemId = meta?.itemId != null ? String(meta.itemId) : '';
     if (itemId === 'antenna_placeable' || itemId === 'das_antenna') return 'existingBs';
@@ -1604,7 +2483,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const n = seq ?? '—';
     switch (kind) {
       case 'obstacle': return rowId || '未識別障礙物';
-      case 'existingBs': return `基地台${n}`;
+      case 'existingBs': return `基站${n}`;
       case 'ris': return `智慧反射面板${n}`;
       case 'ue': return `行動終端${n}`;
       case 'observe': return `觀測區域${n}`;
@@ -1756,6 +2635,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   onConfirmExistingBsSettings(payload: any): void {
     console.log('[ExistingBsSettings][confirm]', payload);
 
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+
     this.fieldDomainStore.updateExistingBs(payload.rowId, {
       txPower: payload.txPower,
       txPowerUnit: payload.txPowerUnit,
@@ -1777,6 +2659,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       antennaName: payload.antennaName,
       antennaTypeLabel: payload.antennaTypeLabel,
       manufacturer: payload.manufacturer,
+      antenna: {
+        ...(beforeRow?.antenna ?? {}),
+        antennaID: payload.antennaId ?? beforeRow?.antenna?.antennaID ?? null,
+        antennaName: payload.antennaName ?? beforeRow?.antenna?.antennaName ?? '',
+      },
     } as any);
 
     this.closeExistingBsSettings();
@@ -1813,19 +2700,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private resolveDefaultPathLossModelId(): number | null {
-    const snapshotModelIdRaw = (this.fieldDomainStore.snapshot as any)?.pathLossModelId;
-    const snapshotModelId = Number(snapshotModelIdRaw);
-    if (Number.isFinite(snapshotModelId)) {
-      return snapshotModelId;
-    }
-
-    const fieldDefault5g = Number((TASK_PAYLOAD_MOCK_DEFAULTS as any)?.field?.defaultPathLossModel?.['5g']);
-    if (Number.isFinite(fieldDefault5g)) {
-      return fieldDefault5g;
-    }
-
-    const fallback = Number(SIMULATION_SEED_FALLBACK.pathLossModelId);
-    return Number.isFinite(fallback) ? fallback : null;
+    const network = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    const model = normalizeDefaultPathLossModel(
+      this.fieldSettingsState.defaultPathLossModel,
+      network
+    );
+    const primary = primaryPathLossModelId(model);
+    return Number.isFinite(primary) && primary > 0 ? primary : 1;
   }
 
   closeZonePathLoss(): void {
@@ -1839,6 +2720,16 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       this.fieldDomainStore.updateZone(p.rowId, {
         pathLossModelId: p.pathLossModelId,
       } as any);
+      const zone = this.fieldDomainStore.snapshot.zones.find((row) => row.id === p.rowId);
+      const meshId = zone?.meshId ?? zone?.ownerMeshId;
+      const regionalDivision = this.fieldDomainStore.snapshot.regionalDivisions.find((row) =>
+        row.sceneObjectId != null && String(row.sceneObjectId) === String(meshId)
+      );
+      if (regionalDivision) {
+        this.fieldDomainStore.updateRegionalDivision(regionalDivision.id, {
+          pathLossModelId: p.pathLossModelId,
+        });
+      }
     });
 
     this.closeZonePathLoss();
@@ -1899,22 +2790,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     const sceneTarget = this.getSceneTargetByFieldRow(target);
     const owner = this.resolveSceneObjectOwner(sceneTarget as any) ?? sceneTarget;
-    const isBuilding = this.isBuildingObstacle(target, sceneTarget, owner);
-
-    if (isBuilding) {
-      const finalHeight = Number(payload.height);
-      this.fieldDomainStore.updateObstacle(payload.rowId, {
-        height: finalHeight,
-      } as any);
-      console.log('[BuildingHeight][Confirm]', {
-        rowId: payload.rowId,
-        inputHeight: payload.height,
-        finalHeight,
-      });
-      this.closeObjectSettings();
-      return;
-    }
-
     const patch = {
       startHeight: payload.startHeight,
       height: payload.height,
@@ -2162,7 +3037,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.stage !== 'edit') break;
         console.log('[CTX][GIZMO] clicked');
 
-        const target = this.ctxMenuTargetMesh;
+        const target =
+          (this.ctxMenuTargetMesh
+            ? this.resolveSceneObjectOwner(this.ctxMenuTargetMesh as any) ??
+              this.ctxMenuTargetMesh
+            : null) ?? this.getActiveSelectedOwner();
         console.log('[CTX][GIZMO] target=', target?.name, target?.uniqueId);
 
         if (!target) {
@@ -2171,7 +3050,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         console.log('[CTX][GIZMO] entering Gizmo Mode...');
-        this.enterGizmoMode(target);
+        this.enterGizmoMode(target as AbstractMesh);
         break;
       }
       case 'delete':
@@ -2359,12 +3238,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.menuPosition.y = window.innerHeight / 2 - 150;
         console.log('[RightClickMenu] Menu repositioned to center:', this.menuPosition);
         
-        // ✅ [SNAPSHOT] Capture initial transform state for cancel operation
+        // ✅ [SNAPSHOT] Capture initial transform state for cancel operation (owner for GLB proxies)
         if (this.selectedMesh) {
+          const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
           this.initialTransform = {
-            position: this.selectedMesh.position.clone(),
-            rotation: this.selectedMesh.rotation.clone(),
-            scaling: this.selectedMesh.scaling.clone(),
+            position: transformMesh.position.clone(),
+            rotation: transformMesh.rotation.clone(),
+            scaling: transformMesh.scaling.clone(),
           };
           console.log('[RightClickMenu] Initial transform captured:', this.initialTransform);
         }
@@ -2469,6 +3349,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private openContextMenuFromScenePointer(): void {
     if (!this.scene) return;
+    if (!this.isEditMode()) return;
 
     console.log('[RightClickMenu] RIGHT-CLICK detected, processing...');
 
@@ -2502,32 +3383,17 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       }
 
       const pickedMesh = pickResult.pickedMesh as AbstractMesh;
-      const owner = this.resolveSceneObjectOwner(pickedMesh as any);
-
-      const ownerMeta = (owner as any)?.metadata ?? {};
-      const ownerType = ownerMeta.type ?? null;
-      const isBuildingCandidate =
-        ownerType === 'building' ||
-        ownerMeta?.osmId != null ||
-        ownerMeta?.tags?.building != null ||
-        false;
-
-      if (isBuildingCandidate) {
-        console.log('[RightClickMenu] blocked for building', {
-          picked: pickedMesh?.name ?? null,
-          owner: (owner as any)?.name ?? null,
-          ownerType,
-          ownerMeta,
-        });
-
-        this.isMenuVisible = false;
-        this.isCurrentlyRightClick = false;
-        this.ctxMenuTargetMesh = null;
-        this.ctxMenuTargetUniqueId = null;
-        return;
-      }
+      const owner =
+        this.resolveInteractionOwnerAtPointer() ??
+        this.resolveOwnerMeshForInteraction(pickedMesh) ??
+        this.resolveSceneObjectOwner(pickedMesh as any);
 
       this.setSelectedSceneObject(pickedMesh);
+      // 右鍵選單／Gizmo 一律以 owner 為操作對象（WiFi/GLB 子 mesh 不會誤操作）
+      if (owner instanceof AbstractMesh) {
+        this.selectedMesh = owner;
+        this.selectedOwner = owner;
+      }
       this.ctxMenuTargetMesh = owner as any;
       this.ctxMenuTargetUniqueId = owner?.uniqueId ?? null;
 
@@ -2576,8 +3442,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   ): void {
     const pickedMesh = picked ?? null;
     const owner = this.resolveSceneObjectOwner(pickedMesh as any);
+    const effectiveMesh =
+      owner instanceof AbstractMesh && owner !== pickedMesh ? owner : pickedMesh;
 
-    this.selectedMesh = pickedMesh;
+    this.selectedMesh = effectiveMesh;
     this.selectedOwner = owner;
 
     console.log('[Selection][OwnerOnly]', {
@@ -2652,6 +3520,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         case 'ue':
           this.fieldDomainStore.removeUe?.(rowId);
           break;
+        case 'obstacle':
+          this.fieldDomainStore.removeObstacle?.(rowId);
+          break;
         default:
           console.warn('[Delete][FieldStore] unsupported registry category', {
             rowId,
@@ -2686,7 +3557,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!rowId) return;
 
     try {
-      if (type === 'obstacle' || type === 'landscape') {
+      if (
+        type === 'obstacle' ||
+        type === 'landscape' ||
+        type === 'building' ||
+        meta?.category === 'building'
+      ) {
         this.fieldDomainStore.removeObstacle?.(rowId);
       } else if (type === 'customZone') {
         this.fieldDomainStore.removeZone?.(rowId);
@@ -2890,10 +3766,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     console.log('[RightClickMenu] Changes cancelled, restoring initial transform');
     
     if (this.selectedMesh && this.initialTransform) {
-      // Restore mesh to initial state
-      this.selectedMesh.position.copyFrom(this.initialTransform.position);
-      this.selectedMesh.rotation.copyFrom(this.initialTransform.rotation);
-      this.selectedMesh.scaling.copyFrom(this.initialTransform.scaling);
+      const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
+      transformMesh.position.copyFrom(this.initialTransform.position);
+      transformMesh.rotation.copyFrom(this.initialTransform.rotation);
+      transformMesh.scaling.copyFrom(this.initialTransform.scaling);
       
       console.log('[RightClickMenu] Transform restored:', {
         position: this.selectedMesh.position,
@@ -2937,6 +3813,20 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
                   targetMesh.scaling.z;
     
     return Math.round(scale * 100) / 100; // Round to 2 decimal places
+  }
+
+  /** 屬性面板：全比例縮放（與 owner 一致，避免 WiFi/GLB 子 mesh 顯示 1） */
+  getUniformScaleForProperties(): number {
+    if (!this.selectedMesh) return 1;
+    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+    return Math.round(targetMesh.scaling.x * 100) / 100;
+  }
+
+  /** 屬性面板：高度（owner 世界 Y） */
+  getPropertiesPositionY(): number {
+    if (!this.selectedMesh) return 0;
+    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+    return Math.round(targetMesh.position.y * 100) / 100;
   }
 
   // ===== [PROPERTIES:OWNER_RESOLUTION] =====
@@ -3015,51 +3905,45 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // ✅ [OWNER_RESOLUTION] Get transform target (owner for GLB children)
     const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+
+    // OSM buildings must not be snapped to ground (they have their own base height)
+    const targetMeta = (targetMesh as any)?.metadata ?? {};
+    const targetIsBuilding =
+      targetMeta.type === 'building' ||
+      (targetMeta.isBuildingObstacle === true) ||
+      targetMeta.osmId != null;
     
     console.log('[updateMeshTransform] Updating', property, 'to', value, 'on mesh:', targetMesh.name);
 
     try {
       switch (property) {
         case 'scale':
-          // Update all axes uniformly
           targetMesh.scaling.x = Math.max(0.1, value);
           targetMesh.scaling.y = Math.max(0.1, value);
           targetMesh.scaling.z = Math.max(0.1, value);
-          console.log('[updateMeshTransform] Uniform scale updated to:', value);
-          // ✅ Align to ground after scaling
-          this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
           break;
 
         case 'scaleX':
-          // Update only X axis (長)
           targetMesh.scaling.x = Math.max(0.1, value);
-          console.log('[updateMeshTransform] Scale X updated to:', value);
-          // ✅ Align to ground after X scaling
-          this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
           break;
 
         case 'scaleY':
-          // Update only Y axis (高)
           targetMesh.scaling.y = Math.max(0.1, value);
-          console.log('[updateMeshTransform] Scale Y updated to:', value);
-          // ✅ Align to ground after Y scaling
-          this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
           break;
 
         case 'scaleZ':
-          // Update only Z axis (寬)
           targetMesh.scaling.z = Math.max(0.1, value);
-          console.log('[updateMeshTransform] Scale Z updated to:', value);
-          // ✅ Align to ground after Z scaling
-          this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
           break;
 
         case 'height':
-          // ✅ Treat value as relative height offset from ground
-          // First align to ground, then apply offset
-          this.alignToGround(targetMesh, 0);
-          targetMesh.position.y += Math.max(0, value);
-          console.log('[updateMeshTransform] Height offset applied:', value);
+          targetMesh.position.y = Math.max(0, value);
+          if (!targetIsBuilding) {
+            targetMesh.computeWorldMatrix(true);
+          }
           break;
 
         case 'rotationX':
@@ -3084,8 +3968,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           break;
       }
 
-      // ===== [Patch 6] Sync to field store after transform =====
-      this.syncSelectedSceneObjectToFieldStore('manual');
+      const syncReason: 'position' | 'rotation' | 'scale' | 'manual' =
+        property === 'rotationX' || property === 'rotationY' || property === 'rotationZ'
+          ? 'rotation'
+          : property === 'scale' || property === 'scaleX' || property === 'scaleY' || property === 'scaleZ'
+            ? 'scale'
+            : 'position';
+      this.syncSelectedSceneObjectToFieldStore(syncReason);
 
     } catch (error) {
       console.error('[updateMeshTransform] Error updating mesh:', error);
@@ -3261,27 +4150,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async exportProjectAsGlbAndJson(): Promise<void> {
-    const scene = this.scene;
-    if (!scene) {
-      console.warn('[Export] abort: this.scene is null');
-      return;
-    }
+    const baseName = this.resolveExportBaseName();
+    await this.exportSceneAsGlb();
 
-    const baseName = (this.sceneName || 'project').replace(/\s+/g, '_');
-
-    // 1) Export GLB
-    console.log('[Export] GLBAsync start');
-    const glb = await GLTF2Export.GLBAsync(scene, baseName, {
-      shouldExportNode: (node: any) => this.shouldExportNode(node),
-    });
-
-    // Babylon exporter returns a dict of files
-    const glbBlob = glb.glTFFiles[`${baseName}.glb`] as Blob;
-    this.downloadBlob(glbBlob, `${baseName}.glb`);
-    console.log('[Export] GLB download ready', { file: `${baseName}.glb` });
-
-    // 2) Export Project JSON (planner state)
     const meta = this.buildProjectMetaJson();
+    if (!meta) return;
+
     const metaBlob = new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' });
     this.downloadBlob(metaBlob, `${baseName}.project.json`);
     console.log('[Export] project json download ready', { file: `${baseName}.project.json` });
@@ -3292,6 +4166,28 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // =====================
   private readonly DEBUG_STAY_IN_EDITSCENE = true;
   private readonly DEBUG_HEATMAP = false;
+  private readonly BUILDING_DEFAULT_MATERIAL_ID = 2;
+  private readonly BUILDING_DEFAULT_MATERIAL_NAME = 'Reinforced concrete';
+  /** 點選時優先於 OSM 建物（讓建物內的 UE / 基站可被選到） */
+  private readonly INTERACTION_PICK_PRIORITY: string[] = [
+    'terminal',
+    'ue',
+    'antenna',
+    'existingBs',
+    'antenna_placeable',
+    'candidateBs',
+    'ris',
+    'intelligentPanel',
+    'ris_placeable',
+    'candidateRis',
+    'observeZone',
+    'observe',
+    'customZone',
+    'zone',
+    'obstacle',
+    'landscape',
+    'building',
+  ];
 
 
   // --- loading overlay ---
@@ -3308,7 +4204,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // --- 新增：左側面板所需的按鈕清單 ---
   public primitiveShapes = [
     { id: 'box', label: '立方體', icon: 'assets/icons/square3Dbtn.png' },
-    { id: 'sphere', label: '球體', icon: 'assets/icons/circle3Dbtn.png' }
+    { id: 'cylinder', label: '圓柱體', icon: 'assets/icons/cylinder3Dbtn.png' }
   ];
 
   public landscapeShapes = [
@@ -3316,18 +4212,45 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
 
   public antennaShapes = [
-    { id: 'antenna_1', label: '基地台', icon: 'assets/icons/basestation3Dbtn.png' },
+    { id: 'antenna_1', label: '5G基站', icon: 'assets/icons/basestation3Dbtn.png' },
+    { id: 'das_antenna', label: 'WiFi AP', icon: 'assets/icons/basestation3Dbtn.png' },
     { id: 'ris_panel', label: '智慧反射面板', icon: 'assets/icons/ris3Dbtn.png' },
     { id: 'antenna_placeable', label: '可放置基站位置', icon: 'assets/icons/candidateBs3Dbtn.png' },
     { id: 'ris_placeable', label: '可放置RIS位置', icon: 'assets/icons/candidateRis3Dbtn.png' }
   ];
   
   public goalMode: GoalMode = 'simulation';
+
+  /** 依專案網路種類（新建專案／場域設定）判斷是否可放置該基站元件 */
+  private isAntennaShapeAllowedForNetwork(shapeId: string): boolean {
+    const id = String(shapeId ?? '').toLowerCase();
+    if (id !== 'antenna_1' && id !== 'das_antenna') {
+      return true;
+    }
+    const network = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    if (id === 'antenna_1') {
+      return is5gPathLossEnabled(network);
+    }
+    return isWifiPathLossEnabled(network);
+  }
+
+  private cancelBsPlacementIfNotAllowedForNetwork(): void {
+    const pending = this.phase4PendingItemId;
+    if (!pending || this.isAntennaShapeAllowedForNetwork(pending)) {
+      return;
+    }
+    this.placementMode = 'none';
+    this.phase4PendingItemId = null;
+    this.phase4SingleShot = null;
+  }
   
   public get visibleAntennaShapes() {
     const allowedByLicense = this.antennaShapes.filter((shape) => {
       const id = String(shape.id ?? '').toLowerCase();
-      return this.auth.canUseRis() || (id !== 'ris_panel' && id !== 'ris_placeable');
+      if (!this.auth.canUseRis() && (id === 'ris_panel' || id === 'ris_placeable')) {
+        return false;
+      }
+      return this.isAntennaShapeAllowedForNetwork(shape.id);
     });
 
     if (this.goalMode === 'planning') {
@@ -3396,7 +4319,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       { id: 'delete', label: '刪除物件' },
       { id: 'duplicate', label: '複製物件' },
       { id: 'properties', label: '物件大小/位置設定' },
-      { id: 'bsParams', label: '基地台參數' },
+      { id: 'bsParams', label: '基站參數' },
       // { id: 'antennaParams', label: '天線參數' },
       // { id: 'addAntenna', label: '新增天線' },
     ],
@@ -3462,11 +4385,30 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ✅ 目前 heatmap 模式（與 banner 同步）
   heatmapMode: DistributionMode = 'sinr';
 
-  private distMode: DistributionMode = 'rsrp';
+  resultProtocol: ResultProtocolKey = '5G';
+  resultProtocolOptions: ResultProtocolKey[] = ['5G'];
+  bannerDynamicRange: DynamicRange = { min: 0, max: 0 };
+
+  /**
+   * 控制「熱力圖抽取到的 backend.min/backend.max」是否要同步回上方欄位
+   * （committedRangeByMode / bannerDynamicRange）。
+   *
+   * 訊號品質（sinr）預設使用圖片資料的最小/最大值；其他模式切換時回復固定預設值。
+   * 使用者手動按「確認」調整範圍後會關閉同步。
+   */
+  private allowHeatmapExtractedRangeSync: boolean = true;
+
+  private distMode: DistributionMode = 'sinr';
+
+  private readonly FIXED_RANGE_BY_MODE = {
+    rsrp: { min: -120, max: -60 },
+    ul_rate: { min: 0, max: 200 },
+    dl_rate: { min: 0, max: 1000 },
+  } as const;
 
   private committedRangeByMode: Record<'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate', { min: number; max: number }> = {
     rsrp: { min: -120, max: -60 },
-    sinr: { min: 0, max: 30 },
+    sinr: { min: 0, max: 0 },
     ul_rate: { min: 0, max: 200 },
     dl_rate: { min: 0, max: 1000 },
   };
@@ -3511,13 +4453,112 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     dl_rate: { title: 'DL Rate (Mbps)', unit: 'Mbps', colorscale: this.HM_COLORSCALE_STRONG_RED },
   } as const;
 
+  private getActiveResultOutputKey(): '5GOutput' | 'WiFiOutput' {
+    return resolveResultOutputKey(this.resultProtocol);
+  }
+
+  private getActiveProtocolOutput(result?: any): any {
+    const res = result ?? this.lastCompleteCalcResult ?? this.completeCalcResult;
+    if (!res) return null;
+    const key = this.getActiveResultOutputKey();
+    const output = res?.output;
+    const outputByProtocol =
+      this.resultProtocol === 'Wi-Fi'
+        ? output?.['Wi-Fi'] ?? output?.WiFi ?? output?.wifi
+        : output?.['5G'] ?? output?.['5g'];
+    return res[key] ?? outputByProtocol ?? null;
+  }
+
+  private resultProtocolFromNetworkType(network: ProjectNetworkType): ResultProtocolKey {
+    return normalizeProjectNetworkType(network) === 'WiFi' ? 'Wi-Fi' : '5G';
+  }
+
+  private extractBackendRangeForMode(
+    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate'
+  ): { min: number; max: number } | null {
+    const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    if (!result) return null;
+
+    let rawMap = this.getBackendHeatmapSourceByMode(result, mode);
+    if (mode === 'sinr' && (!rawMap || rawMap.length === 0)) {
+      rawMap = this.pickLegacySinrRawMapFromResult(result);
+    }
+    if (!rawMap?.length) return null;
+
+    const extracted = this.extractBackendHeatmapMatrix(rawMap, result);
+    if (!extracted) return null;
+    return { min: extracted.min, max: extracted.max };
+  }
+
+  private resolveCommittedRangeForMode(
+    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate'
+  ): { min: number; max: number } {
+    if (mode === 'sinr') {
+      return this.extractBackendRangeForMode('sinr') ?? { min: 0, max: 0 };
+    }
+    return { ...this.FIXED_RANGE_BY_MODE[mode] };
+  }
+
+  private resetCommittedRangesToDefaults(): void {
+    this.committedRangeByMode = {
+      rsrp: this.resolveCommittedRangeForMode('rsrp'),
+      sinr: this.resolveCommittedRangeForMode('sinr'),
+      ul_rate: this.resolveCommittedRangeForMode('ul_rate'),
+      dl_rate: this.resolveCommittedRangeForMode('dl_rate'),
+    };
+  }
+
+  private syncBannerDynamicRangeFromMode(mode: DistributionMode): void {
+    if (mode === 'coverage') {
+      this.bannerDynamicRange = { min: 0, max: 1 };
+      return;
+    }
+    const range = this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'ul_rate' | 'dl_rate'];
+    if (range) {
+      this.bannerDynamicRange = { min: range.min, max: range.max };
+    }
+  }
+
+  private applyHeatmapExtractedRange(
+    mode: DistributionMode,
+    min: number,
+    max: number
+  ): void {
+    if (mode !== 'coverage' && !this.allowHeatmapExtractedRangeSync) return;
+    if (mode === 'coverage') {
+      this.bannerDynamicRange = { min: 0, max: 1 };
+      return;
+    }
+    const range = { min, max };
+    this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'ul_rate' | 'dl_rate'] = range;
+    this.bannerDynamicRange = { ...range };
+  }
+
+  onResultProtocolChange(protocol: string): void {
+    if (protocol !== '5G' && protocol !== 'Wi-Fi') return;
+    if (this.resultProtocol === protocol) return;
+
+    // 切換協定：允許抽取範圍同步（讓熱力圖/欄位呈現該協定的實際結果）
+    this.allowHeatmapExtractedRangeSync = true;
+    this.resultProtocol = protocol;
+    // 立即隱藏舊 tooltip
+    this.hideHeatmapTooltip();
+    this.clearHeatmapRenderCache();
+    // 清除舊協議的 hover 數據，以便新協議渲染時重新填充
+    this.plotlyHoverZ = null;
+    this.plotlyHoverMeta = null;
+    this.resetCommittedRangesToDefaults();
+    this.syncBannerDynamicRangeFromMode(this.distMode);
+    void this.rerenderHeatmapByCurrentControls();
+  }
+
   private logHeatmapModeSourceAndRange(
     distributionMode: DistributionMode,
     zmin: number,
     zmax: number,
     actualSource: string
   ): void {
-    const out = this.lastCompleteCalcResult?.['5GOutput'];
+    const out = this.getActiveProtocolOutput();
     const modeForLog = distributionMode;
 
     if (this.DEBUG_HEATMAP) {
@@ -3604,10 +4645,23 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private coverageOverlayRoot: TransformNode | null = null;
   
   // ===== [HEATMAP:TOOLTIP] =====
-  // Purpose: Interactive tooltip display
+  // Purpose: Interactive tooltip display (signal-backed for reliable CD on pointer moves)
   // ============================================
-  tooltipPosition = { x: 0, y: 0 };                     // Tooltip 螢幕座標
-  tooltipVisible: boolean = false;                      // Tooltip 顯示狀態
+  readonly heatmapTooltip = signal({
+    visible: false,
+    screenX: 0,
+    screenY: 0,
+    positionX: 0,
+    positionZ: 0,
+    value: 0,
+    unit: 'dB',
+    valueLabel: '訊號強度',
+    connectionTarget: '',
+  });
+
+  /** @deprecated Legacy mirror for debug helpers; template uses heatmapTooltip signal. */
+  tooltipPosition = { x: 0, y: 0 };
+  tooltipVisible: boolean = false;
   tooltipData = {
     positionX: 0,
     positionZ: 0,
@@ -3615,7 +4669,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     unit: 'dB',
     valueLabel: '訊號強度',
     connectionTarget: ''
-  };                                                    // Tooltip 數值內容
+  };
   
   // ===== [HEATMAP:HOVER_TRACKING] =====
   // Purpose: Track hover position and manage 1.5-second delay before showing tooltip
@@ -3666,6 +4720,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private plotlyHoverTimer: any = null;
   private plotlyPendingHoverIndex: number | null = null;
   private plotlyPendingClientXY: { x: number; y: number } | null = null;
+  private plotlyLastHoverGridIndex = -1;
+  private initialStoreTaskTriggered = false;
 
   // ===== [HEATMAP_PHASE5.X:DBG_MARKERS] =====
   // Purpose: Dev-only debug markers for strongest point and antenna cell
@@ -3868,7 +4924,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   //       blocker: blockers.length,
   //     });
 
-  //     // ✅ 檢查是否有基地台（終端不是必需的，熱力圖模擬只需要基地台）
+  //     // ✅ 檢查是否有基站（終端不是必需的，熱力圖模擬只需要基站）
   //     if (antennas.length === 0) {
   //       console.warn('[SignalHeatRay][P2] abort: need at least 1 antenna');
   //       return;
@@ -4506,7 +5562,7 @@ private p4_computeFanoutFromAntennas(
     return;
   }
 
-  // 清一次就好，讓多基地台結果累積
+  // 清一次就好，讓多基站結果累積
   this.p4_clearPreviousRay();
 
   console.log('[SignalHeatRay][P4.4] fanout-all start', {
@@ -4529,7 +5585,7 @@ private p4_computeFanoutFromAntennas(
       // 重用你既有的「單一 A->T 計算 + 渲染」方法（不要改它的內容）
       this.p3_computeSingleLinkBudget(scene, antenna, t, blockers);
 
-      // v1 guardrail：每台基地台最多畫 50 條（沿用你原本 fanout 的規則）
+      // v1 guardrail：每台基站最多畫 50 條（沿用你原本 fanout 的規則）
       if (ti >= 49) {
         console.warn('[SignalHeatRay][P4.4] stop after 50 terminals (v1 guardrail)', {
           ai,
@@ -4724,8 +5780,57 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     });
   }
 
+  cancelStartCompute(): void {
+    this.stopComputeProgressTicker();
+    this.computeLoading = false;
+    this.computeLoadingError = false;
+    this.computeLoadingErrorMessage = '';
+    try {
+      this.resultService.resetToEdit();
+    } catch {}
+  }
+
   get toolbarProjectName(): string {
     return this.sceneName || this.fieldSettingsState.projectName || '未命名專案';
+  }
+
+  canOpenStoredResult(): boolean {
+    return this.historyResultAvailable && !this.isLoadingStoredResult;
+  }
+
+  async onOpenStoredResult(): Promise<void> {
+    if (!this.canOpenStoredResult()) return;
+
+    const detail = this.loadedHistoryDetail;
+    const taskId = String(detail?.taskId || this.storedTaskId || '').trim();
+    const sessionId = String(this.loadedHistorySessionId || this.auth.getSessionInfo() || '').trim();
+
+    if (!detail?.output) {
+      this.alertService.error('找不到已儲存的運算結果資料。');
+      return;
+    }
+
+    if (!taskId || !sessionId) {
+      this.alertService.error('無法載入運算結果：缺少 taskId 或 sessionId。');
+      return;
+    }
+
+    this.isLoadingStoredResult = true;
+    this.setLoading(true, '載入運算結果...');
+    try {
+      const normalized = normalizeCompleteCalcResultResponse(detail);
+      const heatmapRaw = await firstValueFrom(this.resultApiService.getHeatmap(taskId, sessionId));
+      const merged = mergeHeatmapIntoCompleteCalcResult(normalized, heatmapRaw);
+
+      await this.enterResultModeFromCompleteResult(merged);
+    } catch (err: any) {
+      console.error('[HistoryResult] load failed', err);
+      const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
+      this.alertService.error(msg ? `載入運算結果失敗：${msg}` : '載入運算結果失敗，請稍後再試。');
+    } finally {
+      this.setLoading(false);
+      this.isLoadingStoredResult = false;
+    }
   }
 
   onBackToNewProject(): void {
@@ -4743,11 +5848,13 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   /** MapPicker bbox 推導之場域尺寸與中心（Web Mercator m） */
   committedMapMeta: CommittedMapMeta | null = null;
 
-  /** 場域設定：UI 與 /son/simulation 共用此狀態 */
+  /** 場域設定：UI 與 /api/simulation 共用此狀態 */
   fieldSettingsState: EditSceneFieldSettingsState = {
     projectName: '',
     networkType: '5G',
+    defaultPathLossModel: buildDefaultPathLossModelForNetwork('5G'),
     band: '',
+    wifiBand: '2.4GHz',
     fieldMapSource: 'gis',
     length: 0,
     width: 0,
@@ -4799,9 +5906,9 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   // -------------------- Phase 4: Placement Mode --------------------
   // Stage B 放置系統的「放置模式」狀態。
   // - none: 不進入放置流程（點擊只做一般選取）
-  // - antenna: 放置基地台（src/assets/models/antenna.glb）
+  // - antenna: 放置基站（src/assets/models/antenna.glb）
   // - terminal: 放置行動終端（src/assets/models/phone.glb）
-  // - obstacle: 放置障礙物（primitive：box/sphere/...）
+  // - obstacle: 放置障礙物（primitive：box/cylinder/...）
   // - landscape: 景觀物件（tree）
   // - observeZone/customZone: 區域框選（半透明、穿牆、非障礙）
   placementMode:
@@ -5999,6 +7106,7 @@ private __antennaPlaceableSeq = 0;
     if (!target) return;
 
     const isLandscape = this.isLandscapeFieldRowTarget(target);
+    const isOsmBuilding = this.isOsmBuildingFieldRow(row, target);
 
     // [Step2A][MaterialSync] Keep row.material identity attached on scene node metadata
     if (!target.metadata) {
@@ -6011,6 +7119,17 @@ private __antennaPlaceableSeq = 0;
         ...(child.metadata ?? {}),
         material: row.material,
       };
+    }
+
+    // OSM 建物使用 map 生成時的 mesh 座標；不可套用 primitive 的位移/縮放公式（會導致建物消失）
+    if (isOsmBuilding) {
+      target.metadata.materialId = (row as any).materialId ?? this.BUILDING_DEFAULT_MATERIAL_ID;
+      console.log('[FieldSceneSync][Building] skip position/scale apply', {
+        rowId: row.id,
+        mesh: target.name,
+        material: row.material,
+      });
+      return;
     }
 
     this.applySimpleFieldPosition(target, row);
@@ -6026,9 +7145,13 @@ private __antennaPlaceableSeq = 0;
       scenePosition: obstacleScenePos,
     });
 
-    // [Patch1][ObstacleAngle] Apply row angle to scene: convert degree -> radian
-    if (typeof row.angle === 'number' && target.rotation) {
-      const angleRadians = (row.angle * Math.PI) / 180;
+    const angleRadians =
+      typeof row.angle === 'number' && Number.isFinite(row.angle)
+        ? (row.angle * Math.PI) / 180
+        : null;
+
+    // Landscape / GLB-like objects do not run primitive scale sync, so their angle can be applied immediately.
+    if (isLandscape && angleRadians != null && target.rotation) {
       target.rotation.y = angleRadians;
       console.log('[ObstacleAngle][SceneApply]', {
         rowId: row.id,
@@ -6038,15 +7161,42 @@ private __antennaPlaceableSeq = 0;
     }
 
     if (!isLandscape) {
+      const currentRotationY = target.rotation?.y ?? 0;
+      if (target.rotation && angleRadians != null) {
+        target.rotation.y = 0;
+        target.computeWorldMatrix?.(true);
+      }
+
       const bounds = this.getWorldBoundsInfo(target);
+      if (!target.metadata) {
+        target.metadata = {};
+      }
+      if (!target.metadata.fieldSyncRefBounds) {
+        target.metadata.fieldSyncRefBounds = {
+          sizeX: bounds.sizeX || 1,
+          sizeY: bounds.sizeY || 1,
+          sizeZ: bounds.sizeZ || 1,
+        };
+        target.metadata.fieldSyncBaseScale = {
+          x: target.scaling.x,
+          y: target.scaling.y,
+          z: target.scaling.z,
+        };
+      }
 
-      const currentSizeX = bounds.sizeX || 1;
-      const currentSizeY = bounds.sizeY || 1;
-      const currentSizeZ = bounds.sizeZ || 1;
+      const ref = target.metadata.fieldSyncRefBounds;
+      const base = target.metadata.fieldSyncBaseScale ?? {
+        x: target.scaling.x,
+        y: target.scaling.y,
+        z: target.scaling.z,
+      };
+      const refSizeX = ref.sizeX || 1;
+      const refSizeY = ref.sizeY || 1;
+      const refSizeZ = ref.sizeZ || 1;
 
-      const nextScaleX = target.scaling.x * (row.length / currentSizeX);
-      const nextScaleY = target.scaling.y * (row.height / currentSizeY);
-      const nextScaleZ = target.scaling.z * (row.width / currentSizeZ);
+      const nextScaleX = base.x * (row.length / refSizeX);
+      const nextScaleY = base.y * (row.height / refSizeY);
+      const nextScaleZ = base.z * (row.width / refSizeZ);
 
       target.scaling.x = Number.isFinite(nextScaleX) ? nextScaleX : target.scaling.x;
       target.scaling.y = Number.isFinite(nextScaleY) ? nextScaleY : target.scaling.y;
@@ -6059,6 +7209,11 @@ private __antennaPlaceableSeq = 0;
         const currentMinY = afterBounds.minY;
         const deltaY = row.startHeight - currentMinY;
         target.position.y += deltaY;
+      }
+
+      if (target.rotation) {
+        target.rotation.y = angleRadians ?? currentRotationY;
+        target.computeWorldMatrix?.(true);
       }
     }
 
@@ -6170,83 +7325,34 @@ private __antennaPlaceableSeq = 0;
     }
     if (!target) return;
 
-    // [Step2A][ExistingBsSync] Apply position.
-    // Rows written after the floor-local fix have x/y in [0, floorW/D].
-    // Rows written before (center-origin math) have x/y ≈ worldCoord ± width/2 (large values).
-    // Detect which format and use the matching inverse formula.
-    const z = row.z ?? row.height ?? 0;
-    const floorBBRead = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
-    const floorMinRead = floorBBRead?.minimumWorld ?? null;
-    let scenePos: Vector3;
-    let readPath: string;
-    if (floorMinRead != null) {
-      const floorMaxRead = floorBBRead!.maximumWorld;
-      const floorW = floorMaxRead.x - floorMinRead.x;
-      const floorD = floorMaxRead.z - floorMinRead.z;
-      const tol = 50;
-      const isFloorLocal = row.x >= -tol && row.x <= floorW + tol
-        && row.y >= -tol && row.y <= floorD + tol;
-      if (isFloorLocal) {
-        // New floor-local format: restore world coords
-        scenePos = new Vector3(floorMinRead.x + row.x, z, floorMinRead.z + row.y);
-        readPath = 'floor-local';
-      } else {
-        // Legacy center-origin math format
-        const scenePosition = this.toScenePositionFromMath({ x: row.x, y: row.y, z });
-        scenePos = new Vector3(scenePosition.x, scenePosition.y, scenePosition.z);
-        readPath = 'legacy-mathToScene';
-      }
-    } else {
-      // No floor mesh yet — center-origin fallback
-      const scenePosition = this.toScenePositionFromMath({ x: row.x, y: row.y, z });
-      scenePos = new Vector3(scenePosition.x, scenePosition.y, scenePosition.z);
-      readPath = 'fallback-noFloor';
+    const rowX = Number(row.x);
+    const rowY = Number(row.y);
+    const rowZ = Number(row.z ?? row.height ?? 0);
+    const scenePos = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+
+    if (
+      this.isScenePosNearTarget(target, scenePos, 0.08)
+    ) {
+      return;
     }
+
     console.log('[COORD][Row->Scene]', {
       type: 'existing-bs',
-      rowXY: { x: row.x, y: row.y, z },
-      floorMinRead: floorMinRead ? { x: floorMinRead.x, z: floorMinRead.z } : null,
-      scenePos: { x: scenePos.x, y: scenePos.y, z: scenePos.z },
-      path: readPath,
+      rowId: row.id,
+      rowXY: { x: rowX, y: rowY, z: rowZ },
+      scenePos,
+      path: scenePos.path,
+      inBounds: scenePos.inBounds,
     });
-    target.position.copyFrom(scenePos);
+    target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
     console.log('[FieldSceneSync][ExistingBS]', {
       id: row.id,
       mesh: (target as any).name,
       x: row.x,
       y: row.y,
-      z,
+      z: rowZ,
     });
-
-    // [BS_ROW_NORMALIZE_AFTER_APPLY] — convert legacy center-origin math rows to floor-local
-    // Only fires when the row was in legacy format (readPath !== 'floor-local').
-    // Guard prevents re-entry: after normalization the row is floor-local → next call skips.
-    if (floorMinRead != null && readPath !== 'floor-local') {
-      target.computeWorldMatrix(true);
-      const absPos = target.getAbsolutePosition();
-      const floorMaxRead = floorBBRead!.maximumWorld;
-      const floorW = floorMaxRead.x - floorMinRead.x;
-      const floorD = floorMaxRead.z - floorMinRead.z;
-      const normalizedX = absPos.x - floorMinRead.x;
-      const normalizedY = absPos.z - floorMinRead.z;
-      const inBounds = normalizedX >= 0 && normalizedX <= floorW
-        && normalizedY >= 0 && normalizedY <= floorD;
-      console.log('[BS_ROW_NORMALIZE_AFTER_APPLY]', {
-        rowId: row.id,
-        oldRowXY: { x: row.x, y: row.y },
-        meshAbsPos: { x: absPos.x, y: absPos.y, z: absPos.z },
-        floorMin: { x: floorMinRead.x, z: floorMinRead.z },
-        normalizedRowXY: { x: normalizedX, y: normalizedY },
-        inBounds,
-        reason: 'after applyExistingBsRowToScene',
-      });
-      if (inBounds) {
-        // [Patch 2] Disabled: Row->Scene must not secretly mutate store data.
-        // this.fieldDomainStore.updateExistingBs(row.id, { x: normalizedX, y: normalizedY });
-      }
-    }
-
   }
 
   private applyRisRowToScene(row: any): void {
@@ -6264,6 +7370,9 @@ private __antennaPlaceableSeq = 0;
     const rowZ = Number(row.z ?? row.height ?? 0);
 
     const scenePos = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+    if (this.isScenePosNearTarget(target, scenePos, 0.08)) {
+      return;
+    }
     target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
     console.log('[COORD][Row->Scene]', {
@@ -6363,6 +7472,9 @@ private __antennaPlaceableSeq = 0;
     const rowZ = Number((row as any).z ?? (row as any).height ?? 0);
 
     const scenePos = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+    if (this.isScenePosNearTarget(target, scenePos, 0.08)) {
+      return;
+    }
     target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
     console.log('[COORD][Row->Scene]', {
@@ -6391,15 +7503,8 @@ private __antennaPlaceableSeq = 0;
   private bindFieldStoreSyncToGizmos(): void {
     if (!this.gizmoManager) return;
 
-    const posGizmo: any = this.gizmoManager.gizmos?.positionGizmo;
     const rotGizmo: any = this.gizmoManager.gizmos?.rotationGizmo;
     const scaleGizmo: any = this.gizmoManager.gizmos?.scaleGizmo;
-
-    if (posGizmo?.onDragEndObservable) {
-      this.positionDragEndObserver = posGizmo.onDragEndObservable.add(() => {
-        this.syncSelectedSceneObjectToFieldStore('position');
-      });
-    }
 
     if (rotGizmo?.onDragEndObservable) {
       this.rotationDragEndObserver = rotGizmo.onDragEndObservable.add(() => {
@@ -6533,8 +7638,8 @@ private __antennaPlaceableSeq = 0;
     const type = meta?.type;
     const uid = target.uniqueId;
 
-    // obstacle
-    if (type === 'obstacle' || type === 'landscape') {
+    // obstacle / OSM building
+    if (type === 'obstacle' || type === 'landscape' || type === 'building') {
       const row = snapshot.obstacles.find(r => r.meshId === uid || r.ownerMeshId === uid);
       if (row) {
         this.updateObstacleRowFromScene(target, row, reason);
@@ -6635,7 +7740,7 @@ private __antennaPlaceableSeq = 0;
     );
     const fieldZ = this.roundFieldNum(scenePos.y);
 
-    this.fieldDomainStore.updateObstacle(row.id, {
+    const patch: Record<string, any> = {
       x: fieldX,
       y: fieldY,
       startHeight: fieldZ,
@@ -6644,11 +7749,21 @@ private __antennaPlaceableSeq = 0;
         y: fieldY,
         z: fieldZ,
       },
-      height: this.roundFieldNum(bounds.sizeY),
-      length: this.roundFieldNum(bounds.sizeX),
-      width: this.roundFieldNum(bounds.sizeZ),
       angle: angleDeg,
-    });
+    };
+
+    // Only scale edits should rewrite dimensions. Use the same scaling model as
+    // applyObstacleRowToScene (refBounds × scaling ratio), not world AABB extents —
+    // AABB reads distort length/width under rotation or non-uniform gizmo scaling.
+    let semanticDims: { length: number; width: number; height: number } | null = null;
+    if (reason === 'scale' || reason === 'manual') {
+      semanticDims = this.readObstacleSemanticDimensions(target);
+      patch['height'] = semanticDims.height;
+      patch['length'] = semanticDims.length;
+      patch['width'] = semanticDims.width;
+    }
+
+    this.fieldDomainStore.updateObstacle(row.id, patch as any);
 
     console.log('[COORD][Scene->Row][Object]', {
       kind: isLandscape ? 'landscape-object' : 'basic-object',
@@ -6668,9 +7783,9 @@ private __antennaPlaceableSeq = 0;
       x: mathPos.x,
       y: mathPos.y,
       startHeight: mathPos.z,
-      height: bounds.sizeY,
-      length: bounds.sizeX,
-      width: bounds.sizeZ,
+      height: semanticDims?.height ?? bounds.sizeY,
+      length: semanticDims?.length ?? bounds.sizeX,
+      width: semanticDims?.width ?? bounds.sizeZ,
       angle: angleDeg,
     });
   }
@@ -6681,6 +7796,36 @@ private __antennaPlaceableSeq = 0;
     reason: 'position' | 'rotation' | 'scale' | 'manual'
   ): void {
     const bounds = this.getWorldBoundsInfo(target);
+    const scenePos = {
+      x: bounds.centerX,
+      y: target.position.y,
+      z: bounds.centerZ,
+    };
+    const local = this.sceneWorldToFloorLocalRow(scenePos.x, scenePos.z);
+    const angleDeg = this.degFromRad(target.rotation?.y ?? 0);
+    const length = this.roundFieldNum(bounds.sizeX);
+    const width = this.roundFieldNum(bounds.sizeZ);
+    const x = this.roundFieldNum(local.x);
+    const y = this.roundFieldNum(local.y);
+
+    this.fieldDomainStore.updateZone(row.id, {
+      x,
+      y,
+      length,
+      width,
+      angle: angleDeg,
+    } as any);
+
+    const regionalDivision = this.fieldDomainStore.snapshot.regionalDivisions.find((r) =>
+      r.sceneObjectId != null && String(r.sceneObjectId) === String(target.uniqueId)
+    );
+    if (regionalDivision) {
+      this.fieldDomainStore.updateRegionalDivision(regionalDivision.id, {
+        rotateAngle: angleDeg,
+        rotateCenter: [x, y],
+        vertices: this.buildRectangleVertices(x, y, length, width, angleDeg),
+      });
+    }
 
     console.log('[FieldStore][Scene->Zone]', { rowId: row.id, seq: row.seq, reason });
   }
@@ -6704,6 +7849,22 @@ private __antennaPlaceableSeq = 0;
       y: this.roundFieldNum(local.y),
       z: this.roundFieldNum(scenePos.y),
     });
+
+    const x = this.roundFieldNum(local.x);
+    const y = this.roundFieldNum(local.y);
+    const angleDeg = this.degFromRad(target.rotation?.y ?? 0);
+    const width = this.roundFieldNum(bounds.sizeX);
+    const length = this.roundFieldNum(bounds.sizeZ);
+    const subfield = this.fieldDomainStore.snapshot.subfields.find((s) =>
+      s.sceneObjectId != null && String(s.sceneObjectId) === String(target.uniqueId)
+    );
+    if (subfield) {
+      this.fieldDomainStore.updateSubfield(subfield.id, {
+        rotateAngle: angleDeg,
+        rotateCenter: [x, y],
+        vertices: this.buildRectangleVertices(x, y, width, length, angleDeg),
+      });
+    }
 
     console.log('[COORD][Scene->Row][Area]', {
       kind: 'observe-zone',
@@ -7008,7 +8169,7 @@ private __antennaPlaceableSeq = 0;
             this.heatmapTexture = null;
           }
           
-          this.clearHoverTimer();
+          this.teardownHeatmapHoverUi();
         }
       });
 
@@ -7044,6 +8205,8 @@ private __antennaPlaceableSeq = 0;
 
     // [Patch 1] Preload antenna list (non-blocking, guard against duplicate)
     this.ensureAntennaPreloadOnce('ngAfterViewInit');
+
+    void this.loadAntennaToolbarIcons();
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
       if (!this.isEditMode()) return;
@@ -7170,6 +8333,8 @@ private __antennaPlaceableSeq = 0;
 
     this.teardownEngineResizeObserver();
 
+    this.clearOutlineHighlights();
+
     try {
       this.highlightLayer?.dispose();
     } catch {}
@@ -7263,7 +8428,7 @@ private __antennaPlaceableSeq = 0;
         this.antennaLoaded = true;
         this.antennaLoadError = null;
 
-        const defaultFirst = this.antennaList.find((a) => (a?.property ?? '').toLowerCase() === 'default');
+        const defaultFirst = this.antennaList.find((a) => (a?.user ?? '').toLowerCase() === 'default');
         this.defaultAntenna = defaultFirst ?? this.antennaList[0] ?? null;
 
         console.log('[Patch1][AntennaPreload] antenna list length:', this.antennaList.length);
@@ -7447,6 +8612,32 @@ private __antennaPlaceableSeq = 0;
           console.log('[PointerObservable] Blocked - properties mode active');
           return;
         }
+
+        // 結果模式：停用障礙物發光、點擊釘選、hover 高亮與右鍵選單（保留熱力圖 hover）
+        if (!this.isEditMode()) {
+          if (pointerInfo.type === PointerEventTypes.POINTERDOWN && pointerInfo.event.button === 0) {
+            if (this.isMenuVisible) {
+              this.closeContextMenu();
+            }
+            return;
+          }
+
+          if (pointerInfo.type === PointerEventTypes.POINTERMOVE) {
+            if (
+              this.hoveredOwnerUniqueId !== null ||
+              this.pinnedOwnerUniqueId !== null ||
+              this.hoveredPickMesh !== null
+            ) {
+              this.hoveredOwnerUniqueId = null;
+              this.hoveredAntennaOwnerUniqueId = null;
+              this.hoveredPickMesh = null;
+              this.clearPinnedHighlight();
+              this.ensureHighlightLayer();
+              this.updateHighlight();
+            }
+          }
+          return;
+        }
         
         // ✅ [DIAGNOSTICS] Log all pointer events
         if (pointerInfo.type === PointerEventTypes.POINTERDOWN) {
@@ -7574,7 +8765,7 @@ private __antennaPlaceableSeq = 0;
     });
   }
 
-  private registerAntennaLabelForOwner(owner: Mesh, title: string = '基地台'): void {
+  private registerAntennaLabelForOwner(owner: Mesh, title: string = '基站'): void {
     if (!owner) return;
 
     const ownerUniqueId = owner.uniqueId;
@@ -7585,7 +8776,7 @@ private __antennaPlaceableSeq = 0;
       id: this.antennaLabelSeq++,
       ownerUniqueId,
       antennaNo: this.antennaNoSeq++,
-      title: title ?? '基地台',
+      title: title ?? '基站',
       worldOffsetY: 0.5,
       anchorWorldX: 0,
       anchorWorldY: 0,
@@ -7730,6 +8921,26 @@ private __antennaPlaceableSeq = 0;
 
     let meta = this.draft.consumeProjectMeta?.() ?? null;
     let committed = this.draft.consumeCommittedMap?.() ?? null;
+    const historyDetailDraft = this.draft.consumeHistoryDetailDraft?.() ?? null;
+    this.loadedHistoryDetail = historyDetailDraft;
+    this.loadedHistorySessionId = String(
+      historyDetailDraft?.sessionId ||
+      historyDetailDraft?.input?.taskMeta?.sessionId ||
+      historyDetailDraft?.input?.taskMeta?.sessionid ||
+      this.auth.getSessionInfo() ||
+      ''
+    ).trim();
+    this.historyResultAvailable = Number(historyDetailDraft?.result) === 1 && !!historyDetailDraft?.output;
+
+    if ((!meta || !committed?.bbox) && historyDetailDraft?.input) {
+      const restored = this.buildDraftFromHistoryDetail(historyDetailDraft);
+      if (!meta && restored.meta) {
+        meta = restored.meta;
+      }
+      if (!committed?.bbox && restored.committed) {
+        committed = restored.committed;
+      }
+    }
 
     if (this.DEBUG_STAY_IN_EDITSCENE) {
       if (!meta) {
@@ -7787,6 +8998,8 @@ private __antennaPlaceableSeq = 0;
     }
 
     this.sceneName = this.fieldSettingsState.projectName || this.sceneName;
+    this.lastSavedTaskName = this.resolveCurrentTaskName();
+    this.storedTaskId = String(historyDetailDraft?.taskId ?? '');
 
     this.setLoading(true, '載入中...');
 
@@ -7819,7 +9032,16 @@ private __antennaPlaceableSeq = 0;
       }
 
     await this.initEditStageRuntime(this.floorMesh, canvas);
+    try {
+      this.syncCommittedBuildingsToFieldStore();
+    } catch (e) {
+      console.warn('[EditScene] syncCommittedBuildingsToFieldStore failed', e);
+    }
+    if (historyDetailDraft?.input) {
+      await this.restoreSceneEntitiesFromHistoryInput(historyDetailDraft.input);
+    }
     this.setLoading(false);
+    void this.autoStoreTaskOnEnterEdit();
 
     } catch (e: any) {
       console.error('[EditScene] bootstrap failed', e);
@@ -8082,6 +9304,7 @@ private __antennaPlaceableSeq = 0;
           wasRightClick &&
           !this.stageBMouseDragged &&
           this.stage === 'edit' &&
+          this.isEditMode() &&
           !this.isPropertiesMode;
 
         this.stageBMouseDown = false;
@@ -8235,20 +9458,15 @@ private __antennaPlaceableSeq = 0;
       (this.gizmoManager as any).usePointerToAttachGizmos = false;
     }
 
-    // Phase 2: enable all (Phase 3 will apply scale policy)
-    this.gizmoManager.positionGizmoEnabled = true;
-    this.gizmoManager.rotationGizmoEnabled = true;
-    this.gizmoManager.scaleGizmoEnabled = true;
+    // Gizmo: rotate + scale only (position/move uses PointerDragBehavior; Alt+click = vertical)
+    this.gizmoManager.positionGizmoEnabled = false;
+    this.gizmoManager.rotationGizmoEnabled = false;
+    this.gizmoManager.scaleGizmoEnabled = false;
     this.gizmoManager.clearGizmoOnEmptyPointerEvent = false;
     this.gizmoManager.attachToMesh(null);
 
     // ===== [Patch 6] Bind field store sync to gizmos =====
     this.bindFieldStoreSyncToGizmos();
-
-    // Phase 3: reset gizmo flags on detach (safe defaults)
-    this.gizmoManager.positionGizmoEnabled = false;
-    this.gizmoManager.rotationGizmoEnabled = false;
-    this.gizmoManager.scaleGizmoEnabled = false;
 
     // utility layer camera follows Stage B camera
     this.gizmoManager.utilityLayer.utilityLayerScene.activeCamera = this.fpsCamera;
@@ -8317,17 +9535,16 @@ private __antennaPlaceableSeq = 0;
       // ✅ HARD GATE: Phase 2 editing must NOT run during placement
       if (this.placementMode !== 'none') return;
 
-      const pick = this.scene!.pick(this.scene!.pointerX, this.scene!.pointerY);
-      const pickedMesh = pick?.pickedMesh ?? null;
-      const ownerNode = this.resolveOwnerMeshForInteraction(pickedMesh as any);
+      // Use priority picking: if building is top pick, check for objects inside
+      const ownerNode = this.resolveInteractionOwnerAtPointer();
+      const pickedMesh = ownerNode ?? (this.scene!.pick(this.scene!.pointerX, this.scene!.pointerY)?.pickedMesh ?? null);
 
       // owner-only selection state (picked mesh kept for debug)
       this.setSelectedSceneObject(pickedMesh as any);
 
-      // Blank / non-interactive pick: clear drag + mode, keep gizmo & field-card selection
+      // Blank / non-interactive pick: clear drag + highlight
       if (!ownerNode) {
         this.detachMovePointerDragBehavior();
-        // Do NOT clear gizmo mode on blank click — gizmo stays open until explicitly closed
         if (this.transformControlMode !== 'gizmo') {
           this.transformControlMode = null;
         }
@@ -8338,30 +9555,33 @@ private __antennaPlaceableSeq = 0;
         return;
       }
 
-      // In gizmo mode, do NOT exit editing on object click — gizmo must stay attached
-      if (this.transformControlMode !== 'gizmo' && (this.gizmoManager?.attachedMesh || this.phase2EditingOwner)) {
-        this.phase2ExitEditing();
+      if (!this.isPhase2EditableOwner(ownerNode)) {
+        return;
       }
 
       if (this.pinnedOwnerUniqueId === ownerNode.uniqueId) {
         this.clearPinnedHighlight();
-        console.log('[Pinned][OwnerOnly]', {
-          picked: (pickedMesh as any)?.name ?? null,
-          owner: (ownerNode as any)?.name ?? null,
-          ownerUid: ownerNode.uniqueId,
-          action: 'toggle-off',
-        });
       } else {
         this.applyPinnedHighlight(ownerNode as any);
-        console.log('[Pinned][OwnerOnly]', {
-          picked: (pickedMesh as any)?.name ?? null,
-          owner: (ownerNode as any)?.name ?? null,
-          ownerUid: ownerNode.uniqueId,
-          action: 'set',
-        });
+      }
+      this.recomputeActiveCardVM();
+
+      // Gizmo mode: switch target only (no drag)
+      if (this.transformControlMode === 'gizmo') {
+        const attachedUid = this.gizmoManager?.attachedMesh?.uniqueId ?? null;
+        if (attachedUid !== ownerNode.uniqueId) {
+          if (this.guardEditWrite('pointer:phase2EditObserver gizmo switch')) {
+            this.phase2AttachGizmo(ownerNode);
+          }
+        }
+        return;
       }
 
-      this.recomputeActiveCardVM();
+      // Single-click drag: XZ plane; Alt+left-click = vertical (Y) only
+      const verticalDrag = !!(pi.event as MouseEvent).altKey || this.altHeld;
+      if (this.guardEditWrite('pointer:phase2EditObserver enterDrag')) {
+        this.enterDragMode(ownerNode, verticalDrag);
+      }
       this.phase2LastClickAt = 0;
       this.phase2LastClickPickId = null;
       return;
@@ -8519,7 +9739,11 @@ private __antennaPlaceableSeq = 0;
       return;
     }
 
-    const owner = this.resolvePhase2EditableOwner(hitMesh);
+    // Use priority-aware pick: if top pick is building, look for higher-priority objects inside
+    const priorityOwner = this.resolveInteractionOwnerAtPointer();
+    const owner = (priorityOwner && this.isPhase2EditableOwner(priorityOwner))
+      ? priorityOwner
+      : this.resolvePhase2EditableOwner(hitMesh);
 
     // -------------------- Phase 2 (converged): click state machine --------------------
     // Rules:
@@ -8549,16 +9773,10 @@ private __antennaPlaceableSeq = 0;
       return;
     }
 
-    // 3) Single click: Drag Mode only — blocked while gizmo is active
-    console.log('[TransformMode][Click3]', { transformControlMode: this.transformControlMode, owner: owner?.name ?? null });
+    // 3) Drag + highlight handled by _phase2EditObserver (avoid double attach)
     if (this.transformControlMode === 'gizmo') {
-      // Gizmo is open; keep drag disabled until user explicitly closes gizmo
-      console.log('[TransformMode][Click3] blocked — gizmo mode active');
       return;
     }
-    this.phase2SelectedOwner = owner;
-    if (!this.guardEditWrite('pointer:enterDragMode singleclick')) return;
-    this.enterDragMode(owner);
     this.phase2LastClickAt = 0;
     this.phase2LastClickPickId = null;
     return;
@@ -8606,6 +9824,14 @@ private __antennaPlaceableSeq = 0;
   // capture placement intent
   if (capturedMode !== 'none' && allowed && surfacePick?.pickedPoint) {
     if (!this.guardEditWrite('pointer:placement capture')) return;
+    const pendingItemId = this.phase4PendingItemId ?? '';
+    if (pendingItemId && !this.isAntennaShapeAllowedForNetwork(pendingItemId)) {
+      console.warn('[Phase4][Placement] blocked: BS type not allowed for network', {
+        pendingItemId,
+        networkType: this.fieldSettingsState.networkType,
+      });
+      return;
+    }
     const placedOn: 'ground' | 'building' = surfaceType === 'building' ? 'building' : 'ground';
 
     // ✅ 修正放置偏移：使用 surfacePick.pickedPoint 原始座標（未經偏移補償）
@@ -8757,16 +9983,13 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
   private resolvePhase2EditableOwner(picked: AbstractMesh | null | undefined): AbstractMesh | null {
     if (!picked) return null;
 
-    // Phase 1.5: debug probe (do not change behavior)
-    const probeOwner = this.resolveSceneObjectOwner(picked as any);
-
-
     // If user clicks gizmo handles, ignore (do not treat as object pick)
     if (this.isPhase2GizmoHandleMesh(picked)) return null;
 
     // Include RIS / placeable markers — metadata.type for intelligent panel is 'ris', not 'intelligentPanel'.
     const editableTypes = new Set([
       'obstacle',
+      'building',
       'antenna',
       'terminal',
       'landscape',
@@ -8793,6 +10016,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     const t = (owner as any)?.metadata?.type ?? null;
     return (
       t === 'obstacle' ||
+      t === 'building' ||
       t === 'antenna' ||
       t === 'terminal' ||
       t === 'landscape' ||
@@ -8813,6 +10037,79 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
 
   private detachGizmo(): void {
     this.phase2AttachGizmo(null);
+  }
+
+  /**
+   * OSM ExtrudePolygon 頂點在場景座標，mesh 原點不在建物中心；用隱形 anchor 當 gizmo 附著點。
+   * 回傳的仍是 building mesh 本體（供 store 同步）；gizmo 附著在 anchor。
+   */
+  private getBuildingGizmoAnchorMesh(building: AbstractMesh): AbstractMesh {
+    const parent: any = building.parent;
+    if (parent?.metadata?.isGizmoAnchor && parent instanceof Mesh) {
+      return parent as Mesh;
+    }
+
+    const meta: Record<string, any> = { ...((building as any).metadata ?? {}) };
+    const existingUid = meta.__gizmoAnchorUid;
+    if (existingUid != null && this.scene) {
+      const existing = this.scene.getMeshByUniqueId(existingUid) as Mesh | null;
+      if (existing && !(existing as any).isDisposed?.()) {
+        return existing;
+      }
+    }
+
+    building.computeWorldMatrix(true);
+    const centerWorld = building.getBoundingInfo().boundingBox.centerWorld.clone();
+    const absPos = building.absolutePosition.clone();
+    const absScale = building.absoluteScaling.clone();
+    const localRot = building.rotation.clone();
+
+    const anchor = MeshBuilder.CreateBox(
+      `building_gizmo_anchor_${building.uniqueId}`,
+      { size: 0.01 },
+      this.scene!
+    );
+    anchor.isVisible = false;
+    anchor.isPickable = false;
+    anchor.position.copyFrom(centerWorld);
+
+    building.setParent(anchor);
+    building.setAbsolutePosition(absPos);
+    building.rotation.copyFrom(localRot);
+    building.scaling.copyFrom(absScale);
+
+    meta.__gizmoAnchorUid = anchor.uniqueId;
+    building.metadata = meta;
+    anchor.metadata = {
+      type: 'building',
+      isGizmoAnchor: true,
+      __buildingMeshUid: building.uniqueId,
+      fieldRowId: meta.fieldRowId,
+      osmId: meta.osmId ?? meta.osm_id,
+      ownerMeshUniqueId: building.uniqueId,
+      isSceneObjectOwner: true,
+    };
+
+    console.log('[Building][GizmoAnchor] created', {
+      building: building.name,
+      anchorUid: anchor.uniqueId,
+      centerWorld: { x: centerWorld.x, y: centerWorld.y, z: centerWorld.z },
+    });
+
+    return anchor;
+  }
+
+  private resolveGizmoAttachMesh(owner: AbstractMesh): AbstractMesh {
+    const meta = (owner as any).metadata ?? {};
+    const isBuilding =
+      meta.type === 'building' ||
+      meta.osmId != null ||
+      meta.osm_id != null ||
+      meta.isBuildingObstacle === true;
+    if (isBuilding) {
+      return this.getBuildingGizmoAnchorMesh(owner);
+    }
+    return owner;
   }
 
   private phase2AttachGizmo(
@@ -8851,35 +10148,42 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
 
     // Ensure drag is fully detached before gizmo takes control
     this.detachMovePointerDragBehavior();
-    this.gizmoManager.attachToMesh(owner);
 
-    // -------------------- Phase 3: Gizmo scale policy --------------------
-    const t = (owner as any)?.metadata?.type ?? null;
-
-    // Rotate: always enabled. Position (move) gizmo is intentionally OFF — movement is handled by Drag Mode (PointerDragBehavior) exclusively.
+    // Position gizmo OFF — 平面/垂直移動用拖曳；Alt+左鍵垂直
     this.gizmoManager.positionGizmoEnabled = false;
     this.gizmoManager.rotationGizmoEnabled = true;
+    this.gizmoManager.scaleGizmoEnabled = true;
 
-    // Scale: disabled for antenna / terminal; enabled for others
-    const allowScale = (t !== 'antenna' && t !== 'terminal');
-    this.gizmoManager.scaleGizmoEnabled = allowScale;
+    const gizmoAttachMesh = this.resolveGizmoAttachMesh(owner);
+    this.gizmoManager.attachToMesh(gizmoAttachMesh);
 
-    console.log('[Phase3][GizmoPolicy]', { type: t, allowScale });
-    // -------------------- End Phase 3 --------------------
+    const t = (owner as any)?.metadata?.type ?? null;
+    console.log('[Phase3][GizmoPolicy]', {
+      type: t,
+      attachMesh: gizmoAttachMesh.name,
+      scale: true,
+      rotation: true,
+      position: false,
+    });
 
     // Re-bind rotation drag observers on the new gizmo instance created by rotationGizmoEnabled = true.
     // The instance from init-time bindFieldStoreSyncToGizmos() was disposed when rotationGizmoEnabled = false ran during init.
     const rotGizmoNew: any = this.gizmoManager.gizmos?.rotationGizmo;
     if (rotGizmoNew) {
+      this.configureRotationGizmoForScaledMesh(rotGizmoNew, owner);
       if (this.rotationDragEndObserver && rotGizmoNew.onDragEndObservable) {
         rotGizmoNew.onDragEndObservable.remove(this.rotationDragEndObserver);
       }
       if (rotGizmoNew.onDragStartObservable) {
-        rotGizmoNew.onDragStartObservable.add(() => { this.isGizmoDragging = true; });
+        rotGizmoNew.onDragStartObservable.add(() => {
+          this.isGizmoDragging = true;
+          this.detachActiveCameraControlForGizmo();
+        });
       }
       if (rotGizmoNew.onDragEndObservable) {
         this.rotationDragEndObserver = rotGizmoNew.onDragEndObservable.add(() => {
           this.isGizmoDragging = false;
+          this.attachActiveCameraControlAfterGizmo();
           this.syncSelectedSceneObjectToFieldStore('rotation');
         });
       }
@@ -8893,11 +10197,15 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
         scaleGizmoNew.onDragEndObservable.remove(this.scaleDragEndObserver);
       }
       if (scaleGizmoNew.onDragStartObservable) {
-        scaleGizmoNew.onDragStartObservable.add(() => { this.isGizmoDragging = true; });
+        scaleGizmoNew.onDragStartObservable.add(() => {
+          this.isGizmoDragging = true;
+          this.detachActiveCameraControlForGizmo();
+        });
       }
       if (scaleGizmoNew.onDragEndObservable) {
         this.scaleDragEndObserver = scaleGizmoNew.onDragEndObservable.add(() => {
           this.isGizmoDragging = false;
+          this.attachActiveCameraControlAfterGizmo();
           this.syncSelectedSceneObjectToFieldStore('scale');
         });
       }
@@ -8936,6 +10244,33 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
 
   console.log('[DBG][AttachCalled]', { owner: owner?.name ?? null });
 
+  }
+
+  /**
+   * Babylon RotationGizmo defaults to matching attached-mesh rotation via matrix decompose.
+   * That path aborts when scaling is non-uniform (typical after per-axis ScaleGizmo drags).
+   */
+  private configureRotationGizmoForScaledMesh(
+    rotGizmo: any,
+    _owner: AbstractMesh
+  ): void {
+    if (!rotGizmo) return;
+    rotGizmo.updateGizmoRotationToMatchAttachedMesh = false;
+  }
+
+  private detachActiveCameraControlForGizmo(): void {
+    const camera = this.scene?.activeCamera as any;
+    if (camera && typeof camera.detachControl === 'function') {
+      camera.detachControl();
+    }
+  }
+
+  private attachActiveCameraControlAfterGizmo(): void {
+    const camera = this.scene?.activeCamera as any;
+    const canvas = this.renderCanvas?.nativeElement;
+    if (camera && canvas && typeof camera.attachControl === 'function') {
+      camera.attachControl(canvas, true);
+    }
   }
 
 
@@ -9028,12 +10363,13 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
   // -------------------- Transform control mode (mutual exclusion) --------------------
 
   /** Single-click: select + XZ drag only. No gizmo. */
-  private enterDragMode(owner: AbstractMesh): void {
+  private enterDragMode(owner: AbstractMesh, verticalMode = false): void {
     if (this.transformControlMode === 'gizmo') {
       console.log('[TransformMode] enterDragMode blocked — gizmo mode is active', { owner: owner.name });
       return;
     }
-    console.log('[TransformMode] enterDragMode → start', { owner: owner.name, prevMode: this.transformControlMode });
+    const vertical = verticalMode || this.altHeld;
+    console.log('[TransformMode] enterDragMode → start', { owner: owner.name, prevMode: this.transformControlMode, vertical });
     this.transformControlMode = 'drag';
     this.detachMovePointerDragBehavior();
     if (this.gizmoManager) {
@@ -9042,8 +10378,8 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.phase2EditingOwner = owner;
     this.phase2EditingMesh = owner;
     this.selectedOwner = owner;
-    this.attachMovePointerDragBehavior(owner, this.altHeld);
-    console.log('[TransformMode] enterDragMode → done', { owner: owner.name, mode: this.transformControlMode, vertical: this.altHeld });
+    this.attachMovePointerDragBehavior(owner, vertical);
+    console.log('[TransformMode] enterDragMode → done', { owner: owner.name, mode: this.transformControlMode, vertical });
   }
 
   /** Right-click menu: open gizmo (rotate+scale only), detach drag. Delegates to phase2AttachGizmo for gizmo policy. */
@@ -9136,11 +10472,11 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     this.isLoadingDasAntennaTemplate = true;
 
     try {
-      // 載入 DAS 天線模型：assets/models/das_antenna.glb
+      // WiFi 基站模型：assets/models/antenna/basestation.glb
       const result = await SceneLoader.ImportMeshAsync(
         '',
-        'assets/models/',
-        'das_antenna.glb',
+        'assets/models/antenna/',
+        'basestation.glb',
         this.scene
       );
 
@@ -9702,225 +11038,73 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   private buildOutdoorStandardAntennaModel(parent: TransformNode, ownerUniqueId: number): void {
     if (!this.guardEditWrite('buildOutdoorStandardAntennaModel')) return;
     if (!this.scene) return;
+    buildOutdoorStandardAntennaMesh(this.scene, parent, ownerUniqueId);
+  }
 
-    const poleMat = new StandardMaterial('antenna_std_pole_mat', this.scene);
-    poleMat.diffuseColor = new Color3(0.25, 0.25, 0.25);
+  /** 從實際 3D 模型擷取工具列縮圖（與放置到場景的模型一致） */
+  private async loadAntennaToolbarIcons(): Promise<void> {
+    const [fiveGIcon, wifiIcon] = await Promise.all([
+      this.modelToolIconService.get5gOutdoorAntennaThumbnail(),
+      this.modelToolIconService.getGlbThumbnail('assets/models/antenna/', 'basestation.glb', {
+        rotation: this.DEFAULT_ANTENNA_ROT,
+      }),
+    ]);
 
-    const frameMat = new StandardMaterial('antenna_std_frame_mat', this.scene);
-    frameMat.diffuseColor = new Color3(0.2, 0.2, 0.2);
-
-    const panelMat = new StandardMaterial('antenna_std_panel_mat', this.scene);
-    panelMat.diffuseColor = new Color3(0.95, 0.95, 0.95);
-
-    const poleHeight0 = 6.5;
-    const poleHeight = poleHeight0 * (2 / 3);
-    const pole = MeshBuilder.CreateCylinder('antenna_std_pole', { height: poleHeight, diameter: 0.12 }, this.scene);
-    pole.parent = parent;
-    pole.position = new Vector3(0, poleHeight / 2, 0);
-    pole.material = poleMat;
-    pole.isPickable = true;
-    pole.metadata = { ...(pole.metadata ?? {}), ownerMeshUniqueId: ownerUniqueId, role: 'pole' };
-
-    const top = new TransformNode('antenna_std_top', this.scene);
-    top.parent = parent;
-    top.position.set(0, poleHeight, 0);
-
-    const R = 0.38;
-    const y0 = -0.55;
-    const y1 = 0.55;
-    const tubeRadius = 0.018;
-    const sqrt3 = Math.sqrt(3);
-
-    const V0 = new Vector3(R, y0, 0);
-    const V1 = new Vector3(-R / 2, y0, (R * sqrt3) / 2);
-    const V2 = new Vector3(-R / 2, y0, -(R * sqrt3) / 2);
-
-    const T0 = V0.add(new Vector3(0, y1 - y0, 0));
-    const T1 = V1.add(new Vector3(0, y1 - y0, 0));
-    const T2 = V2.add(new Vector3(0, y1 - y0, 0));
-
-    const createTube = (name: string, path: Vector3[]) => {
-      const tube = MeshBuilder.CreateTube(name, { path, radius: tubeRadius, updatable: false }, this.scene);
-      tube.parent = top;
-      tube.material = frameMat;
-      tube.isPickable = true;
-      tube.metadata = { ...(tube.metadata ?? {}), ownerMeshUniqueId: ownerUniqueId, role: 'frame' };
-      return tube;
-    };
-
-    createTube('antenna_std_frame_v0v1', [V0, V1]);
-    createTube('antenna_std_frame_v1v2', [V1, V2]);
-    createTube('antenna_std_frame_v2v0', [V2, V0]);
-
-    createTube('antenna_std_frame_t0t1', [T0, T1]);
-    createTube('antenna_std_frame_t1t2', [T1, T2]);
-    createTube('antenna_std_frame_t2t0', [T2, T0]);
-
-    createTube('antenna_std_frame_v0t0', [V0, T0]);
-    createTube('antenna_std_frame_v1t1', [V1, T1]);
-    createTube('antenna_std_frame_v2t2', [V2, T2]);
-
-    const panelW = 0.22;
-    const panelH = 1.05;
-    const panelD = 0.06;
-    const yPanel = 0;
-    const offset = 0.20;
-    const offsetVertex = 0.25;
-    const edgeMargin = 0.18;
-    const edgeGap = 0.18;
-    const centerXZ = new Vector3(0, 0, 0);
-
-    const computeEdgeOutwardNormal = (A: Vector3, B: Vector3, center: Vector3): Vector3 => {
-      const e = B.subtract(A);
-      e.y = 0;
-      if (e.length() < 1e-6) return Vector3.Zero();
-      e.normalize();
-      let n = Vector3.Cross(Vector3.Up(), e).normalize();
-      const M = A.add(B).scale(0.5);
-      if (Vector3.Dot(n, M.subtract(center)) < 0) {
-        n = n.scale(-1);
-      }
-      return n.normalize();
-    };
-
-    const createPanelAt = (name: string, pos: Vector3, normal: Vector3) => {
-      const panel = MeshBuilder.CreateBox(name, { width: panelW, height: panelH, depth: panelD }, this.scene);
-      panel.parent = top;
-      panel.position = pos;
-      panel.material = panelMat;
-      panel.isPickable = true;
-      panel.metadata = { ...(panel.metadata ?? {}), ownerMeshUniqueId: ownerUniqueId, role: 'panel' };
-
-      panel.lookAt(pos.add(normal));
-      panel.rotation.x = 0;
-      panel.rotation.z = 0;
-
-      return panel;
-    };
-
-    const n01 = computeEdgeOutwardNormal(V0, V1, centerXZ);
-    const n12 = computeEdgeOutwardNormal(V1, V2, centerXZ);
-    const n20 = computeEdgeOutwardNormal(V2, V0, centerXZ);
-
-    const mid = 0.5;
-    const halfSpan = Math.min(0.5 - edgeMargin, 0.5 - edgeGap * 0.5);
-    const t1 = mid - halfSpan * 0.55;
-    const t2 = mid + halfSpan * 0.55;
-
-    const edgeTs = [t1, t2];
-
-    for (const t of edgeTs) {
-      const p01 = Vector3.Lerp(V0, V1, t);
-      p01.y = yPanel;
-      createPanelAt(`antenna_std_panel_v0v1_${t}`, p01.add(n01.scale(offset)), n01);
-
-      const p12 = Vector3.Lerp(V1, V2, t);
-      p12.y = yPanel;
-      createPanelAt(`antenna_std_panel_v1v2_${t}`, p12.add(n12.scale(offset)), n12);
-
-      const p20 = Vector3.Lerp(V2, V0, t);
-      p20.y = yPanel;
-      createPanelAt(`antenna_std_panel_v2v0_${t}`, p20.add(n20.scale(offset)), n20);
+    if (fiveGIcon) {
+      this.setAntennaShapeIcon('antenna_1', fiveGIcon);
     }
+    if (wifiIcon) {
+      this.setAntennaShapeIcon('das_antenna', wifiIcon);
+    }
+    this.cdr.detectChanges();
+  }
 
-    const nb0 = n01.add(n20).normalize();
-    const nb1 = n01.add(n12).normalize();
-
-    const pT0 = T0.add(nb0.scale(offsetVertex));
-    pT0.y = yPanel;
-    createPanelAt('antenna_std_panel_T0', pT0, nb0);
-
-    const pT1 = T1.add(nb1.scale(offsetVertex));
-    pT1.y = yPanel;
-    createPanelAt('antenna_std_panel_T1', pT1, nb1);
-
-    const topAntennaHeight = 1.2;
-    const topAntennaDiameter = 0.02;
-    const topY = y1 + 0.25;
-
-    const antenna1 = MeshBuilder.CreateCylinder('antenna_std_top_1', { height: topAntennaHeight, diameter: topAntennaDiameter }, this.scene);
-    antenna1.parent = top;
-    antenna1.position = T0.add(nb0.scale(0.06));
-    antenna1.position.y = topY;
-    antenna1.material = frameMat;
-    antenna1.isPickable = true;
-    antenna1.metadata = { ...(antenna1.metadata ?? {}), ownerMeshUniqueId: ownerUniqueId, role: 'rod' };
-    antenna1.metadata = antenna1.metadata ?? {};
-    antenna1.metadata.anchorRole = 'antennaTop';
-
-    const antenna2 = MeshBuilder.CreateCylinder('antenna_std_top_2', { height: topAntennaHeight, diameter: topAntennaDiameter }, this.scene);
-    antenna2.parent = top;
-    antenna2.position = T1.add(nb1.scale(0.06));
-    antenna2.position.y = topY;
-    antenna2.material = frameMat;
-    antenna2.isPickable = true;
-    antenna2.metadata = { ...(antenna2.metadata ?? {}), ownerMeshUniqueId: ownerUniqueId, role: 'rod' };
-
-    const DBG_DRAW = (window as any).__hmDbgFrame === true;
-    if (DBG_DRAW) {
-      const drawLine = (name: string, a: Vector3, b: Vector3) => {
-        const line = MeshBuilder.CreateLines(name, { points: [a, b] }, this.scene);
-        line.parent = top;
-        line.isPickable = false;
-      };
-
-      const m01 = V0.add(V1).scale(0.5);
-      const m12 = V1.add(V2).scale(0.5);
-      const m20 = V2.add(V0).scale(0.5);
-
-      drawLine('antenna_dbg_edge_n01', m01, m01.add(n01.scale(0.3)));
-      drawLine('antenna_dbg_edge_n12', m12, m12.add(n12.scale(0.3)));
-      drawLine('antenna_dbg_edge_n20', m20, m20.add(n20.scale(0.3)));
-
-      drawLine('antenna_dbg_nb0', T0, T0.add(nb0.scale(0.3)));
-      drawLine('antenna_dbg_nb1', T1, T1.add(nb1.scale(0.3)));
+  private setAntennaShapeIcon(shapeId: string, iconUrl: string): void {
+    const shape = this.antennaShapes.find((s) => s.id === shapeId);
+    if (shape) {
+      shape.icon = iconUrl;
     }
   }
   // -------------------- End Phase 4: Antenna spawn helpers --------------------
 
-  // ================== DAS Antenna Spawn Helper ==================
+  // ================== WiFi 基站（basestation.glb）Spawn Helper ==================
   private spawnDasAntennaAt(point: any, placedOn: 'ground' | 'building'): void {
     if (!this.guardEditWrite('spawnDasAntennaAt')) return;
     if (!this.dasAntennaTemplateRoot) {
-      console.warn('[Phase4][DasAntenna] 生成中止：模板未載入');
+      console.warn('[Phase4][WiFiBs] 生成中止：模板未載入');
       return;
     }
 
-    // 複製 DAS 模板
     const instanceRoot = this.dasAntennaTemplateRoot.clone('das_antenna_instance_root');
     if (!instanceRoot) {
-      console.warn('[Phase4][DasAntenna] 複製失敗');
+      console.warn('[Phase4][WiFiBs] 複製失敗');
       return;
     }
 
     instanceRoot.setEnabled(true);
 
-    // 建立隱形代理 Mesh（用於 Gizmo 和變換控制）
     const owner = MeshBuilder.CreateBox('das_antenna_owner', { size: 0.01 }, this.scene);
     owner.isVisible = false;
-    owner.isPickable = false; // 使用者選擇子 mesh，透過 metadata.ownerMeshUniqueId 解析回 owner
+    owner.isPickable = true;
     owner.position = point.clone ? point.clone() : point;
-    owner.rotation = new Vector3(0, 0, 0); // DAS 天線通常直立，旋轉為零
+    owner.rotation = this.DEFAULT_ANTENNA_ROT.clone();
 
-    // 將 GLB 實例掛在 owner 下；重置本地位置
     (instanceRoot as any).parent = owner;
     instanceRoot.position = Vector3.Zero();
 
-    // 啟用子 meshes 並設定可拾取
     const childMeshes = instanceRoot.getChildMeshes ? instanceRoot.getChildMeshes() : [];
     for (const m of childMeshes) {
       m.setEnabled(true);
       m.isPickable = true;
       m.metadata = {
         ...(m.metadata ?? {}),
-        type: 'antenna',           // ✅ 類型標記為 antenna（供第二階段運算識別）
-        itemId: 'das_antenna',     // ✅ 明確標記為 DAS 類型
+        type: 'antenna',
+        itemId: 'das_antenna',
         placedOn,
         ownerMeshUniqueId: owner.uniqueId,
       };
     }
 
-    // Owner 也寫入 metadata（方便後續直接選擇 owner）
     (owner as any).metadata = {
       ...((owner as any).metadata ?? {}),
       type: 'antenna',
@@ -9928,13 +11112,11 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       placedOn,
     };
 
-    // 預設尺度：根據目標高度縮放 + 地面對齐
-    const meshes = instanceRoot.getChildMeshes ? instanceRoot.getChildMeshes() : [];
+    this.registerAntennaLabelForOwner(owner, 'WiFi AP');
+
     let minY = Infinity;
     let maxY = -Infinity;
-
-    // 計算邊界框以確定高度
-    for (const cm of meshes) {
+    for (const cm of childMeshes) {
       cm.computeWorldMatrix(true);
       const bb = cm.getBoundingInfo().boundingBox;
       minY = Math.min(minY, bb.minimumWorld.y);
@@ -9942,39 +11124,66 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     }
 
     const height = Math.max(0.001, maxY - minY);
-    const dasDefaultHeightM = 2; // DAS 天線通常比標準天線更矮
-    const s = dasDefaultHeightM / height;
-    // ✅ 等比縮放：確保 X、Y、Z 軸使用同一縮放係數
+    const wifiDefaultHeightM = 2;
+    const s = wifiDefaultHeightM / height;
     owner.scaling = new Vector3(s, s, s);
 
-    // 重新計算後對齐底部到表面
     minY = Infinity;
-    for (const cm of meshes) {
+    for (const cm of childMeshes) {
       cm.computeWorldMatrix(true);
       const bb = cm.getBoundingInfo().boundingBox;
       minY = Math.min(minY, bb.minimumWorld.y);
     }
     owner.position.y += ((point.y ?? owner.position.y) - minY);
 
-    console.log('[Phase4][DasAntenna] 已生成', {
-      itemId: 'das_antenna',
-      placedOn,
-      position: {
-        x: owner.position.x,
-        y: owner.position.y,
-        z: owner.position.z,
-      },
-      scale: s,
+    const scenePos = {
+      x: owner.position.x,
+      y: owner.position.y,
+      z: owner.position.z,
+    };
+    const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
+    const floorBB = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
+    const floorMin = floorBB?.minimumWorld ?? null;
+    const bsRowX = floorMin ? owner.position.x - floorMin.x : mathPos.x;
+    const bsRowY = floorMin ? owner.position.z - floorMin.z : mathPos.y;
+    const bsRowZ = owner.position.y;
+
+    const antennaForBs = this.getClonedDefaultAntennaForPlacement();
+    const defaults = getWifiExistingBsFieldDefaults(antennaForBs);
+    const existingBsRow = this.fieldDomainStore.addExistingBs({
+      x: bsRowX,
+      y: bsRowY,
+      z: bsRowZ,
+      rxGain: 0,
+      ownerMeshId: owner.uniqueId,
+      antenna: antennaForBs,
+      antennaName: 'WiFi AP',
+      ...defaults,
     });
+
+    this.attachFieldRowMetadata(owner, existingBsRow.id);
+    for (const m of childMeshes) {
+      this.attachFieldRowMetadata(m, existingBsRow.id);
+    }
+    this.registerSceneObjectForFieldRow(
+      existingBsRow.id,
+      'existingBs',
+      owner,
+      childMeshes[0] ?? null,
+      'antenna',
+      'das_antenna'
+    );
     this.finalizeOwnerHierarchy(
       owner,
-      '',
+      existingBsRow.id,
       'existingBs',
       'antenna',
       'spawnDasAntennaAt'
     );
+    this.debugOwnerTransform(owner, 'spawnDasAntennaAt:final');
+    this.debugFieldStore('ExistingBs-WiFi');
   }
-  // ================== End DAS Antenna Spawn ==================
+  // ================== End WiFi 基站 Spawn ==================
 
   // -------------------- Phase 4: Terminal(Phone) spawn helpers --------------------
   private async ensureTerminalTemplateLoaded(): Promise<void> {
@@ -10291,6 +11500,24 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     };
   }
 
+  /** 場域列→場景同步時，若世界座標已一致則跳過，避免重複套用造成跳動/變形 */
+  private isScenePosNearTarget(
+    target: TransformNode | AbstractMesh,
+    scenePos: { x: number; y: number; z: number },
+    epsilon = 0.08
+  ): boolean {
+    if (!target?.getAbsolutePosition) {
+      return false;
+    }
+    target.computeWorldMatrix?.(true);
+    const abs = target.getAbsolutePosition();
+    return (
+      Math.abs(abs.x - scenePos.x) <= epsilon &&
+      Math.abs(abs.y - scenePos.y) <= epsilon &&
+      Math.abs(abs.z - scenePos.z) <= epsilon
+    );
+  }
+
   private floorRowToSceneWorld(
     rowX: number,
     rowY: number,
@@ -10502,6 +11729,79 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       centerX: Number(((minX + maxX) / 2).toFixed(4)),
       centerY: Number(((minY + maxY) / 2).toFixed(4)),
       centerZ: Number(((minZ + maxZ) / 2).toFixed(4)),
+    };
+  }
+
+  /**
+   * Inverse of applyObstacleRowToScene scale sync: derive row length/width/height from
+   * fieldSyncRefBounds and current mesh scaling (local axes), not world AABB.
+   */
+  private readObstacleSemanticDimensions(target: AbstractMesh): {
+    length: number;
+    width: number;
+    height: number;
+  } {
+    if (this.isLandscapeFieldRowTarget(target)) {
+      const bounds = this.getWorldBoundsInfo(target);
+      return {
+        length: this.roundFieldNum(bounds.sizeX),
+        width: this.roundFieldNum(bounds.sizeZ),
+        height: this.roundFieldNum(bounds.sizeY),
+      };
+    }
+
+    if (!target.metadata) {
+      target.metadata = {};
+    }
+
+    const base = target.metadata.fieldSyncBaseScale ?? {
+      x: target.scaling?.x ?? 1,
+      y: target.scaling?.y ?? 1,
+      z: target.scaling?.z ?? 1,
+    };
+    if (!target.metadata.fieldSyncBaseScale) {
+      target.metadata.fieldSyncBaseScale = { ...base };
+    }
+
+    let ref = target.metadata.fieldSyncRefBounds as
+      | { sizeX: number; sizeY: number; sizeZ: number }
+      | undefined;
+    if (!ref?.sizeX || !ref?.sizeY || !ref?.sizeZ) {
+      const savedRotY = target.rotation?.y ?? 0;
+      if (target.rotation) {
+        target.rotation.y = 0;
+        target.computeWorldMatrix?.(true);
+      }
+      const bounds = this.getWorldBoundsInfo(target);
+      const sx = target.scaling?.x || 1;
+      const sy = target.scaling?.y || 1;
+      const sz = target.scaling?.z || 1;
+      const bx = base.x || 1;
+      const by = base.y || 1;
+      const bz = base.z || 1;
+      ref = {
+        sizeX: (bounds.sizeX || 1) / (sx / bx),
+        sizeY: (bounds.sizeY || 1) / (sy / by),
+        sizeZ: (bounds.sizeZ || 1) / (sz / bz),
+      };
+      target.metadata.fieldSyncRefBounds = ref;
+      if (target.rotation) {
+        target.rotation.y = savedRotY;
+        target.computeWorldMatrix?.(true);
+      }
+    }
+
+    const bx = base.x || 1;
+    const by = base.y || 1;
+    const bz = base.z || 1;
+    const sx = target.scaling?.x ?? 1;
+    const sy = target.scaling?.y ?? 1;
+    const sz = target.scaling?.z ?? 1;
+
+    return {
+      length: this.roundFieldNum(ref.sizeX * (sx / bx)),
+      width: this.roundFieldNum(ref.sizeZ * (sz / bz)),
+      height: this.roundFieldNum(ref.sizeY * (sy / by)),
     };
   }
 
@@ -11238,6 +12538,16 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
   // ===== Store Integration =====
   mesh.computeWorldMatrix(true);
   const bounds = this.getWorldBoundsInfo(mesh);
+  mesh.metadata.fieldSyncRefBounds = {
+    sizeX: bounds.sizeX || 1,
+    sizeY: bounds.sizeY || 1,
+    sizeZ: bounds.sizeZ || 1,
+  };
+  mesh.metadata.fieldSyncBaseScale = {
+    x: mesh.scaling.x,
+    y: mesh.scaling.y,
+    z: mesh.scaling.z,
+  };
   const spawnScenePos = {
     x: bounds.centerX,
     y: bounds.minY,
@@ -12011,39 +13321,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
     risID: number | null;
     profileID: number | null;
   }> {
-    const session = this.resolvePhase1SessionId();
-    if (!session) {
-      console.warn('[RIS][DEFAULT_INIT] missing session, keep null defaults');
-      return { risID: null, profileID: null };
-    }
-
-    try {
-      const risRows = await firstValueFrom(
-        this.http.get<any[]>(`${environment.apiUrl}/son/getRis/${session}`)
-      );
-      const firstRis = (risRows ?? [])[0];
-      const risIDRaw = firstRis?.risID;
-      const risID = Number.isFinite(Number(risIDRaw)) ? Number(risIDRaw) : null;
-      if (risID == null) {
-        console.warn('[RIS][DEFAULT_INIT] no available RIS, keep null defaults');
-        return { risID: null, profileID: null };
-      }
-
-      const profileRows = await firstValueFrom(
-        this.http.get<any[]>(`${environment.apiUrl}/son/getRisProfiles/${risID}/${session}`)
-      );
-      const firstProfile = (profileRows ?? [])[0];
-      const profileIDRaw = firstProfile?.profileID;
-      const profileID = Number.isFinite(Number(profileIDRaw)) ? Number(profileIDRaw) : null;
-      if (profileID == null) {
-        console.warn('[RIS][DEFAULT_INIT] no available profile for RIS, keep profileID null', { risID });
-      }
-
-      return { risID, profileID };
-    } catch (err) {
-      console.warn('[RIS][DEFAULT_INIT] failed to resolve defaults, keep null defaults', err);
-      return { risID: null, profileID: null };
-    }
+    return this.resolveDefaultRisLibraryIds();
   }
 
   // -------------------- End Phase 4: RIS spawn helpers --------------------
@@ -12134,6 +13412,168 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
     });
   }
 
+  /**
+   * Register OSM / committed map buildings as editable obstacle rows (material id 2).
+   * Called after Stage B runtime is ready so highlight, gizmo, drag, and history restore align.
+   */
+  private syncCommittedBuildingsToFieldStore(): void {
+    const buildingsRoot = this.committedMapData?.buildingsRoot as any;
+    if (!buildingsRoot || !this.scene) {
+      return;
+    }
+
+    const children: AbstractMesh[] = buildingsRoot.getChildMeshes?.(false) ?? [];
+    let registered = 0;
+    let skipped = 0;
+
+    this.isApplyingFieldStoreToScene = true;
+    try {
+    for (const mesh of children) {
+      if ((mesh as any).isDisposed?.()) {
+        skipped++;
+        continue;
+      }
+
+      const existingMeta: Record<string, any> = { ...((mesh as any).metadata ?? {}) };
+      if (existingMeta.fieldRowId) {
+        skipped++;
+        continue;
+      }
+
+      mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo(false, false);
+
+      const osmId = String(existingMeta.osmId ?? existingMeta.osm_id ?? mesh.name ?? mesh.uniqueId);
+      const tuple = normalizeBuildingObstacle({
+        source: 'mesh',
+        key: osmId,
+        mesh: mesh as any,
+      });
+      if (!tuple) {
+        skipped++;
+        continue;
+      }
+
+      const [x, y, baseHeight, width, length, height, angle, , , color] = tuple;
+      const obstacleRow = this.fieldDomainStore.addObstacle({
+        x: this.roundFieldNum(x),
+        y: this.roundFieldNum(y),
+        startHeight: this.roundFieldNum(baseHeight),
+        height: this.roundFieldNum(height),
+        length: this.roundFieldNum(length),
+        width: this.roundFieldNum(width),
+        angle: this.roundFieldNum(angle),
+        material: this.BUILDING_DEFAULT_MATERIAL_NAME,
+        materialId: this.BUILDING_DEFAULT_MATERIAL_ID,
+        materialName: this.BUILDING_DEFAULT_MATERIAL_NAME,
+        shape: 'building',
+        color,
+        isBuildingObstacle: true,
+        position: { x, y, z: baseHeight },
+        meshId: mesh.uniqueId,
+        ownerMeshId: mesh.uniqueId,
+        metadata: { osmId, ...existingMeta },
+      } as any);
+
+      (mesh as any).metadata = {
+        ...existingMeta,
+        isSceneObjectOwner: true,
+        ownerMeshUniqueId: mesh.uniqueId,
+        type: 'building',
+        category: 'building',
+        isBuildingObstacle: true,
+        fieldRowId: obstacleRow.id,
+        materialId: this.BUILDING_DEFAULT_MATERIAL_ID,
+        material: this.BUILDING_DEFAULT_MATERIAL_NAME,
+        stageBase: existingMeta.stageBase ?? 'committed',
+      };
+
+      this.attachFieldRowMetadata(mesh, obstacleRow.id);
+      this.registerSceneObjectForFieldRow(
+        obstacleRow.id,
+        'obstacle',
+        mesh,
+        mesh,
+        'building',
+        osmId
+      );
+      registered++;
+    }
+    } finally {
+      this.isApplyingFieldStoreToScene = false;
+    }
+
+    console.log('[BuildingSync][FieldStore]', {
+      registered,
+      skipped,
+      total: children.length,
+    });
+  }
+
+  /** Building rows already matched to a history obstacle (so one row is not reused twice). */
+  private matchedBuildingRowIds = new Set<string>();
+
+  private resetBuildingHistoryMatch(): void {
+    this.matchedBuildingRowIds.clear();
+  }
+
+  private findBuildingObstacleRowIdFromHistory(obstacle: any): string | null {
+    const pos = Array.isArray(obstacle?.position) ? obstacle.position : [];
+    const px = Number(pos[0] ?? NaN);
+    const py = Number(pos[1] ?? NaN);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) {
+      return null;
+    }
+
+    const length = Number(obstacle?.obstLength ?? 0);
+    const width = Number(obstacle?.obstWidth ?? 0);
+    // Generous tolerance: buildings are reconstructed from the committed map and may have
+    // been edited (moved) before the task was saved, so allow a larger search radius and
+    // pick the NEAREST unmatched building rather than the first within a tight box.
+    const sizeTol = Math.max(width || 0, length || 0) * 0.5;
+    const tol = Math.max(5, sizeTol);
+
+    let bestId: string | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+
+    for (const row of this.fieldDomainStore.snapshot?.obstacles ?? []) {
+      const isBuilding =
+        (row as any)?.isBuildingObstacle === true ||
+        String(row.shape ?? '').toLowerCase() === 'building' ||
+        (row as any)?.metadata?.osmId != null;
+      if (!isBuilding) {
+        continue;
+      }
+      if (this.matchedBuildingRowIds.has(row.id)) {
+        continue;
+      }
+
+      const dx = Number(row.x) - px;
+      const dy = Number(row.y) - py;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= tol && dist < bestDist) {
+        bestDist = dist;
+        bestId = row.id;
+      }
+    }
+
+    if (bestId) {
+      this.matchedBuildingRowIds.add(bestId);
+    }
+    return bestId;
+  }
+
+  private resolveHistoryObstacleMaterialName(materialId: unknown): string {
+    const id = Number(materialId);
+    if (id === this.BUILDING_DEFAULT_MATERIAL_ID) {
+      return this.BUILDING_DEFAULT_MATERIAL_NAME;
+    }
+    if (Number.isFinite(id)) {
+      return String(id);
+    }
+    return this.BUILDING_DEFAULT_MATERIAL_NAME;
+  }
+
 onModelButtonClick(shape: any): void {
   // Phase 2.2: entering placement closes editing
   if (this.phase2EditingOwner) {
@@ -12178,6 +13618,17 @@ onModelButtonClick(shape: any): void {
     console.warn('[RIS][License] model placement blocked by enable_ris=0');
     return;
   }
+
+  if (!this.isAntennaShapeAllowedForNetwork(resolvedKey)) {
+    this.placementMode = 'none';
+    this.phase4PendingItemId = null;
+    this.phase4SingleShot = null;
+    console.warn('[Phase4][PlacementMode][Model] blocked by network type', {
+      resolvedKey,
+      networkType: this.fieldSettingsState.networkType,
+    });
+    return;
+  }
   
   if (
     this.goalMode === 'simulation' &&
@@ -12219,6 +13670,8 @@ onModelButtonClick(shape: any): void {
   } else if (resolvedKey.startsWith('ris')) {
     // RIS panel and placeable markers all use 'ris' mode
     this.placementMode = 'ris';
+  } else if (normalizedKey === 'box' || normalizedKey === 'cylinder') {
+    this.placementMode = 'obstacle';
   } else {
     // unknown：仍保留完整 log，方便未來擴充
     try {
@@ -12253,6 +13706,28 @@ onModelButtonClick(shape: any): void {
 
   // -------------------- End Phase 4: Placement Mode mapping --------------------
 }
+
+  onFieldNetworkTypeChange(network: ProjectNetworkType): void {
+    this.cancelBsPlacementIfNotAllowedForNetwork();
+
+    if (!this.isSimulationDone && !this.completeCalcResult && !this.lastCompleteCalcResult) {
+      return;
+    }
+
+    const targetProtocol = this.resultProtocolFromNetworkType(network);
+    if (!this.resultProtocolOptions.includes(targetProtocol)) {
+      return;
+    }
+
+    if (this.resultProtocol !== targetProtocol) {
+      this.onResultProtocolChange(targetProtocol);
+      return;
+    }
+
+    this.hideHeatmapTooltip();
+    this.clearHeatmapRenderCache();
+    void this.rerenderHeatmapByCurrentControls();
+  }
   
   public onPlanningModeCommitted(evt: PlanningModeCommittedEvent): void {
     this.goalMode = evt.toGoalMode;
@@ -12351,15 +13826,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   public onBackToEditMode(): void {
     console.log('[BackToEditMode]');
 
+    // 先卸載 hover 監聽與 tooltip，避免 reset 後版面變動觸發 POINTERMOVE 又顯示
+    this.teardownHeatmapHoverUi();
+
     // ★ 正確方式：呼叫 service 提供的 reset
     this.resultService.resetToEdit();
 
     // 關閉左右 panel（你需求說要關）
     this.leftToolType = null;
     this.rightPanelType = null;
-
-    // UI 清理（避免殘留）
-    this.tooltipVisible = false;
     this.isMenuVisible = false;
     this.isPropertiesMode = false;
 
@@ -12379,6 +13854,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private parseSliceHeightOptionsFromCompleteCalcResult(result: any): number[] {
     const candidates: number[] = [];
+    const activeOut = this.getActiveProtocolOutput(result);
 
     const rawInputZ = result?.input?.zValue;
     if (typeof rawInputZ === 'string' && rawInputZ.trim() !== '') {
@@ -12395,7 +13871,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       }
     }
 
-    const fieldStats = result?.['5GOutput']?.fieldStatistics?.data;
+    const fieldStats = activeOut?.fieldStatistics?.data;
     if (Array.isArray(fieldStats)) {
       for (const row of fieldStats) {
         const n = Number(row?.zValue);
@@ -12403,7 +13879,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       }
     }
 
-    const subStats = result?.['5GOutput']?.subfieldStatistics;
+    const subStats = activeOut?.subfieldStatistics;
     if (Array.isArray(subStats)) {
       for (const row of subStats) {
         const n = Number(row?.zValue);
@@ -12438,9 +13914,20 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ? mode
         : 'rsrp';
 
+    // 訊號品質：預設同步圖片 min/max；其他模式：固定預設值
+    this.allowHeatmapExtractedRangeSync = normalizedMode === 'sinr';
+
     this.distMode = normalizedMode;
     this.heatmapMode = normalizedMode;
     this.heatmapCurrentMode = normalizedMode;
+    // 立即隱藏舊 tooltip
+    this.hideHeatmapTooltip();
+    this.clearHeatmapRenderCache();
+    // 清除舊模式的 hover 數據，以便新模式渲染時重新填充
+    this.plotlyHoverZ = null;
+    this.plotlyHoverMeta = null;
+    this.resetCommittedRangesToDefaults();
+    this.syncBannerDynamicRangeFromMode(normalizedMode);
 
     if (this.distMode === 'coverage') {
       this.showPlotlyHeatmapPlaneAndColorbar();
@@ -12686,6 +14173,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return;
     }
 
+    // 使用者手動確認範圍：不要被 backend 抽取範圍蓋回
+    this.allowHeatmapExtractedRangeSync = false;
+
     const min = Number(range?.min);
     const max = Number(range?.max);
 
@@ -12695,32 +14185,21 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     this.committedRangeByMode[this.distMode] = { min, max };
+    this.bannerDynamicRange = { min, max };
+    this.hideHeatmapTooltip();
+    this.clearHeatmapRenderCache();
     this.rerenderHeatmapByCurrentControls();
   }
 
   private rerenderHeatmapByCurrentControls(): void {
     if (!this.completeCalcResult) return;
 
-    const matrix = this.resolveHeatmapMatrixByModeAndHeight(
-      this.completeCalcResult,
-      this.distMode,
-      this.sliceHeight
-    );
-
-    if (!matrix) {
-      console.warn('[Heatmap][Render] matrix not found', {
-        mode: this.distMode,
-        sliceHeight: this.sliceHeight,
-      });
-      return;
-    }
-
     console.log('[Heatmap][Rerender]', {
       mode: this.distMode,
       sliceHeight: this.sliceHeight,
+      protocol: this.resultProtocol,
     });
 
-    // 接回你原本既有的 Plotly render 流程
     void this.requestHeatmapRerender('mode');
   }
 
@@ -13408,6 +14887,40 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   //   4. 若滑鼠位置變化 < 0.5m，啟動 2 秒延遲計時器
   //   5. 延遲後才顯示 Tooltip，移動則立即隱藏
   // =====================================================
+  private removeHeatmapPointerTracking(): void {
+    const scene = this.scene;
+    if (!scene) return;
+
+    if ((this as any).__heatmapPointerObserver) {
+      scene.onPointerObservable.remove((this as any).__heatmapPointerObserver);
+      (this as any).__heatmapPointerObserver = null;
+    }
+  }
+
+  private removePlotlyHeatmapPointerTracking(): void {
+    const scene = this.scene;
+    if (!scene) return;
+
+    if ((this as any).__plotlyHeatmapPointerObserver) {
+      scene.onPointerObservable.remove((this as any).__plotlyHeatmapPointerObserver);
+      (this as any).__plotlyHeatmapPointerObserver = null;
+    }
+  }
+
+  /** 離開結果模式時：隱藏 tooltip 並卸載 hover 狀態與指標監聽 */
+  private teardownHeatmapHoverUi(): void {
+    this.hideHeatmapTooltip();
+    this.clearHoverTimer();
+    this.removePlotlyHeatmapPointerTracking();
+    this.removeHeatmapPointerTracking();
+    this.plotlyHoverMeta = null;
+    this.plotlyHoverZ = null;
+    this.plotlyLastHoverGridIndex = -1;
+    this.lastHoverPoint = null;
+    this.lastHoverGridIndex = -1;
+    this.tooltipVisible = false;
+  }
+
   // @deprecated Legacy heatmap pipeline (DynamicTexture-based)
   // Do not use in Plotly-based heatmap flow.
   private setupHeatmapPointerTracking(): void {
@@ -13425,6 +14938,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     // 新增 POINTERMOVE 觀察者
     (this as any).__heatmapPointerObserver = scene.onPointerObservable.add((pointerInfo) => {
       if (pointerInfo.type !== PointerEventTypes.POINTERMOVE) return;
+      // Plotly heatmap uses a dedicated observer; avoid fighting over tooltip state.
+      if ((this as any).__plotlyHeatmapPointerObserver) return;
 
       const ev = pointerInfo.event as PointerEvent;
       this.lastMouseClient = { x: ev.clientX, y: ev.clientY };
@@ -13515,151 +15030,223 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     console.log('[HeatmapPointer] 指標追蹤已啟用（1.5秒延遲）✓');
   }
 
+  /** Ray–plane intersection at heatmap slice height → continuous world X/Z (no mesh-pick snapping). */
+  private intersectHeatmapPlaneXZ(scene: Scene): { x: number; z: number } | null {
+    const meta = this.plotlyHoverMeta;
+    const camera = scene.activeCamera;
+    if (!meta || !camera) return null;
+
+    const ray = scene.createPickingRay(
+      scene.pointerX,
+      scene.pointerY,
+      Matrix.Identity(),
+      camera
+    );
+
+    const sliceY = meta.sliceY ?? this.plotlyHeatmapSliceHeight ?? this.heatmapSliceHeight;
+    const dy = ray.direction.y;
+    if (Math.abs(dy) < 1e-8) return null;
+
+    const t = (sliceY - ray.origin.y) / dy;
+    if (!Number.isFinite(t) || t < 0) return null;
+
+    const x = ray.origin.x + ray.direction.x * t;
+    const z = ray.origin.z + ray.direction.z * t;
+
+    if (x < meta.min.x || x > meta.max.x || z < meta.min.z || z > meta.max.z) {
+      return null;
+    }
+
+    return { x, z };
+  }
+
+  private buildHeatmapTooltipScreenPos(clientX: number, clientY: number): { x: number; y: number } {
+    const offset = 12;
+    return {
+      x: Math.min(clientX + offset, window.innerWidth - 260),
+      y: Math.min(clientY + offset, window.innerHeight - 160),
+    };
+  }
+
+  private pushHeatmapTooltip(patch: {
+    visible: boolean;
+    screenX?: number;
+    screenY?: number;
+    positionX?: number;
+    positionZ?: number;
+    value?: number;
+    unit?: string;
+    valueLabel?: string;
+    connectionTarget?: string;
+  }): void {
+    this.ngZone.run(() => {
+      const prev = this.heatmapTooltip();
+      const next = {
+        visible: patch.visible,
+        screenX: patch.screenX ?? prev.screenX,
+        screenY: patch.screenY ?? prev.screenY,
+        positionX: patch.positionX ?? prev.positionX,
+        positionZ: patch.positionZ ?? prev.positionZ,
+        value: patch.value ?? prev.value,
+        unit: patch.unit ?? prev.unit,
+        valueLabel: patch.valueLabel ?? prev.valueLabel,
+        connectionTarget: patch.connectionTarget ?? prev.connectionTarget,
+      };
+      this.heatmapTooltip.set(next);
+      this.cdr.detectChanges();
+      this.tooltipVisible = next.visible;
+      this.tooltipPosition = { x: next.screenX, y: next.screenY };
+      this.tooltipData = {
+        positionX: next.positionX,
+        positionZ: next.positionZ,
+        value: next.value,
+        unit: next.unit,
+        valueLabel: next.valueLabel,
+        connectionTarget: next.connectionTarget,
+      };
+    });
+  }
+
+  private hideHeatmapTooltip(): void {
+    this.pushHeatmapTooltip({ visible: false });
+  }
+
+  /** Sample heatmap matrix at world XZ with bilinear interpolation for smooth hover values. */
+  private sampleHeatmapValueAtWorld(
+    meta: NonNullable<typeof this.plotlyHoverMeta>,
+    zmat: number[][],
+    worldX: number,
+    worldZ: number
+  ): { i: number; j: number; value: number; linearIndex: number } | null {
+    const extentX = meta.max.x - meta.min.x;
+    const extentZ = meta.max.z - meta.min.z;
+    if (!Number.isFinite(extentX) || !Number.isFinite(extentZ) || extentX <= 0 || extentZ <= 0) {
+      return null;
+    }
+
+    const rawColCount = Math.max(1, zmat[0]?.length ?? meta.nx);
+    const rawRowCount = Math.max(1, zmat.length || meta.nz);
+    const colMax = rawColCount - 1;
+    const rowMax = rawRowCount - 1;
+    const relX = ((worldX - meta.min.x) / extentX) * colMax;
+    const relZ = ((worldZ - meta.min.z) / extentZ) * rowMax;
+
+    const rawI = Math.floor(relX);
+    const rawJ = Math.floor(relZ);
+
+    const toGridJ = (rj: number): number => {
+      let j = Math.max(0, Math.min(rowMax, rj));
+      const reverseY = (window as any).__hmPlotlyReverseY ?? true;
+      if (!reverseY) {
+        j = rowMax - j;
+      }
+      return j;
+    };
+
+    const i = Math.max(0, Math.min(colMax, rawI));
+    const j = toGridJ(rawJ);
+
+    const readCell = (ii: number, rj: number): number | null => {
+      const iiClamped = Math.max(0, Math.min(colMax, ii));
+      const jj = toGridJ(rj);
+      const v = zmat[jj]?.[iiClamped];
+      return typeof v === 'number' && !Number.isNaN(v) ? v : null;
+    };
+
+    const v00 = readCell(rawI, rawJ);
+    if (v00 === null) return null;
+
+    const fx = Math.max(0, Math.min(1, relX - rawI));
+    const fz = Math.max(0, Math.min(1, relZ - rawJ));
+
+    const v10 = readCell(rawI + 1, rawJ) ?? v00;
+    const v01 = readCell(rawI, rawJ + 1) ?? v00;
+    const v11 = readCell(rawI + 1, rawJ + 1) ?? v00;
+
+    const value =
+      (1 - fx) * (1 - fz) * v00 +
+      fx * (1 - fz) * v10 +
+      (1 - fx) * fz * v01 +
+      fx * fz * v11;
+
+    return {
+      i,
+      j,
+      value,
+      linearIndex: j * rawColCount + i,
+    };
+  }
+
   // ===== [PLOTLY_HEATMAP:POINTER_TRACKING] =====
   // Purpose: Hover tooltip on baked PNG heatmap plane (world -> grid -> z[][])
   private setupPlotlyHeatmapPointerTracking(): void {
     const scene = this.scene;
     if (!scene) return;
 
-    // Remove old observer if exists
-    if ((this as any).__plotlyHeatmapPointerObserver) {
-      scene.onPointerObservable.remove((this as any).__plotlyHeatmapPointerObserver);
-      (this as any).__plotlyHeatmapPointerObserver = null;
-    }
+    this.removeHeatmapPointerTracking();
+    this.removePlotlyHeatmapPointerTracking();
 
     (this as any).__plotlyHeatmapPointerObserver = scene.onPointerObservable.add((pointerInfo) => {
       if (pointerInfo.type !== PointerEventTypes.POINTERMOVE) return;
 
-      const plane = this.heatmapPlane;
+      if (!this.isSimulationDone || this.isEditMode()) {
+        this.hideHeatmapTooltip();
+        return;
+      }
+
       const meta = this.plotlyHoverMeta;
       const zmat = this.plotlyHoverZ;
-      if (!plane || !meta || !zmat) return;
-
-      const pick = scene.pick(scene.pointerX, scene.pointerY, m => m === plane);
-      if (!pick?.hit || !pick.pickedPoint) {
-        this.tooltipVisible = false;
-        this.plotlyPendingHoverIndex = null;
-        this.plotlyPendingClientXY = null;
-        this.lastHoverGridIndex = -1;
-
-        if (this.plotlyHoverTimer) {
-          clearTimeout(this.plotlyHoverTimer);
-          this.plotlyHoverTimer = null;
-        }
+      if (!meta || !zmat) {
+        this.hideHeatmapTooltip();
         return;
       }
 
-      const p = pick.pickedPoint;
-
-      // Must be inside bbox (so we only show tooltip when actually over heatmap footprint)
-      if (p.x < meta.min.x || p.x > meta.max.x || p.z < meta.min.z || p.z > meta.max.z) {
-        this.tooltipVisible = false;
-        this.plotlyPendingHoverIndex = null;
-        this.plotlyPendingClientXY = null;
-        this.lastHoverGridIndex = -1;
-
-        if (this.plotlyHoverTimer) {
-          clearTimeout(this.plotlyHoverTimer);
-          this.plotlyHoverTimer = null;
-        }
+      const world = this.intersectHeatmapPlaneXZ(scene);
+      if (!world) {
+        this.hideHeatmapTooltip();
+        this.plotlyLastHoverGridIndex = -1;
         return;
       }
 
-      // World -> grid index
-      const cellSizeX = (meta as any).cellSizeX ?? meta.cellSize;
-      const cellSizeZ = (meta as any).cellSizeZ ?? meta.cellSize;
-
-      const rawI = Math.floor((p.x - meta.min.x) / cellSizeX);
-      const rawJ = Math.floor((p.z - meta.min.z) / cellSizeZ);
-
-      const i = Math.max(0, Math.min(meta.nx - 1, rawI));
-      let j = Math.max(0, Math.min(meta.nz - 1, rawJ));
-
-      // Keep hover consistent with your Plotly reverseY setting
-      const reverseY = (window as any).__hmPlotlyReverseY ?? true;
-      if (!reverseY) {
-        j = (meta.nz - 1) - j;
-      }
-
-      const rawValue = zmat[j]?.[i];
-      const hasNumber = typeof rawValue === 'number' && !Number.isNaN(rawValue);
-      if (!hasNumber) {
+      const sample = this.sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z);
+      if (!sample) {
         if (this.distMode === 'coverage') {
           this.clearHoverTimer();
-          this.tooltipVisible = false;
-          return;
         }
-        this.clearHoverTimer();
-        this.tooltipVisible = false;
+        this.hideHeatmapTooltip();
+        this.plotlyLastHoverGridIndex = -1;
         return;
       }
 
-      const value = rawValue as number;
+      const { value } = sample;
+      this.plotlyLastHoverGridIndex = sample.linearIndex;
 
-      const linearIndex = j * meta.nx + i;
-      // If hover moved to a different cell → reset everything
-      if (this.lastHoverGridIndex !== linearIndex) {
-        this.lastHoverGridIndex = linearIndex;
+      const ev = pointerInfo.event as PointerEvent;
+      const screen = this.buildHeatmapTooltipScreenPos(ev.clientX, ev.clientY);
+      const valueLabel = this.getTooltipValueLabelByMode(this.distMode);
 
-        // ✅ 立刻隱藏（delay 期間不應該看到舊 tooltip）
-        this.tooltipVisible = false;
-
-        // cancel pending
-        if (this.plotlyHoverTimer) {
-          clearTimeout(this.plotlyHoverTimer);
-          this.plotlyHoverTimer = null;
-        }
-
-        this.plotlyPendingHoverIndex = linearIndex;
-
-        // ✅ 用 viewport 座標（因為 tooltip 是 position: fixed）
-        const ev = pointerInfo.event as PointerEvent;
-        this.plotlyPendingClientXY = { x: ev.clientX, y: ev.clientY };
-
-        // start delay
-        this.plotlyHoverTimer = setTimeout(() => {
-          if (this.plotlyPendingHoverIndex !== linearIndex) return;
-
-          const xy = this.plotlyPendingClientXY;
-          if (!xy) return;
-
-          // ✅ 只在這裡設定 tooltipPosition（永遠用 clientX/Y）
-          this.tooltipPosition = {
-            x: Math.min(xy.x, window.innerWidth - 260),
-            y: Math.min(xy.y, window.innerHeight - 160),
-          };
-
-          // data
-          const valueLabel = this.getTooltipValueLabelByMode(this.distMode);
-          let connectionTarget = '';
-          if (this.distMode === 'coverage') {
-            const th = this.coverageThreshold;
-            connectionTarget =
-              value >= 1
-                ? `已覆蓋 (${th})`
-                : value <= 0
-                  ? `未覆蓋 (${th})`
-                  : '';
-          }
-
-          
-          const cellSizeX = (meta as any).cellSizeX ?? meta.cellSize;
-          const cellSizeZ = (meta as any).cellSizeZ ?? meta.cellSize;
-
-          this.tooltipData = {
-            ...(this.tooltipData as any),
-            positionX: meta.min.x + (i + 0.5) * cellSizeX,
-            positionZ: meta.min.z + (rawJ + 0.5) * cellSizeZ,
-            value,
-            unit: this.plotlyHoverUnit,
-            valueLabel,
-            connectionTarget,
-          };
-
-          this.tooltipVisible = true;
-          this.plotlyHoverTimer = null;
-        }, this.PLOTLY_HOVER_DELAY_MS);
+      let connectionTarget = '';
+      if (this.distMode === 'coverage') {
+        const th = this.coverageThreshold;
+        connectionTarget =
+          value >= 1
+            ? `已覆蓋 (${th})`
+            : value <= 0
+              ? `未覆蓋 (${th})`
+              : '';
       }
+
+      this.pushHeatmapTooltip({
+        visible: true,
+        screenX: screen.x,
+        screenY: screen.y,
+        positionX: Math.round(world.x * 100) / 100,
+        positionZ: Math.round(world.z * 100) / 100,
+        value,
+        unit: this.plotlyHoverUnit,
+        valueLabel,
+        connectionTarget,
+      });
     });
 
     console.log('[PlotlyHeatmapPointer] enabled ✓');
@@ -13795,30 +15382,24 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const gridPoint = this.simulationGrid[gridIndex];
         const value = this.gridDataBuffer[gridIndex];
 
-        // ✅ 更新 Tooltip 數據
-        this.tooltipData = {
+        const maxX = window.innerWidth - 260;
+        const maxY = window.innerHeight - 160;
+
+        this.pushHeatmapTooltip({
+          visible: true,
+          screenX: Math.min(this.lastMouseClient.x, maxX),
+          screenY: Math.min(this.lastMouseClient.y, maxY),
           positionX: Math.round(gridPoint.x * 10) / 10,
           positionZ: Math.round(gridPoint.z * 10) / 10,
           value: Math.round(value * 10) / 10,
           unit: this.plotlyHoverUnit,
           valueLabel: this.getTooltipValueLabelByMode(this.distMode),
           connectionTarget: '',
-        };
+        });
 
-        const maxX = window.innerWidth - 260;
-        const maxY = window.innerHeight - 160;
-
-        this.tooltipPosition = {
-          x: Math.min(this.lastMouseClient.x, maxX),
-          y: Math.min(this.lastMouseClient.y, maxY),
-        };
-
-        // 顯示 Tooltip
-        this.tooltipVisible = true;
-        
         console.log('[HeatmapPointer] Tooltip 已顯示 (1.5秒後)', {
-          位置: `(${this.tooltipData.positionX}, ${this.tooltipData.positionZ})`,
-          訊號值: `${this.tooltipData.value} ${this.tooltipData.unit}`
+          位置: `(${gridPoint.x}, ${gridPoint.z})`,
+          訊號值: `${value} ${this.plotlyHoverUnit}`
         });
       }
       
@@ -16272,9 +17853,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   // Legacy sinr raw grid resolution (same ?? chain as pre-Phase-3 sinr extractor).
   private pickLegacySinrRawMapFromResult(result: any): any[][] | null {
+    const protocolOut = this.getActiveProtocolOutput(result);
     const raw =
-      result?.['5GOutput']?.sinrMap ??
-      result?.['5GOutput']?.evaluationResult?.sinrMap ??
+      protocolOut?.sinrMap ??
+      protocolOut?.evaluationResult?.sinrMap ??
       result?.output?.sinrMap ??
       result?.sinrMap ??
       result?.output?.evaluationResult?.sinrMap;
@@ -16697,7 +18279,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ? threshold
         : 'rsrp_minus_120';
 
-    const out5g = result?.['5GOutput'];
+    const out5g = this.getActiveProtocolOutput(result);
     const hasRsrpMap =
       Array.isArray(out5g?.rsrpMap) && out5g.rsrpMap.length > 0;
     const hasSinrMap =
@@ -16784,25 +18366,27 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     result: any,
     mode: DistributionMode
   ): any[][] | null {
+    const protocolOut = this.getActiveProtocolOutput(result);
+    const outputKey = this.getActiveResultOutputKey();
     let source: any = null;
     let sourceName = '';
 
     switch (mode) {
       case 'sinr':
-        source = result?.['5GOutput']?.sinrMap;
-        sourceName = '5GOutput.sinrMap';
+        source = protocolOut?.sinrMap;
+        sourceName = `${outputKey}.sinrMap`;
         break;
       case 'rsrp':
-        source = result?.['5GOutput']?.rsrpMap;
-        sourceName = '5GOutput.rsrpMap';
+        source = protocolOut?.rsrpMap;
+        sourceName = `${outputKey}.rsrpMap`;
         break;
       case 'dl_rate':
-        source = result?.['5GOutput']?.throughputMap;
-        sourceName = '5GOutput.throughputMap';
+        source = protocolOut?.throughputMap ?? protocolOut?.dlThroughputMap;
+        sourceName = `${outputKey}.throughputMap`;
         break;
       case 'ul_rate':
-        source = result?.['5GOutput']?.ulThroughputMap;
-        sourceName = '5GOutput.ulThroughputMap';
+        source = protocolOut?.ulThroughputMap;
+        sourceName = `${outputKey}.ulThroughputMap`;
         break;
       case 'coverage':
         if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'coverage', note: 'Phase 2: not wired yet' }); }
@@ -16864,6 +18448,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const n = this.heatmapRenderCache.size;
     this.heatmapRenderCache.clear();
     this.currentRenderedColorbarState = null;
+    // 清除 hover 數據，避免使用舊協議/模式的數據
+    this.plotlyHoverZ = null;
+    this.plotlyHoverMeta = null;
     if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][CACHE] cleared', { previousEntries: n }); }
   }
 
@@ -16910,8 +18497,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private buildHeatmapCacheKey(mode: DistributionMode): string {
     const slice = Number(this.heatmapSliceHeight);
+    const proto = this.resultProtocol;
     if (mode === 'coverage') {
-      return `v1|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
+      return `v2|${proto}|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
     }
     const r =
       mode === 'sinr'
@@ -16922,7 +18510,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
             ? this.committedRangeByMode.dl_rate
             : this.committedRangeByMode.ul_rate;
     const rm = r ?? { min: 0, max: 0 };
-    return `v1|${mode}|r:${rm.min}:${rm.max}|slice:${slice}`;
+    return `v2|${proto}|${mode}|r:${rm.min}:${rm.max}|slice:${slice}`;
   }
 
   private cloneHeatmapZForCache(z: (number | null)[][]): (number | null)[][] {
@@ -17412,6 +19000,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         actualSourceLabel =
           'frontend-derived coverage from 5GOutput.rsrpMap / sinrMap (renderBackendHeatmapFromCompleteCalcResult)';
         committedRange = { min: 0, max: 1 };
+        this.applyHeatmapExtractedRange('coverage', 0, 1);
         plotlyHeatmapExtra = {
           colorscale: this.HM_COLORSCALE_COVERAGE_BINARY,
           zsmooth: false,
@@ -17492,14 +19081,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           );
         }
 
+        this.applyHeatmapExtractedRange(mode, backend.min, backend.max);
+        // Use the committed range (respects user-adjusted range when allowHeatmapExtractedRangeSync=false)
         committedRange =
-          mode === 'sinr'
-            ? this.committedRangeByMode.sinr ?? { min: 0, max: 30 }
-            : mode === 'rsrp'
-              ? this.committedRangeByMode.rsrp ?? { min: -120, max: -60 }
-              : mode === 'dl_rate'
-                ? this.committedRangeByMode.dl_rate ?? { min: 0, max: 1000 }
-                : this.committedRangeByMode.ul_rate ?? { min: 0, max: 200 };
+          this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate'] ??
+          { min: backend.min, max: backend.max };
 
         this.logHeatmapModeSourceAndRange(
           mode,
@@ -18345,8 +19931,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (!meta) return;
 
     this.fieldSettingsState.projectName = String(meta.projectName ?? '');
-    this.fieldSettingsState.networkType = meta.networkType === '4G' ? '4G' : '5G';
-    this.fieldSettingsState.band = String(meta.band ?? '');
+    const network = normalizeProjectNetworkType(meta.networkType);
+    this.fieldSettingsState.networkType = network;
+    this.fieldSettingsState.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);
+    this.fieldSettingsState.band = this.normalizeFiveGBandForNetwork(meta.band, network);
+    this.fieldSettingsState.wifiBand = this.normalizeWifiBandForNetwork(meta.wifiBand ?? meta.band, network);
     this.fieldSettingsState.fieldMapSource = meta.fieldMapSource === 'glb' ? 'glb' : 'gis';
 
     const sz = meta.fieldSize ?? {};
@@ -18361,6 +19950,36 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     } else {
       this.fieldSettingsState.height = this.roundTo2(Number.isFinite(hgt) && hgt > 0 ? hgt : 3.5);
     }
+
+    const heatmapGrid = String(meta.heatmapGrid ?? '').trim();
+    if (/^\d+x\d+$/i.test(heatmapGrid)) {
+      this.fieldSettingsState.heatmapGrid = heatmapGrid;
+    }
+
+    const cutHeightsRaw = Array.isArray(meta.cutHeights) ? meta.cutHeights : [];
+    const cutHeights = cutHeightsRaw
+      .map((v: any) => String(v ?? '').trim())
+      .filter((v: string) => !!v)
+      .slice(0, 3);
+    if (cutHeights.length > 0) {
+      this.fieldSettingsState.cutHeights = [cutHeights[0] ?? '', cutHeights[1] ?? '', cutHeights[2] ?? ''];
+    }
+  }
+
+  private normalizeFiveGBandForNetwork(raw: unknown, network: ProjectNetworkType): string {
+    if (network === 'WiFi') return '';
+    const allowed = network === '5G+WiFi'
+      ? ['n78', 'n79']
+      : ['n78', 'n79', 'n257', 'n258'];
+    const value = String(raw ?? '').trim();
+    return allowed.includes(value) ? value : 'n78';
+  }
+
+  private normalizeWifiBandForNetwork(raw: unknown, network: ProjectNetworkType): string {
+    if (network === '5G') return '';
+    const allowed = ['2.4GHz', '5GHz', '6GHz', '900MHz'];
+    const value = String(raw ?? '').trim();
+    return allowed.includes(value) ? value : '2.4GHz';
   }
 
   /** GIS MapPicker commit：更新 committedMapMeta；僅覆寫 length/width，不動 height */
@@ -18388,6 +20007,515 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
   }
 
+  private buildDraftFromHistoryDetail(detail: any): { meta: any | null; committed: CommittedMapData | null } {
+    const input = detail?.input ?? {};
+    const map = input?.map ?? {};
+    const mapSource = map?.mapSource ?? {};
+    const bbox = mapSource?.gis?.bbox ?? {};
+    const minLat = Number(bbox?.minLat);
+    const minLon = Number(bbox?.minLon);
+    const maxLat = Number(bbox?.maxLat);
+    const maxLon = Number(bbox?.maxLon);
+
+    const hasBbox =
+      Number.isFinite(minLat) &&
+      Number.isFinite(minLon) &&
+      Number.isFinite(maxLat) &&
+      Number.isFinite(maxLon);
+
+    const floorInfo0 = Array.isArray(map?.floorInfo) ? map.floorInfo[0] : null;
+    const floorHeight = Number(floorInfo0?.floorHeight);
+    const protocol = String(map?.protocol ?? '');
+    const lowerProtocol = protocol.toLowerCase();
+    const networkType =
+      lowerProtocol.includes('5g') && (lowerProtocol.includes('wi-fi') || lowerProtocol.includes('wifi'))
+        ? '5G+WiFi'
+        : (lowerProtocol.includes('wi-fi') || lowerProtocol.includes('wifi'))
+          ? 'WiFi'
+          : '5G';
+
+    const resolution = Number(map?.resolution);
+    const cutHeightsRaw = Array.isArray(map?.height?.[0]?.sliceHeight) ? map.height[0].sliceHeight : [1.05];
+    const cutHeights = cutHeightsRaw
+      .map((v: any) => Number(v))
+      .filter((v: number) => Number.isFinite(v) && v > 0)
+      .slice(0, 3)
+      .map((v: number) => String(v));
+
+    const projectName = String(detail?.taskName ?? '').trim() || '未命名專案';
+    const band = String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78';
+
+    const meta = {
+      projectName,
+      fieldMapSource: mapSource?.type === 'glb' ? 'glb' : 'gis',
+      networkType,
+      band,
+      fieldSize: {
+        length: Number(map?.length ?? 0) || 0,
+        width: Number(map?.width ?? 0) || 0,
+        height: Number.isFinite(floorHeight) && floorHeight > 0 ? floorHeight : 3.5,
+      },
+      heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
+      cutHeights: cutHeights.length > 0 ? cutHeights : ['1.05'],
+    };
+
+    const committed = hasBbox
+      ? {
+          provider: 'osm',
+          zoom: 17,
+          committedAtISO: new Date().toISOString(),
+          bbox: {
+            south: minLat,
+            west: minLon,
+            north: maxLat,
+            east: maxLon,
+          },
+        } as CommittedMapData
+      : null;
+
+    return { meta, committed };
+  }
+
+  private toHistoryScenePoint(rawPosition: any): Vector3 {
+    const x = Number(Array.isArray(rawPosition) ? rawPosition[0] : rawPosition?.x);
+    const y = Number(Array.isArray(rawPosition) ? rawPosition[1] : rawPosition?.y);
+    const z = Number(Array.isArray(rawPosition) ? rawPosition[2] : rawPosition?.z);
+    const rowX = Number.isFinite(x) ? x : 0;
+    const rowY = Number.isFinite(y) ? y : 0;
+    const rowZ = Number.isFinite(z) ? z : 0;
+    const world = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+    return new Vector3(world.x, world.y, world.z);
+  }
+
+  /** 歷史 task position → 場景世界座標 + 場域列 floor-local（與放置時 store 寫入一致） */
+  private historyPositionToFloorRow(rawPosition: any): {
+    x: number;
+    y: number;
+    z: number;
+    world: Vector3;
+  } {
+    const world = this.toHistoryScenePoint(rawPosition);
+    const local = this.sceneWorldToFloorLocalRow(world.x, world.z);
+    return {
+      x: local.x,
+      y: local.y,
+      z: world.y,
+      world,
+    };
+  }
+
+  /** 依歷史 protocol 還原正確基站模型（5G 程序化 / WiFi GLB） */
+  private async spawnExistingBsFromHistory(
+    bs: any,
+    placedOn: 'ground' | 'building'
+  ): Promise<void> {
+    const point = this.historyPositionToFloorRow(bs?.position).world;
+    const protocol = String(bs?.protocol ?? '');
+
+    if (isWifiExistingBsProtocol(protocol)) {
+      await this.ensureDasAntennaTemplateLoaded();
+      this.spawnDasAntennaAt(point, placedOn);
+      return;
+    }
+
+    this.spawnStandardAntennaProceduralAt(point, placedOn);
+  }
+
+  private pickAddedRowId<T extends { id: string }>(beforeIds: Set<string>, rows: T[]): string | null {
+    for (const row of rows) {
+      if (!beforeIds.has(row.id)) {
+        return row.id;
+      }
+    }
+    return null;
+  }
+
+  private normalizeApiRegionVertices(shape: any): [number, number][] {
+    const vertices = Array.isArray(shape?.vertices) ? shape.vertices : [];
+    return vertices
+      .filter((p: any) => Array.isArray(p) && p.length >= 2)
+      .map((p: any) => [Number(p[0] ?? 0), Number(p[1] ?? 0)] as [number, number])
+      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  }
+
+  private centerFromApiRegion(shape: any, vertices: [number, number][]): [number, number] {
+    const rc = shape?.rotateCenter;
+    if (
+      Array.isArray(rc) &&
+      rc.length >= 2 &&
+      Number.isFinite(Number(rc[0])) &&
+      Number.isFinite(Number(rc[1]))
+    ) {
+      return [Number(rc[0]), Number(rc[1])];
+    }
+    if (!vertices.length) return [0, 0];
+    const xs = vertices.map((p) => p[0]);
+    const ys = vertices.map((p) => p[1]);
+    return [
+      (Math.min(...xs) + Math.max(...xs)) / 2,
+      (Math.min(...ys) + Math.max(...ys)) / 2,
+    ];
+  }
+
+  private apiRegionDimensions(
+    vertices: [number, number][],
+    center: [number, number],
+    angleDeg: number,
+  ): { width: number; depth: number } {
+    if (!vertices.length) return { width: 50, depth: 50 };
+    const rad = (-angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const local = vertices.map(([x, y]) => {
+      const dx = x - center[0];
+      const dy = y - center[1];
+      return [dx * cos - dy * sin, dx * sin + dy * cos] as [number, number];
+    });
+    const xs = local.map((p) => p[0]);
+    const ys = local.map((p) => p[1]);
+    const width = Math.max(...xs) - Math.min(...xs);
+    const depth = Math.max(...ys) - Math.min(...ys);
+    return {
+      width: Number.isFinite(width) && width > 0 ? width : 50,
+      depth: Number.isFinite(depth) && depth > 0 ? depth : 50,
+    };
+  }
+
+  private color3FromRegionColor(color: unknown, fallback = '#8c8c8c'): Color3 {
+    const raw = String(color ?? '').trim();
+    const hex = /^#[0-9a-f]{6}$/i.test(raw) ? raw : fallback;
+    try {
+      return Color3.FromHexString(hex);
+    } catch {
+      return Color3.FromHexString(fallback);
+    }
+  }
+
+  private createRestoredRegionBox(
+    regionType: 'customZone' | 'observeZone',
+    shape: any,
+    color?: string | null,
+  ): Mesh | null {
+    if (!this.scene) return null;
+    const vertices = this.normalizeApiRegionVertices(shape);
+    const center = this.centerFromApiRegion(shape, vertices);
+    const angleDeg = Number(shape?.rotateAngle ?? 0) || 0;
+    const { width, depth } = this.apiRegionDimensions(vertices, center, angleDeg);
+    const height = 15;
+    const world = this.floorRowToSceneWorld(center[0], center[1], height / 2);
+    const name = `${regionType}_restored_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const box = MeshBuilder.CreateBox(name, { width, depth, height }, this.scene);
+    box.position = new Vector3(world.x, world.y, world.z);
+    box.rotation.y = (angleDeg * Math.PI) / 180;
+
+    const mat = new StandardMaterial(`${name}_mat`, this.scene);
+    if (regionType === 'observeZone') {
+      mat.diffuseColor = new Color3(1, 0.6, 0.2);
+      mat.alpha = 0.25;
+    } else {
+      mat.diffuseColor = this.color3FromRegionColor(color);
+      mat.alpha = 0.3;
+    }
+    mat.backFaceCulling = false;
+    box.material = mat;
+    box.renderingGroupId = 3;
+    const eng = this.engine as any;
+    box.onBeforeRenderObservable.add(() => {
+      eng?.setDepthFunctionToAlways?.();
+    });
+    box.onAfterRenderObservable.add(() => {
+      eng?.setDepthFunctionToLessOrEqual?.();
+    });
+    box.isPickable = true;
+    box.metadata = {
+      ...(box.metadata ?? {}),
+      type: regionType,
+      regionKind: regionType,
+      placedOn: 'ground',
+      blocksSignal: false,
+      restoredFromApi: true,
+    };
+    return box;
+  }
+
+  private restoreRegionalDivisionsFromTaskInput(input: any): void {
+    const list = Array.isArray(input?.field?.regionalDivision)
+      ? input.field.regionalDivision
+      : [];
+    for (const item of list) {
+      const shape = item?.shape ?? {};
+      const vertices = this.normalizeApiRegionVertices(shape);
+      const center = this.centerFromApiRegion(shape, vertices);
+      const angleDeg = Number(shape?.rotateAngle ?? 0) || 0;
+      const { width, depth } = this.apiRegionDimensions(vertices, center, angleDeg);
+      const box = this.createRestoredRegionBox('customZone', shape, item?.color);
+      if (!box) continue;
+
+      const modelId = Number(item?.pathLossModel?.id ?? item?.pathLossModel?.ID ?? 0);
+      const regionId = Number(item?.regionId ?? item?.regionID ?? 0) || 0;
+      const zoneRow = this.fieldDomainStore.addZone({
+        x: this.roundFieldNum(center[0]),
+        y: this.roundFieldNum(center[1]),
+        length: this.roundFieldNum(width),
+        width: this.roundFieldNum(depth),
+        angle: angleDeg,
+        pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
+        meshId: box.uniqueId,
+        objectName: 'zone',
+      });
+      this.fieldDomainStore.restoreRegionalDivision({
+        id: `rdiv_${regionId || zoneRow.seq}`,
+        regionID: regionId || zoneRow.seq,
+        name: `自訂分區 ${regionId || zoneRow.seq}`,
+        color: String(item?.color ?? '#8c8c8c'),
+        shapeType: 'rectangle',
+        vertices,
+        rotateAngle: angleDeg,
+        rotateCenter: center,
+        radius: Number(shape?.radius ?? 0) || 0,
+        pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
+        attenuation: null,
+        visible: true,
+        sceneObjectId: String(box.uniqueId),
+      } as RegionalDivisionFieldRow);
+      this.attachFieldRowMetadata(box, zoneRow.id);
+      this.registerSceneObjectForFieldRow(zoneRow.id, 'zone', box, box, 'customZone');
+      this.finalizeOwnerHierarchy(box, zoneRow.id, 'zone', 'customZone', 'restoreRegionalDivision');
+    }
+  }
+
+  private restoreSubfieldsFromTaskInput(input: any): void {
+    const list = Array.isArray(input?.field?.subfieldList)
+      ? input.field.subfieldList
+      : [];
+    for (const item of list) {
+      const shape = item?.shape ?? {};
+      const vertices = this.normalizeApiRegionVertices(shape);
+      const center = this.centerFromApiRegion(shape, vertices);
+      const angleDeg = Number(shape?.rotateAngle ?? 0) || 0;
+      const box = this.createRestoredRegionBox('observeZone', shape, null);
+      if (!box) continue;
+
+      const subfieldId = Number(item?.subfieldId ?? item?.subfieldID ?? 0) || 0;
+      const observeRow = this.fieldDomainStore.addObserve({
+        x: this.roundFieldNum(center[0]),
+        y: this.roundFieldNum(center[1]),
+        z: this.roundFieldNum(box.position.y),
+        meshId: box.uniqueId,
+        objectName: 'observe',
+      });
+      this.fieldDomainStore.restoreSubfield({
+        id: `subf_${subfieldId || observeRow.seq}`,
+        subfieldID: subfieldId || observeRow.seq,
+        name: `觀測區域 ${subfieldId || observeRow.seq}`,
+        shapeType: 'rectangle',
+        vertices,
+        rotateAngle: angleDeg,
+        rotateCenter: center,
+        radius: Number(shape?.radius ?? 0) || 0,
+        visible: true,
+        sceneObjectId: String(box.uniqueId),
+      } as SubfieldRow);
+      this.attachFieldRowMetadata(box, observeRow.id);
+      this.registerSceneObjectForFieldRow(observeRow.id, 'observe', box, box, 'observeZone');
+      this.finalizeOwnerHierarchy(box, observeRow.id, 'observe', 'observeZone', 'restoreSubfield');
+    }
+  }
+
+  private async restoreSceneEntitiesFromHistoryInput(input: any): Promise<void> {
+    const ueList = Array.isArray(input?.ueList) ? input.ueList : [];
+    const obstacleList = Array.isArray(input?.obstacleList) ? input.obstacleList : [];
+    const defaultBs = Array.isArray(input?.bsList?.defaultBs) ? input.bsList.defaultBs : [];
+    const defaultAp = Array.isArray(input?.apList?.defaultAp) ? input.apList.defaultAp : [];
+    const defaultRis = Array.isArray(input?.risList?.defaultRis) ? input.risList.defaultRis : [];
+    const regionalDivisionList = Array.isArray(input?.field?.regionalDivision) ? input.field.regionalDivision : [];
+    const subfieldList = Array.isArray(input?.field?.subfieldList) ? input.field.subfieldList : [];
+
+    if (
+      ueList.length === 0 &&
+      obstacleList.length === 0 &&
+      defaultBs.length === 0 &&
+      defaultAp.length === 0 &&
+      defaultRis.length === 0 &&
+      regionalDivisionList.length === 0 &&
+      subfieldList.length === 0
+    ) {
+      return;
+    }
+
+    // Reset building<->history match bookkeeping for this restore pass.
+    this.resetBuildingHistoryMatch();
+
+    try {
+      if (defaultAp.length > 0) {
+        await this.ensureDasAntennaTemplateLoaded();
+      }
+      if (ueList.length > 0) {
+        await this.ensureTerminalTemplateLoaded();
+      }
+    } catch (e) {
+      console.warn('[EditScene][HistoryRestore] template load failed', e);
+    }
+
+    // 還原期間暫停 store→scene 同步，避免每筆 update 把模型推到錯誤座標
+    this.isApplyingFieldStoreToScene = true;
+    try {
+    this.restoreRegionalDivisionsFromTaskInput(input);
+    this.restoreSubfieldsFromTaskInput(input);
+
+    for (const ue of ueList) {
+      const before = new Set((this.fieldDomainStore.snapshot?.ueList ?? []).map((r: any) => r.id));
+      const fieldPos = this.historyPositionToFloorRow(ue?.position);
+      this.spawnTerminalAt(fieldPos.world, 'ground');
+      const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.ueList ?? []);
+      if (addedId) {
+        this.fieldDomainStore.updateUe(addedId, {
+          x: fieldPos.x,
+          y: fieldPos.y,
+          z: fieldPos.z,
+          rxGain: Number(ue?.rxGain ?? 0) || 0,
+          type: 'terminal',
+        } as any);
+      }
+    }
+
+    for (const bs of defaultBs) {
+      const before = new Set((this.fieldDomainStore.snapshot?.existingBs ?? []).map((r: any) => r.id));
+      await this.spawnExistingBsFromHistory(bs, 'ground');
+      const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.existingBs ?? []);
+      if (addedId) {
+        const fieldPos = this.historyPositionToFloorRow(bs?.position);
+        const params = bs?.params ?? {};
+        this.fieldDomainStore.updateExistingBs(addedId, {
+          x: fieldPos.x,
+          y: fieldPos.y,
+          z: fieldPos.z,
+          rxGain: 0,
+          protocol: String(bs?.protocol ?? ''),
+          txPower: Number(params?.txPower ?? 0) || 0,
+          noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
+          band: String(params?.band ?? ''),
+          radioConfig: {
+            txPower: Number(params?.txPower ?? 0) || 0,
+            powerUnit: String(params?.powerUnit ?? 'dbm'),
+            noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
+            band: String(params?.band ?? ''),
+            duplex: {
+              isTdd: !!params?.duplex?.isTdd,
+              isFdd: !!params?.duplex?.isFdd,
+              tddParam: params?.duplex?.tddParam ?? undefined,
+              fddParam: params?.duplex?.fddParam ?? undefined,
+            },
+          },
+        } as any);
+      }
+    }
+
+    for (const ap of defaultAp) {
+      const before = new Set((this.fieldDomainStore.snapshot?.existingBs ?? []).map((r: any) => r.id));
+      await this.spawnExistingBsFromHistory(
+        { ...ap, protocol: ap?.protocol ?? 'Wi-Fi' },
+        'ground'
+      );
+      const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.existingBs ?? []);
+      if (addedId) {
+        const fieldPos = this.historyPositionToFloorRow(ap?.position);
+        const params = ap?.params ?? {};
+        const wifiDefaults = getWifiExistingBsFieldDefaults();
+        this.fieldDomainStore.updateExistingBs(addedId, {
+          ...wifiDefaults,
+          x: fieldPos.x,
+          y: fieldPos.y,
+          z: fieldPos.z,
+          rxGain: 0,
+          protocol: String(ap?.protocol ?? wifiDefaults.protocol ?? 'Wi-Fi'),
+          antennaName: 'WiFi AP',
+          txPower: Number(params?.txPower ?? wifiDefaults.radioConfig?.txPower ?? 0) || 0,
+          noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
+          band: String(params?.band ?? ''),
+          radioConfig: {
+            txPower: Number(params?.txPower ?? 0) || 0,
+            powerUnit: String(params?.powerUnit ?? 'dbm'),
+            noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
+            band: String(params?.band ?? ''),
+            duplex: {
+              isTdd: !!params?.duplex?.isTdd,
+              isFdd: !!params?.duplex?.isFdd,
+              tddParam: params?.duplex?.tddParam ?? undefined,
+              fddParam: params?.duplex?.fddParam ?? undefined,
+            },
+          },
+        } as any);
+      }
+    }
+
+    for (const ris of defaultRis) {
+      const before = new Set((this.fieldDomainStore.snapshot?.intelligentPanels ?? []).map((r: any) => r.id));
+      const fieldPos = this.historyPositionToFloorRow(ris?.position);
+      await this.spawnRISAt(fieldPos.world, 'ground');
+      const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.intelligentPanels ?? []);
+      if (addedId) {
+        const risId = Number(ris?.risId ?? ris?.risID ?? 0) || 0;
+        const profileId = Number(ris?.profileId ?? ris?.profileID ?? 0) || 0;
+        this.fieldDomainStore.updateIntelligentPanel(addedId, {
+          x: fieldPos.x,
+          y: fieldPos.y,
+          z: fieldPos.z,
+          position: { x: fieldPos.x, y: fieldPos.y, z: fieldPos.z },
+          risId,
+          risID: risId,
+          profileId,
+          profileID: profileId,
+          insHorizontal: Number(ris?.insHorizontal ?? 0) || 0,
+          insVertical: Number(ris?.insVertical ?? 0) || 0,
+          installHorizontalAngle: Number(ris?.insHorizontal ?? 0) || 0,
+          installVerticalAngle: Number(ris?.insVertical ?? 0) || 0,
+        } as any);
+      }
+    }
+
+    for (const obstacle of obstacleList) {
+      const fieldPos = this.historyPositionToFloorRow(obstacle?.position);
+      const materialId = Number(obstacle?.materialId ?? this.BUILDING_DEFAULT_MATERIAL_ID);
+      const materialName = this.resolveHistoryObstacleMaterialName(materialId);
+      const patch = {
+        x: fieldPos.x,
+        y: fieldPos.y,
+        startHeight: fieldPos.z,
+        length: Number(obstacle?.obstWidth ?? 0) || 0,
+        width: Number(obstacle?.obstLength ?? 0) || 0,
+        height: Number(obstacle?.obstHeight ?? 0) || 0,
+        angle: Number(obstacle?.angle ?? 0) || 0,
+        materialId,
+        material: materialName,
+        materialName,
+        color: String(obstacle?.color ?? '#73805c'),
+      } as any;
+
+      const shapeMap: Record<string, string> = {
+        '0': 'box',
+        '1': 'sphere',
+        '2': 'cylinder',
+      };
+      const shapeKey = String(obstacle?.shape ?? '0');
+      const before = new Set((this.fieldDomainStore.snapshot?.obstacles ?? []).map((r: any) => r.id));
+      this.spawnObstaclePrimitiveAt(shapeMap[shapeKey] ?? 'box', fieldPos.world, 'ground');
+      const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.obstacles ?? []);
+      if (addedId) {
+        this.fieldDomainStore.updateObstacle(addedId, patch);
+      }
+    }
+    } finally {
+      this.isApplyingFieldStoreToScene = false;
+    }
+
+    this.syncFieldRowsToScene(this.fieldDomainStore.snapshot);
+    console.log('[EditScene][HistoryRestore] done', {
+      existingBs: this.fieldDomainStore.snapshot?.existingBs?.length ?? 0,
+      intelligentPanels: this.fieldDomainStore.snapshot?.intelligentPanels?.length ?? 0,
+    });
+  }
+
   private collectExecutionInputs(): BaseTaskPayloadBuilderInput {
     const snapshot = this.fieldDomainStore.snapshot;
     console.log('[BS_POLLUTION][snapshotAtCollectStart]', {
@@ -18410,8 +20538,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       sceneBuildingCount,
     });
 
-    // Task metadata
-    const taskId = this.buildPhase1TaskId();
+    // Task metadata（已儲存過則用 storedTaskId；新建專案首次 create 前為空字串）
+    const taskId = this.storedTaskId ?? '';
     const sessionId = this.resolvePhase1SessionId();
     const now = new Date();
     const createTime = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
@@ -18458,22 +20586,23 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const observeList = Array.isArray(snapshot.observes) ? snapshot.observes : [];
     const zoneList = Array.isArray(snapshot.zones) ? snapshot.zones : [];
+    const regionalDivisionRows = Array.isArray(snapshot.regionalDivisions)
+      ? snapshot.regionalDivisions
+      : [];
+    const subfieldRows = Array.isArray(snapshot.subfields) ? snapshot.subfields : [];
 
     const risSource = snapshot.intelligentPanels ?? [];
     console.log('[RIS_STORE]', risSource);
 
-    const subfieldList = [...observeList, ...zoneList].map((item: any, idx: number) => ({
-      id: item?.id ?? `subfield_${idx + 1}`,
-      ...item,
-    }));
-
-    const pathLossModelId = safeNumberOr(
-      (snapshot as any)?.pathLossModelId,
-      SIMULATION_SEED_FALLBACK.pathLossModelId
+    const networkType = normalizeProjectNetworkType(fs.networkType);
+    const defaultPathLossModel = normalizeDefaultPathLossModel(
+      fs.defaultPathLossModel,
+      networkType
     );
+    const pathLossModelId = primaryPathLossModelId(defaultPathLossModel);
 
-    // Zone rows -> payload.field.regionalDivision[]
-    const fieldRegionalDivision = zoneList.map((zone: any, idx: number) => {
+    // Legacy zone rows fallback only. New API source is snapshot.regionalDivisions.
+    const legacyZoneRegionalDivision = zoneList.map((zone: any, idx: number) => {
       const x = safeNumberOr(zone?.x, 0);
       const y = safeNumberOr(zone?.y, 0);
       const length = safeNumberOr(zone?.length, 0);
@@ -18496,15 +20625,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return {
         color: zoneColor,
         pathLossModel: {
-          ID: baseModelId,
+          id: baseModelId,
         },
-        regionID: zone?.seq ?? idx + 1,
+        regionId: zone?.seq ?? idx + 1,
+        floorId: 1,
         shape: {
-          ID: 2,
+          id: 2,
           radius: 0,
           rotateAngle,
           rotateCenter: [x, y],
-          // un-rotated rectangle vertices (backend uses rotateAngle/rotateCenter separately)
           vertices: [
             [x - halfL, y - halfW],
             [x + halfL, y - halfW],
@@ -18514,8 +20643,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         },
       };
     });
+    const fieldRegionalDivision =
+      regionalDivisionRows.length > 0
+        ? serializeRegionalDivisionPayloadRows(regionalDivisionRows, {
+            fallbackPathLossModelId: pathLossModelId,
+          })
+        : legacyZoneRegionalDivision;
+    const fieldSubfieldList = serializeSubfieldPayloadRows(subfieldRows);
 
-    const evaluationFunc = {
+    const evaluationFunc = normalizeEvaluationFuncForApi({
       field: {
         coverage: { activate: true, ratio: SIMULATION_SEED_FALLBACK.coverageRatio },
         rsrp: { activate: true, ratio: [fs.rsrpThreshold] },
@@ -18531,7 +20667,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         throughputByRsrp: { activate: false, ratio: [SIMULATION_SEED_FALLBACK.ueTpByRsrpRatio] },
       },
       subfield: [],
-    };
+    });
 
     if ((window as any).__dbgBuildingReproject === true) {
       this.clearBuildingReprojectDebug();
@@ -18682,14 +20818,18 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       console.warn('[Building][SourceAudit][single] no building mesh found in scene');
     }
 
+    const userPlacedObstacles = (snapshot.obstacles || []).filter((row: any) =>
+      this.isUserPlacedObstacleRow(row)
+    );
+
     // Field data：場域設定欄位完全來自 fieldSettingsState
     const fieldData = {
-      obstacles: snapshot.obstacles || [],
+      obstacles: userPlacedObstacles,
       existingBs: snapshot.existingBs || [],
       intelligentPanels: risSource,
       risList: risSource.map((r: any) => ({
-        risID: safeNumberOr(r.risID ?? r.risId, 0),
-        profileID: safeNumberOr(r.profileID ?? r.profileId, 0),
+        risID: r.risID ?? r.risId ?? null,
+        profileID: r.profileID ?? r.profileId ?? null,
         position: [
           safeNumberOr(r.x ?? r.position?.x, 0),
           safeNumberOr(r.y ?? r.position?.y, 0),
@@ -18703,6 +20843,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       ue: snapshot.ueList || [],
       zones: snapshot.zones || [],
       observe: snapshot.observes || [],
+      regionalDivisions: regionalDivisionRows,
+      subfields: subfieldRows,
       projectName: fs.projectName || this.sceneName || 'Untitled Project',
       length: fs.length,
       width: fs.width,
@@ -18710,8 +20852,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       cutHeights: finalCutHeights,
       heatmapGrid: fs.heatmapGrid,
       heatmapGridMeters,
-      networkType: fs.networkType,
+      networkType,
+      defaultPathLossModel,
       band: fs.band,
+      wifiBand: fs.wifiBand,
       rsrpThreshold: fs.rsrpThreshold,
       sinrThreshold: fs.sinrThreshold,
       ueList: ueListNormalized.map(ue => ({
@@ -18720,8 +20864,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         z: ue.z,
         rxGain: ue.rxGain
       })),
-      buildingRows: (snapshot.obstacles || []).filter((row: any) => row?.shape === 'building'),
-      buildingMeshes: sceneBuildingMeshes,
+      // OSM buildings → buildingMeshes + mapSource bbox (not in obstacleList / basicRows).
+      buildingRows: [],
+      buildingMeshes:
+        fs.fieldMapSource === 'gis' ? sceneBuildingMeshes : [],
     };
 
     const mapContext = {
@@ -18783,7 +20929,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       createTime,
       evaluationFunc,
       pathLossModelId,
-      lteBand: SIMULATION_SEED_FALLBACK.lteBand,
+      lteBand: fs.band || SIMULATION_SEED_FALLBACK.lteBand,
+      wifiBand: fs.wifiBand,
       duplex: SIMULATION_SEED_FALLBACK.duplex,
       coverageRatio: planning.coverageRatio,
       ueCoverageRatio: planning.ueCoverageRatio,
@@ -18831,12 +20978,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       ueRxGain: '[]',
       useUeCoordinate: 0,
       zValue: finalCutHeights,
-      subfieldList,
+      subfieldList: fieldSubfieldList,
       field: {
         ...((TASK_PAYLOAD_MOCK_DEFAULTS as any)?.field || {}),
+        defaultPathLossModel,
         regionalDivision: fieldRegionalDivision,
+        subfieldList: fieldSubfieldList,
       },
-      defaultPathLossModel: pathLossModelId,
       regionalDivision: fieldRegionalDivision,
     };
 
@@ -18865,6 +21013,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       projectName: input.basicField.projectName,
       networkType: input.basicField.networkType,
       band: input.basicField.band,
+      wifiBand: input.basicField.wifiBand,
       length: input.basicField.length,
       width: input.basicField.width,
       height: input.basicField.height,
@@ -18893,7 +21042,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       ueCount: fieldData.ue.length,
       useUeCoordinate,
       zValue: finalCutHeights,
-      subfieldCount: subfieldList.length,
+      regionalDivisionCount: fieldRegionalDivision.length,
+      subfieldCount: fieldSubfieldList.length,
       widthMeters: fs.length,
       heightMeters: fs.width,
       altitudeMeters: fs.height
@@ -19011,7 +21161,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private extractProgressValue(res: any): number | null {
-    const n = Number(res?.progress);
+    const n = Number(
+      res?.progress ??
+      res?.data?.progress ??
+      res?.result?.progress
+    );
     return Number.isFinite(n) ? n : null;
   }
 
@@ -19042,6 +21196,10 @@ private analyzeCompleteCalcResult(completeRes: any): {
     return { protocolKey, unAchieved, unAchievedObj, unusedRis };
   }
 
+  private isSimulationProgressComplete(progress: number | null): boolean {
+    return progress === 100 || progress === 1;
+  }
+
   private async pollSimulationProgress(
     taskId: string,
     sessionId: string
@@ -19049,7 +21207,6 @@ private analyzeCompleteCalcResult(completeRes: any): {
     const maxAttempts = 40;
     const intervalMs = 3000;
     const requestTimeoutMs = 10000;
-    const url = `${environment.apiUrl}/son/progress/${encodeURIComponent(taskId)}/${encodeURIComponent(sessionId)}`;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -19060,7 +21217,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
         });
 
         const res = await firstValueFrom(
-          this.http.get<any>(url).pipe(timeout(requestTimeoutMs))
+          this.resultApiService
+            .getProgress(taskId, sessionId)
+            .pipe(timeout(requestTimeoutMs))
         );
 
         console.log('[SIM_API_PHASE3][progress] request success', {
@@ -19072,14 +21231,24 @@ private analyzeCompleteCalcResult(completeRes: any): {
 
         const p = this.extractProgressValue(res);
 
-        if (p === 1) {
+        if (p === -1) {
+          throw new Error('Simulation progress reported error (progress: -1)');
+        }
+
+        const progressCompleted = this.isSimulationProgressComplete(p);
+        if (progressCompleted) {
           console.log('[SIM_API_PHASE3][progress] completed', {
             taskId,
             sessionId,
             attempt,
             progress: p,
           });
+          this.computeProgressPercent = 100;
           return 'completed';
+        }
+
+        if (p != null && p >= 0) {
+          this.computeProgressPercent = Math.min(95, Math.max(0, Math.round(p)));
         }
 
         console.log('[SIM_API_PHASE3][progress] pending', {
@@ -19135,6 +21304,73 @@ private analyzeCompleteCalcResult(completeRes: any): {
     throw new Error('Simulation progress polling timeout');
   }
 
+  private async fetchSimulationResults(taskId: string, sessionId: string): Promise<any> {
+    console.log('[SIM_API_PHASE3] fetching completeCalcResult + getHeatmap...');
+
+    const [completeRaw, heatmapRaw] = await Promise.all([
+      firstValueFrom(this.resultApiService.getCompleteCalcResult(taskId, sessionId)),
+      firstValueFrom(this.resultApiService.getHeatmap(taskId, sessionId)),
+    ]);
+
+    const normalized = normalizeCompleteCalcResultResponse(completeRaw);
+    const merged = mergeHeatmapIntoCompleteCalcResult(normalized, heatmapRaw);
+    this.resultProtocolOptions = resolveAvailableResultProtocols(merged);
+    this.resultProtocol = pickDefaultResultProtocol(this.resultProtocolOptions);
+    this.distMode = 'sinr';
+    this.heatmapMode = 'sinr';
+    this.heatmapCurrentMode = 'sinr';
+    this.allowHeatmapExtractedRangeSync = true;
+    this.resetCommittedRangesToDefaults();
+    this.syncBannerDynamicRangeFromMode('sinr');
+
+    console.log('[SIM_API_PHASE3][results merged]', {
+      taskId,
+      sessionId,
+      has5GOutput: !!merged?.['5GOutput'],
+      hasSinrMap: !!merged?.['5GOutput']?.sinrMap,
+      hasRsrpMap: !!merged?.['5GOutput']?.rsrpMap,
+      hasDlThroughputMap: !!merged?.['5GOutput']?.dlThroughputMap,
+      hasHeatmapPayload: !!merged?.heatmap,
+    });
+
+    return merged;
+  }
+
+  private async enterResultModeFromCompleteResult(completeRes: any): Promise<void> {
+    if (!completeRes) {
+      throw new Error('運算結果資料為空');
+    }
+
+    this.resultProtocolOptions = resolveAvailableResultProtocols(completeRes);
+    this.resultProtocol = pickDefaultResultProtocol(this.resultProtocolOptions);
+    this.distMode = 'sinr';
+    this.heatmapMode = 'sinr';
+    this.heatmapCurrentMode = 'sinr';
+    this.allowHeatmapExtractedRangeSync = true;
+    this.resetCommittedRangesToDefaults();
+    this.syncBannerDynamicRangeFromMode('sinr');
+    this.clearHeatmapRenderCache();
+
+    this.completeCalcResult = completeRes;
+    this.lastCompleteCalcResult = completeRes;
+    this.resultService.setResultData(completeRes as ResultApiResponse);
+
+    this.sliceHeightOptions = this.parseSliceHeightOptionsFromCompleteCalcResult(completeRes);
+    if (this.sliceHeightOptions.length > 0) {
+      const hasCurrent = this.sliceHeightOptions.includes(this.sliceHeight);
+      this.sliceHeight = hasCurrent ? this.sliceHeight : this.sliceHeightOptions[0];
+    }
+
+    const rendered = await this.renderBackendHeatmapFromCompleteCalcResult('sinr');
+    if (!rendered) {
+      console.warn('[HistoryResult] heatmap render failed; result panels still available');
+      this.isSimulationDone = true;
+    }
+
+    this.resultService.setResultMvp(RESULT_MVP_MOCK);
+    this.rightPanelType = null;
+  }
+
   /**
    * Run simulation API flow
    */
@@ -19144,6 +21380,21 @@ private analyzeCompleteCalcResult(completeRes: any): {
 
     try {
       console.log('[SIM_API_PHASE3][runSimulationApiFlow] START');
+
+      if (this.storedTaskId) {
+        console.log('[SIM_API_PHASE3] storeAsCopy before simulation flow');
+        try {
+          await this.executeStoreTask('storeAsCopy');
+        } catch (storeAsCopyErr) {
+          console.warn('[SIM_API_PHASE3] storeAsCopy failed, continuing simulation flow', {
+            message:
+              storeAsCopyErr instanceof Error ? storeAsCopyErr.message : String(storeAsCopyErr),
+            err: storeAsCopyErr,
+          });
+        }
+      } else {
+        console.warn('[SIM_API_PHASE3] skip storeAsCopy: no storedTaskId yet');
+      }
 
       // [BS_POLLUTION] Log snapshot: raw store state before any collection
       console.log('[BS_POLLUTION][snapshot]', {
@@ -19258,7 +21509,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
         demoPayloadUseUeCoordinateAfterClone: demoPayload?.useUeCoordinate,
       });
       // 規劃目標：「進行現有場域訊號模擬」=> selectedPlanningMode === 'current'
-      // 最終保底：確保 /son/simulation 的 simulation payload 一定是 isSimulation=true
+      // 最終保底：確保 /api/simulation 的 simulation payload 一定是 isSimulation=true
 
       const bfSim = input.basicField;
       const gridMetersSim =
@@ -19268,8 +21519,18 @@ private analyzeCompleteCalcResult(completeRes: any): {
       demoPayload.altitude = bfSim.height ?? 0;
       demoPayload.resolution = gridMetersSim;
       console.log('[SIM_RESOLUTION_CHECK] heatmapGrid:', bfSim.heatmapGrid, '-> gridMetersSim:', gridMetersSim, '-> demoPayload.resolution:', demoPayload.resolution);
-      demoPayload.mapProtocol = bfSim.networkType ?? demoPayload.mapProtocol;
-      demoPayload.lteBand = bfSim.band ?? demoPayload.lteBand;
+      demoPayload.mapProtocol = toStoreTaskMapProtocol(
+        bfSim.networkType ?? demoPayload.mapProtocol
+      );
+      const simulationNetworkType = normalizeProjectNetworkType(bfSim.networkType);
+      demoPayload.lteBand =
+        simulationNetworkType === 'WiFi'
+          ? ''
+          : (bfSim.band || demoPayload.lteBand || SIMULATION_SEED_FALLBACK.lteBand);
+      demoPayload.wifiBand =
+        simulationNetworkType === '5G'
+          ? ''
+          : ((bfSim as any).wifiBand || demoPayload.wifiBand || '2.4GHz');
       demoPayload.taskName =
         input.taskMeta.task_name || bfSim.projectName || demoPayload.taskName;
       demoPayload.zValue = JSON.stringify(
@@ -19584,7 +21845,8 @@ private analyzeCompleteCalcResult(completeRes: any): {
           antennaName: r?.antenna?.antennaName ?? null,
         })));
 
-        const sourceRows = toBsSourceRows(existingBsRows);
+        const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(existingBsRows);
+        const sourceRows = toBsSourceRows(cellularRows);
 
         console.log('[BS_POLLUTION][sourceRowsBuilt]', {
           existingBsRows: existingBsRows.map((r: any) => ({
@@ -19602,38 +21864,51 @@ private analyzeCompleteCalcResult(completeRes: any): {
           })),
         });
 
-        if (sourceRows.length > 0) {
-          demoPayload.defaultBs = serializeBsPositionsToLegacy(sourceRows);
-          demoPayload.defaultBsAnt = serializeBsAntennaToLegacy(sourceRows);
-          console.log('[BS_POLLUTION][afterSerializeBsPositions]', {
-            sourceRowsCount: sourceRows.length,
-            sourceRows: sourceRows.map((r: any) => ({
-              id: r?.id,
-              name: r?.name,
-              x: r?.x,
-              y: r?.y,
-              z: r?.z,
-            })),
-            defaultBs: demoPayload.defaultBs,
-            defaultBsAnt: demoPayload.defaultBsAnt,
-          });
+        if (existingBsRows.length > 0) {
+          if (sourceRows.length > 0) {
+            demoPayload.defaultBs = serializeBsPositionsToLegacy(sourceRows);
+            demoPayload.defaultBsAnt = serializeBsAntennaToLegacy(sourceRows);
+            console.log('[BS_POLLUTION][afterSerializeBsPositions]', {
+              sourceRowsCount: sourceRows.length,
+              sourceRows: sourceRows.map((r: any) => ({
+                id: r?.id,
+                name: r?.name,
+                x: r?.x,
+                y: r?.y,
+                z: r?.z,
+              })),
+              defaultBs: demoPayload.defaultBs,
+              defaultBsAnt: demoPayload.defaultBsAnt,
+            });
+          }
 
-          // [BS_POLLUTION] Log C: before buildBsListDefaultBsFromRows
+          // [BS_POLLUTION] Log C: before bs/ap list partition
           console.log('[BS_POLLUTION][beforeBuildBsList]', {
             existingBsRowsCount: existingBsRows.length,
-            sourceRowsCount: sourceRows.length,
+            cellularCount: cellularRows.length,
+            wifiCount: wifiRows.length,
             existingBsRows: existingBsRows.map((r: any) => ({ id: r?.id, x: r?.x, y: r?.y, z: r?.z })),
           });
-          const _bsListBuilt = buildBsListDefaultBsFromRows(existingBsRows);
-          // [BS_POLLUTION] Log C: after buildBsListDefaultBsFromRows
+          demoPayload.bsList = normalizeStoreTaskBsList(
+            buildStoreTaskBsListV2(cellularRows, { planningMode: false }),
+            { planningMode: false }
+          );
+          demoPayload.apList = normalizeStoreTaskApList(
+            buildStoreTaskApListV2(wifiRows, { planningMode: false }),
+            { planningMode: false }
+          );
+          // [BS_POLLUTION] Log C: after bs/ap list partition
           console.log('[BS_POLLUTION][afterBuildBsList]', {
-            builtCount: _bsListBuilt.length,
-            builtRows: _bsListBuilt.map((bs: any) => ({ ID: bs?.ID, position: bs?.position })),
+            cellularCount: cellularRows.length,
+            wifiCount: wifiRows.length,
+            builtBsCount: demoPayload.bsList?.defaultBs?.length ?? 0,
+            builtApCount: demoPayload.apList?.defaultAp?.length ?? 0,
+            builtRows: (demoPayload.bsList?.defaultBs ?? []).map((bs: any) => ({
+              id: bs?.id,
+              position: bs?.position,
+              band: bs?.params?.band,
+            })),
           });
-          demoPayload.bsList = {
-            ...(demoPayload.bsList ?? {}),
-            defaultBs: _bsListBuilt,
-          };
 
           console.log('[VERIFY][bsList.defaultBs rebuilt from rows]', (demoPayload.bsList.defaultBs ?? []).map((bs: any) => ({
             ID: bs?.ID,
@@ -19661,7 +21936,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
             defaultBsAnt: demoPayload.defaultBsAnt,
           });
           console.log('[PATCH6][ExistingBsPositionInjected]', {
-            existingBsCount: sourceRows.length,
+            existingBsCount: existingBsRows.length,
+            cellularCount: cellularRows.length,
+            wifiCount: wifiRows.length,
             defaultBs: demoPayload.defaultBs,
             defaultBsAnt: demoPayload.defaultBsAnt,
             bsListDefaultBs: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => ({
@@ -19881,16 +22158,11 @@ private analyzeCompleteCalcResult(completeRes: any): {
         evaluationFunc: demoPayload.evaluationFunc,
         duplex: demoPayload.duplex,
         lteBand: demoPayload.lteBand,
+        wifiBand: demoPayload.wifiBand,
         pathLossModelId: demoPayload.pathLossModelId,
       });
 
       const originalTaskId = demoPayload.task_meta.taskid || demoPayload.task_meta.task_id || '';
-
-      // storeTask should use empty taskid first, then overwrite from response before simulation
-      demoPayload.taskid = '';
-      if (demoPayload.task_meta) {
-        demoPayload.task_meta.taskid = '';
-      }
 
       console.log('[SIM_API_PHASE3][payload ready]', {
         taskid: demoPayload.taskid || demoPayload.task_meta.taskid,
@@ -19901,7 +22173,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       });
 
       // ===== [PHASE8][FINAL_REQUEST_DEBUG] =====
-      // Final gate before /son/storeTask: inspect obstacle/RIS consistency from modal(rows) -> builder -> final request.
+      // Final gate before /api/storeTask: inspect obstacle/RIS consistency from modal(rows) -> builder -> final request.
       const normalizeRisFromModalRows = (rows: any[] = []) =>
         (rows || []).map((row: any) => ({
           risID: Number(row?.risID ?? row?.risId),
@@ -20067,7 +22339,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       }
 
       // ===== [LEGACY_FLAGS_INJECT][FINAL] =====
-      // 將 evaluationFunc 映射到 /son/simulation 會吃的 legacy flags
+      // 將 evaluationFunc 映射到 /api/simulation 會吃的 legacy flags
       // 目標：避免 Patch 4 被 DBG gate 擋住導致 legacy flags 與 evaluationFunc 脫鉤
       try {
         const finalPayload: any = demoPayload;
@@ -20266,22 +22538,32 @@ private analyzeCompleteCalcResult(completeRes: any): {
       });
       // ===== [/PAYLOAD_FINAL_BRIDGE] =====
 
-      // ===== [SUBFIELD_PAYLOAD_FINAL] Phase 4: final subfieldList from snapshot.subfields via serializer =====
-      // Overrides Phase 2 bridge (builtPayload.subfieldList from observes+zones).
-      // snapshot.subfields contains real rectangle geometry written by Phase 3 observe spawn.
-      demoPayload.subfieldList = serializeSubfieldPayloadRows(
+      // ===== [FIELD_REGION_PAYLOAD_FINAL] Final v2 field regions from store rows =====
+      // regionalDivision is for pathloss; subfieldList is only for observation/statistics.
+      const finalRegionalDivision = serializeRegionalDivisionPayloadRows(
+        this.fieldDomainStore.snapshot?.regionalDivisions ?? [],
+        { fallbackPathLossModelId: Number(demoPayload.pathLossModelId ?? 1) }
+      );
+      const finalSubfieldList = serializeSubfieldPayloadRows(
         this.fieldDomainStore.snapshot?.subfields ?? []
       );
-      console.log('[SUBFIELD_PAYLOAD_FINAL]', {
+      demoPayload.subfieldList = finalSubfieldList;
+      demoPayload.field = {
+        ...(demoPayload.field && typeof demoPayload.field === 'object' ? demoPayload.field : {}),
+        regionalDivision: finalRegionalDivision,
+        subfieldList: finalSubfieldList,
+      };
+      console.log('[FIELD_REGION_PAYLOAD_FINAL]', {
+        storeRegionalDivisions: this.fieldDomainStore.snapshot?.regionalDivisions ?? [],
         storeSubfields: this.fieldDomainStore.snapshot?.subfields ?? [],
-        finalSubfieldList: demoPayload.subfieldList,
+        finalRegionalDivision,
+        finalSubfieldList,
       });
-      // ===== [/SUBFIELD_PAYLOAD_FINAL] =====
+      // ===== [/FIELD_REGION_PAYLOAD_FINAL] =====
 
-      // Step 3: POST storeTask
+      // Step 3: 使用 storeAsCopy 回傳的 taskId（不再額外 POST storeTask，避免 action=create）
       // 最終保底：selectedPlanningMode=current 的「現有場域訊號模擬」一定要是 isSimulation=true
       demoPayload.isSimulation = true;
-      console.log('[SIM_API_PHASE3] Calling storeTask...');
       console.log('[DBG][ONLY_REAL_BS_POSITION][FINAL_PAYLOAD_CHECK]', {
         enabled: DBG_ONLY_REAL_BS_POSITION,
         taskid: demoPayload?.taskid,
@@ -20335,9 +22617,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
         finalUseUeCoordinate: demoPayload?.useUeCoordinate ?? null,
         taskid: demoPayload?.taskid ?? null,
       });
-      console.log('[SIM_FLOW_STAGE]', 'before-store-task');
+      console.log('[SIM_FLOW_STAGE]', 'before-simulation-taskid');
 
-      // ===== [PAYLOAD_SOURCE_AUDIT] builtPayload vs demoPayload before postStoreTask =====
+      // ===== [PAYLOAD_SOURCE_AUDIT] builtPayload vs demoPayload before simulation =====
       console.log('[PAYLOAD_SOURCE_AUDIT]', {
         // --- subfieldList ---
         builtSubfieldList: (builtPayload as any)?.subfieldList ?? 'NOT_IN_BUILDER',
@@ -20392,12 +22674,11 @@ private analyzeCompleteCalcResult(completeRes: any): {
         mapNameFromMock: demoPayload?.mapName === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.mapName,
         mapImageFromMock: demoPayload?.mapImage === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.mapImage,
 
-        // --- postStoreTask variable ---
-        actualArgIsDemo: true, // postStoreTask(demoPayload) — always demoPayload
+        actualArgIsDemo: true,
       });
       // ===== [/PAYLOAD_SOURCE_AUDIT] =====
 
-      // [BS_POLLUTION] Log D: final payload immediately before POST /son/storeTask
+      // [BS_POLLUTION] Log D: final payload immediately before POST /api/simulation
       console.log('[BS_POLLUTION][finalPayload]', {
         bsListDefaultBsCount: (demoPayload?.bsList?.defaultBs ?? []).length,
         bsListDefaultBsPositions: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => bs?.position),
@@ -20410,45 +22691,28 @@ private analyzeCompleteCalcResult(completeRes: any): {
         bsNoiseFigure: demoPayload?.bsNoiseFigure,
       });
 
-      console.log('[BS_POLLUTION][BEFORE_POST_STORE_TASK_EXACT]', {
+      console.log('[BS_POLLUTION][BEFORE_POST_SIMULATION_EXACT]', {
         taskid: demoPayload?.taskid,
         taskMetaTaskid: demoPayload?.task_meta?.taskid,
         sessionid: demoPayload?.sessionid,
-        createTime: demoPayload?.createTime,
+        storedTaskId: this.storedTaskId,
         defaultBs: demoPayload?.defaultBs,
         defaultBsAnt: demoPayload?.defaultBsAnt,
         bsListDefaultBsCount: demoPayload?.bsList?.defaultBs?.length,
-        bsListDefaultBsPositions: demoPayload?.bsList?.defaultBs?.map((b: any) => b?.position),
         txPower: demoPayload?.txPower,
         frequency: demoPayload?.frequency,
         bandwidth: demoPayload?.bandwidth,
       });
-      const storeTaskResp = await firstValueFrom(this.taskApiService.postStoreTask(demoPayload));
-      console.log('[SIM_API_PHASE3] storeTask response status:', storeTaskResp.status);
 
-      // Try to parse taskid from response
-      let finalTaskId = originalTaskId;
-      try {
-        const respBody = storeTaskResp.body;
-        if (respBody && typeof respBody === 'string') {
-          const parsed = JSON.parse(respBody);
-          if (parsed.taskid) {
-            finalTaskId = parsed.taskid;
-            console.log('[SIM_API_PHASE3] Extracted taskid from response:', finalTaskId);
-          }
-        }
-      } catch (parseErr) {
-        console.warn('[SIM_API_PHASE3] Could not parse taskid from storeTask response, using original', parseErr);
-      }
-
-      console.log('[SIM_API_PHASE3] Using taskid:', finalTaskId);
+      const finalTaskId = String(this.storedTaskId || originalTaskId || '').trim();
+      console.log('[SIM_API_PHASE3] Using taskid from storeAsCopy (single storeTask):', finalTaskId);
 
       demoPayload.taskid = finalTaskId;
       if (demoPayload.task_meta) {
         demoPayload.task_meta.taskid = finalTaskId;
       }
 
-      // Phase 5 — last gate before /son/simulation: obstacleInfo must match builder + tuple-kind breakdown.
+      // Phase 5 — last gate before /api/simulation: obstacleInfo must match builder + tuple-kind breakdown.
       const simFinalObstacleRaw = demoPayload?.obstacleInfo;
       const simFinalTuples = parseObstacleInfoPipe(simFinalObstacleRaw);
       const simFinalClassified = simFinalTuples.reduce(
@@ -20506,11 +22770,21 @@ private analyzeCompleteCalcResult(completeRes: any): {
         defaultBs: (demoPayload as any).defaultBs,
         defaultBsAnt: (demoPayload as any).defaultBsAnt,
       });
-      console.log('[SIM_API_PHASE3] Calling simulation...');
-      const simulationResp = await firstValueFrom(this.simulationApiService.postSimulation(demoPayload));
-      console.log('[SIM_API_PHASE3] simulation response status:', simulationResp.status);
+      const finalSessionId =
+        demoPayload.sessionid ||
+        demoPayload.task_meta?.sessionid ||
+        input.taskMeta.sessionId ||
+        '';
 
-      const finalSessionId = demoPayload.task_meta.sessionid || input.taskMeta.sessionId || '';
+      console.log('[SIM_API_PHASE3] Calling simulation...');
+      const simulationResp = await firstValueFrom(
+        this.simulationApiService.postSimulation(demoPayload, {
+          taskId: finalTaskId,
+          sessionId: finalSessionId,
+          taskName: String(demoPayload.taskName ?? input.taskMeta.task_name ?? ''),
+        })
+      );
+      console.log('[SIM_API_PHASE3] simulation response status:', simulationResp.status);
 
 
       console.log('[SIM_API_PHASE3][progress] start', {
@@ -20518,19 +22792,11 @@ private analyzeCompleteCalcResult(completeRes: any): {
         sessionId: finalSessionId,
       });
 
-      const progressState = await this.pollSimulationProgress(
-        finalTaskId,
-        finalSessionId
-      );
+      await this.pollSimulationProgress(finalTaskId, finalSessionId);
 
-      // ===== STEP 3: GET completeCalcResult =====
-      console.log('[SIM_API_PHASE3] fetching completeCalcResult...');
+      const completeRes = await this.fetchSimulationResults(finalTaskId, finalSessionId);
 
-      const completeRes = await firstValueFrom(
-        this.resultApiService.getCompleteCalcResult(finalTaskId, finalSessionId)
-      );
-
-      console.log('[SIM_API_PHASE3] completeCalcResult received', completeRes);
+      console.log('[SIM_API_PHASE3] simulation results received', completeRes);
       if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][API] response received'); }
       const resp = completeRes;
       const output = resp?.['5GOutput'];

@@ -252,7 +252,7 @@
               type="button"
               (click)="onStartCompute()"
               [class.toolbar-btn--disabled]="!canStartCompute()"
-              [title]="!hasBaseStationForCompute() ? '請先放置至少 1 個基地台' : ''">
+              [title]="!hasBaseStationForCompute() ? '請先放置至少 1 個基站' : ''">
               開始運算
             </button>
 
@@ -262,6 +262,14 @@
               aria-label="運算結果"
               (click)="toggleResultMode()">
               運算結果
+            </button>
+
+            <button
+              class="toolbar-btn"
+              type="button"
+              [disabled]="isExportingGlb"
+              (click)="exportSceneAsGlb()">
+              {{ isExportingGlb ? '匯出中...' : '匯出 GLB' }}
             </button>
           </div>
 
@@ -704,7 +712,10 @@
             [class.right-panel--charts]="leftToolType === 'charts'">
             <app-edit-file-panel
               *ngIf="rightPanelType === 'file'"
-              (saveClick)="openSaveConfirm('edit-file')">
+              [exportBusy]="isExportingGlb"
+              [lastExportedGlbFileName]="lastExportedGlbFileName"
+              (saveClick)="openSaveConfirm('edit-file')"
+              (exportGlbClick)="exportSceneAsGlb()">
             </app-edit-file-panel>
 
             <app-edit-task-panel

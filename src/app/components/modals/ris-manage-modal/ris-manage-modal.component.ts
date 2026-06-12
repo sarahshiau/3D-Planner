@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
 import { Subject, take, finalize, switchMap, takeUntil, firstValueFrom } from 'rxjs';
-import { RisListRow } from '../../../models/ris.model';
+import { RisApi, RisListRow, RisMaterialOption } from '../../../models/ris.model';
 import { RisService } from '../../../services/ris.service';
 import { AlertService } from 'src/app/services/alert.service';
 import { RisAddSubmitPayload } from '../ris-add-modal/ris-add-modal.component';
@@ -26,6 +26,9 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   page = 1;
   pageSize = 8;
   loadingList = false;
+  loadingMaterials = false;
+  materialLoadError: string | null = null;
+  materialOptions: RisMaterialOption[] = [];
   errorMsg: string | null = null;
 
   // ===== [RIS][ADD][UI_STATE] =====
@@ -43,8 +46,10 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   openAdd(): void {
     if (!this.isCustom) return;
-    console.log('[RisManageModal] add clicked -> open add modal');
-    this.addOpen = true;
+    this.ensureMaterialsLoaded(() => {
+      console.log('[RisManageModal] add clicked -> open add modal');
+      this.addOpen = true;
+    });
   }
 
   closeAdd(): void {
@@ -54,10 +59,28 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   openEdit(row: RisListRow): void {
     if (!this.isCustom) return;
-    console.log('[RisManageModal] edit clicked -> open edit modal', row);
-    this.editTarget = row;
-    this.editingRow = row;
-    this.editOpen = true;
+    this.ensureMaterialsLoaded(() => {
+      const sourceRow = this.resolveEditSourceRow(row);
+      console.log('[RisManageModal] edit clicked -> open edit modal', { row, sourceRow });
+      this.editTarget = row;
+      this.editingRow = sourceRow;
+      this.editOpen = true;
+    });
+  }
+
+  /** 編輯表單需 API 原始欄位；列表列為格式化後的 RisListRow。 */
+  private resolveEditSourceRow(row: RisListRow): RisListRow | RisApi {
+    const id = Number(row?.id ?? 0);
+    if (Number.isFinite(id) && id > 0) {
+      const apiRow = this.risService.risApiCatalog.find((api) => {
+        const apiId = Number((api as { risID?: number; risId?: number }).risID ?? (api as { risId?: number }).risId ?? 0);
+        return apiId === id;
+      });
+      if (apiRow) {
+        return apiRow;
+      }
+    }
+    return row;
   }
 
   closeEdit(): void {
@@ -82,7 +105,8 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       type: draft?.type ?? '',
       freqMHz: `${frequency[0] ?? 0} ~ ${frequency[1] ?? 0}`,
       vendor: draft?.manufacturer ?? '',
-      material: draft?.material ?? '',
+      materialId: Number(draft?.materialId) || 0,
+      material: this.resolveMaterialLabel(draft?.materialId) ?? '',
       elementCount: Number(elementNumber[0] ?? 0) * Number(elementNumber[1] ?? 0),
       elementSizeMm: `${elementSize[0] ?? 0} x ${elementSize[1] ?? 0}`,
       avgPower: Number(draft?.risEnergy ?? 0),
@@ -164,14 +188,14 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
     // Transform draft to UpdateRisPayload (RisApi structure)
     const transformedPayload: any = {
-      risID: this.editTarget?.id || 0,
+      risId: this.editTarget?.id || 0,
       risName: payload.name || '',
       type: payload.type === '主動' ? 'Active' : 'Passive',
       frequency: [
         Number(payload.freqStartMHz) || 0,
         Number(payload.freqEndMHz) || 0,
       ],
-      material: payload.material || '',
+      materialId: Number(payload.materialId) || 0,
       manufacturer: payload.vendor || '',
       elementNumber: [
         Number(payload.elemCountX) || 0,
@@ -193,7 +217,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         next: () => {
           this.alertService.success('更新成功');
           this.closeEdit();
-          this.refreshList(); // this will GET /son/getRis/{session}
+          this.refreshList(); // this will GET /api/getRis/{session}
         },
         error: (err) => {
           this.errorMsg = `Failed to update RIS: ${err?.message || 'Unknown error'}`;
@@ -291,7 +315,81 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   onPresetChange(next: PresetType): void {
     this.preset = next;
     this.page = 1;
+    if (this.isCustom) {
+      this.loadMaterialOptions();
+    }
     this.refreshList();
+  }
+
+  private resolveMaterialLabel(materialId: number | string | undefined): string {
+    const id = Number(materialId);
+    if (!Number.isFinite(id) || id <= 0) return '';
+    return this.materialOptions.find((m) => m.id === id)?.label ?? '';
+  }
+
+  private syncMaterialOptionsFromService(): void {
+    this.materialOptions = this.risService.getMaterialOptionsSnapshot();
+  }
+
+  private loadMaterialOptions(): void {
+    if (this.loadingMaterials) return;
+
+    this.loadingMaterials = true;
+    this.materialLoadError = null;
+
+    this.risService
+      .loadRisMaterialFromApi()
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.syncMaterialOptionsFromService();
+          console.log('[RisManageModal] materials loaded:', this.materialOptions.length);
+        },
+        error: (err) => {
+          this.materialLoadError = err?.message ? `材質清單載入失敗：${err.message}` : '材質清單載入失敗';
+          this.materialOptions = [];
+          console.error('[RisManageModal] loadMaterialOptions error:', err);
+        },
+        complete: () => {
+          this.loadingMaterials = false;
+        },
+      });
+  }
+
+  private ensureMaterialsLoaded(onReady: () => void): void {
+    if (this.materialOptions.length > 0) {
+      onReady();
+      return;
+    }
+    if (this.loadingMaterials) {
+      this.alertService.info('材質清單載入中，請稍候');
+      return;
+    }
+
+    this.loadingMaterials = true;
+    this.materialLoadError = null;
+
+    this.risService
+      .loadRisMaterialFromApi()
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.syncMaterialOptionsFromService();
+          if (this.materialOptions.length > 0) {
+            onReady();
+          } else {
+            this.alertService.error('材質清單為空，無法開啟表單');
+          }
+        },
+        error: (err) => {
+          this.materialLoadError = err?.message ? `材質清單載入失敗：${err.message}` : '材質清單載入失敗';
+          this.alertService.error(this.materialLoadError);
+          console.error('[RisManageModal] ensureMaterialsLoaded error:', err);
+        },
+        complete: () => {
+          this.loadingMaterials = false;
+        },
+      });
   }
 
   prevPage(): void {
@@ -395,7 +493,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.alertService.success('刪除成功');
-          this.refreshList(); // triggers GET /son/getRis/{session}
+          this.refreshList(); // triggers GET /api/getRis/{session}
         },
         error: (err) => {
           console.error('[RisManageModal] delete error', err);

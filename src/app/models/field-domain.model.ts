@@ -23,8 +23,9 @@ export interface ExistingBsPlacementConfig {
 }
 
 export interface ExistingBsDuplexTddParam {
-  dl: { frameRatio: number; frequency: number; bandwidth: string; scs: string; mcsTable: string; mimo: number };
-  ul: { frameRatio: number; frequency: number; bandwidth: string; scs: string; mcsTable: string; mimo: number };
+  frameRatio?: number;
+  dl: { frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
+  ul: { frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
 }
 
 export interface ExistingBsDuplexFddParam {

@@ -49,7 +49,7 @@
                                 type="button"
                                 (click)="activeConfigTab = 'radio'"
                                 [class.active]="activeConfigTab === 'radio'">
-                                基地台參數設定
+                                基站參數設定
                             </button>
                         </div>
                     </div>
@@ -240,16 +240,16 @@
                                                     </div>
                                                 </div>
 
-                                                <!-- Tab 2: 基地台參數設定 -->
+                                                <!-- Tab 2: 基站參數設定 -->
                                                 <div *ngIf="activeConfigTab === 'radio'" class="planning-tab-content radio-layout">
 
-                                                    <!-- 基地台參數設定：標題獨立置於內容上方 -->
+                                                    <!-- 基站參數設定：標題獨立置於內容上方 -->
                                                     <div class="radio-settings-panel">
-                                                        <div class="radio-settings-title">基地台參數設定</div>
+                                                        <div class="radio-settings-title">基站參數設定</div>
 
                                                         <div class="radio-settings-body">
 
-                                                            <!-- 每個發射源服務行動終端數量上限：改成基地台參數設定內的第一個項目 -->
+                                                            <!-- 每個發射源服務行動終端數量上限：改成基站參數設定內的第一個項目 -->
                                                             <div class="form-row">
                                                                 <label class="form-label">每個發射源服務行動終端數量上限</label>
                                                                 <div class="form-field">
@@ -481,9 +481,9 @@
                                                                 </div>
                                                             </div>
 
-                                                            <!-- 基地台價格 -->
+                                                            <!-- 基站價格 -->
                                                             <div class="form-row">
-                                                                <label class="form-label">基地台價格</label>
+                                                                <label class="form-label">基站價格</label>
                                                                 <div class="form-field">
                                                                     <div class="field-line">
                                                                         <input

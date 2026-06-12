@@ -1,9 +1,8 @@
 export interface PathLossModelApi {
   id: number;
   name: string;
-  chineseName: string;
   distancePowerLoss: number;
-  fieldLoss: number;
+  floorPenetrationLoss: number;
   property: 'default' | 'customized' | string;
   protocol?: string;
 }
@@ -11,9 +10,8 @@ export interface PathLossModelApi {
 export interface PathLossModelRow {
   id: number;
   name: string;
-  chineseName: string;
   distancePowerLoss: number;
-  fieldLoss: number;
+  floorPenetrationLoss: number;
   property: string;
   formula: string;
 }

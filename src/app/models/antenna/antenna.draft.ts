@@ -1,13 +1,15 @@
 export interface AntennaUpsertDraft {
   antennaID?: number;
-  name: string;
-  type: string;
+  antennaName: string;
+  antennaType: string;
   freqStartMHz: number;
   freqEndMHz: number;
   protocol: string;
-  port: number;
+  ports: number;
+  /** Port names from Excel B1; sent as JSON-stringified array in multipart `ports` */
+  portNames?: string[];
   model: string;
-  manufactor: string;
+  manufacturer: string;
   property: string;
   sha256sum?: string;
 }

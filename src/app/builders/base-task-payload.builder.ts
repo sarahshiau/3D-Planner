@@ -16,6 +16,15 @@ import {
 } from '../mocks/task-payload.mock';
 import { RisSerializerBuilder } from './ris-serializer.builder';
 import { ObstacleSerializerBuilder, type BuildingObstacleSkipRecord } from './obstacle-serializer.builder';
+import {
+  buildDefaultPathLossModelForNetwork,
+  normalizeDefaultPathLossModel,
+  normalizeProjectNetworkType,
+  primaryPathLossModelId,
+} from '../utils/default-path-loss-model.util';
+import { serializeRegionalDivisionPayloadRows } from './regional-division-payload.serializer';
+import { serializeSubfieldPayloadRows } from './subfield-payload.serializer';
+import { normalizeEvaluationFuncForApi } from './evaluation-func.serializer';
 
 export class BaseTaskPayloadBuilder {
   private readonly DEBUG_PAYLOAD = false;
@@ -66,13 +75,39 @@ export class BaseTaskPayloadBuilder {
       ef.field.coverage.ratio = this.safeRatio(fieldSource?.coverage?.ratio);
 
       ef.field.sinr.activate = !!fieldSource?.sinr?.enabled;
-      ef.field.sinr.ratio = this.safeRatio(fieldSource?.sinr?.ratio);
+      ef.field.sinr.ratio = fieldSource?.sinr?.enabled
+        ? [
+            {
+              areaRatio: this.safeRatio(fieldSource?.sinr?.ratio),
+              compliance: 'moreThan',
+              value: Number(fieldSource?.sinr?.threshold ?? 15),
+            },
+          ]
+        : [];
 
       ef.field.rsrp.activate = !!fieldSource?.rsrp?.enabled;
-      ef.field.rsrp.ratio = this.safeRatio(fieldSource?.rsrp?.ratio);
+      ef.field.rsrp.ratio = fieldSource?.rsrp?.enabled
+        ? [
+            {
+              areaRatio: this.safeRatio(fieldSource?.rsrp?.ratio),
+              compliance: 'moreThan',
+              value: Number(fieldSource?.rsrp?.threshold ?? -90),
+            },
+          ]
+        : [];
 
       ef.field.throughput.activate = !!fieldSource?.throughput?.enabled;
-      ef.field.throughput.ratio = this.safeRatio(fieldSource?.throughput?.ratio);
+      ef.field.throughput.ratio = fieldSource?.throughput?.enabled
+        ? [
+            {
+              areaRatio: this.safeRatio(fieldSource?.throughput?.ratio),
+              countRatio: this.safeRatio(fieldSource?.throughput?.ratio),
+              compliance: 'moreThan',
+              ULValue: 150,
+              DLValue: 200,
+            },
+          ]
+        : [];
     }
 
     if (applyUe) {
@@ -80,13 +115,34 @@ export class BaseTaskPayloadBuilder {
       ef.ue.coverage.ratio = this.safeRatio(ueSource?.coverage?.ratio);
 
       ef.ue.sinr.activate = !!ueSource?.sinr?.enabled;
-      ef.ue.sinr.ratio = this.safeRatio(ueSource?.sinr?.ratio);
+      ef.ue.sinr.ratio = ueSource?.sinr?.enabled
+        ? [
+            {
+              areaRatio: this.safeRatio(ueSource?.sinr?.ratio),
+              compliance: 'moreThan',
+              value: Number(ueSource?.sinr?.threshold ?? 15),
+            },
+          ]
+        : [];
 
       ef.ue.throughput.activate = !!ueSource?.throughput?.enabled;
-      ef.ue.throughput.ratio = this.safeRatio(ueSource?.throughput?.ratio);
+      ef.ue.throughput.ratio = ueSource?.throughput?.enabled
+        ? [
+            {
+              areaRatio: this.safeRatio(ueSource?.throughput?.ratio),
+              countRatio: this.safeRatio(ueSource?.throughput?.ratio),
+              compliance: 'moreThan',
+              ULValue: 150,
+              DLValue: 200,
+            },
+          ]
+        : [];
     }
 
-    return ef;
+    if (!ef.ue.throughputByDistance) ef.ue.throughputByDistance = { activate: false, ratio: [] };
+    if (!ef.ue.throughputByRsrp) ef.ue.throughputByRsrp = { activate: false, ratio: [] };
+
+    return normalizeEvaluationFuncForApi(ef) as typeof ef;
   }
 
   private buildLegacyPlanningFlags(input: BaseTaskPayloadBuilderInput): Record<string, any> {
@@ -176,6 +232,9 @@ export class BaseTaskPayloadBuilder {
     payload.width = this.asNumber(mapMeta.width, 0);
     payload.height = this.asNumber(mapMeta.height, 0);
     payload.altitude = this.asNumber(mapMeta.altitude, 0);
+    (payload as any).mapProtocol = this.asString((mapMeta as any).mapProtocol, this.asString((payload as any).mapProtocol, '5G'));
+    (payload as any).lteBand = this.asString((mapMeta as any).lteBand, this.asString((payload as any).lteBand, 'n78'));
+    (payload as any).wifiBand = this.asString((mapMeta as any).wifiBand, this.asString((payload as any).wifiBand, ''));
     payload.obstacleInfo = this.asString(
       (obstacleMeta as any).obstacleInfo,
       this.asString((payload as any).obstacleInfo, '')
@@ -269,6 +328,13 @@ export class BaseTaskPayloadBuilder {
         : [];
 
     const zValue = JSON.stringify(zValueArray);
+    const networkType = normalizeProjectNetworkType(input.basicField.networkType);
+    const lteBand = networkType === 'WiFi'
+      ? ''
+      : this.asString(input.basicField.band || defaults.lteBand, 'n78');
+    const wifiBand = networkType === '5G'
+      ? ''
+      : this.asString((input.basicField as any).wifiBand || defaults.wifiBand, '2.4GHz');
 
     return {
       width: this.asNumber(input.basicField.length, 0),
@@ -277,7 +343,8 @@ export class BaseTaskPayloadBuilder {
       mapName: this.asString(defaults.mapName, this.asString(STORETASK_SUCCESS_TEMPLATE.mapName, 'test_999')),
       mapImage: this.asString(defaults.mapImage || defaults.mapImageBase64, this.asString(STORETASK_SUCCESS_TEMPLATE.mapImage, '')),
       mapProtocol: this.asString(input.basicField.networkType || defaults.mapProtocol, '5G'),
-      lteBand: this.asString(input.basicField.band || defaults.lteBand, 'n79'),
+      lteBand,
+      wifiBand,
       geographicalNorth: this.asNumber(defaults.geographicalNorth, 0),
       resolution,
       zValue,
@@ -333,9 +400,14 @@ export class BaseTaskPayloadBuilder {
    */
   private buildRisSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
     const bf = input.basicField as any;
+    const fromPanels: IntelligentPanelFieldRow[] = Array.isArray(bf.intelligentPanels)
+      ? bf.intelligentPanels
+      : [];
     const fromRisList = Array.isArray(bf.risList) ? bf.risList : [];
     const panelRows: IntelligentPanelFieldRow[] =
-      fromRisList.length > 0
+      fromPanels.length > 0
+        ? fromPanels
+        : fromRisList.length > 0
         ? (fromRisList as any[]).map((item: any, idx: number) => {
             const pos = Array.isArray(item.position) ? item.position : [];
             const x = Number(pos[0] ?? item.x);
@@ -359,7 +431,7 @@ export class BaseTaskPayloadBuilder {
               installVerticalAngle: item.insVertical ?? 0,
             } as IntelligentPanelFieldRow;
           })
-        : (bf.intelligentPanels ?? []);
+        : [];
     const ris = this.risSerializer.serialize(panelRows);
     const candidateRis: any[] = [];
 
@@ -511,8 +583,8 @@ export class BaseTaskPayloadBuilder {
       beamMaxId: this.asNumber(defaults.beamMaxId, 0),
       evaluationFunc: dynamicEvaluationFunc,
       ...legacyPlanningFlags,
-      field: defaults.field || STORETASK_SUCCESS_TEMPLATE.field,
-      pathLossModelId: this.asNumber(defaults.pathLossModelId, 12),
+      field: this.buildFieldSection(input, defaults),
+      pathLossModelId: this.resolvePathLossModelId(input, defaults),
       subfieldList: this.asArray(defaults.subfieldList, this.asArray(STORETASK_SUCCESS_TEMPLATE.subfieldList, [])),
       optInfo: this.asRecord(defaults.optInfo, {}),
       mimoNumber: this.asString(defaults.mimoNumber, '[]'),
@@ -695,6 +767,63 @@ export class BaseTaskPayloadBuilder {
 
   private cloneTemplate<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  private buildFieldSection(input: BaseTaskPayloadBuilderInput, defaults: any): Record<string, unknown> {
+    const network = normalizeProjectNetworkType(input.basicField.networkType ?? defaults.mapProtocol);
+    const defaultPathLossModel = normalizeDefaultPathLossModel(
+      input.basicField.defaultPathLossModel ??
+        defaults?.field?.defaultPathLossModel ??
+        defaults?.defaultPathLossModel,
+      network
+    );
+
+    const baseField =
+      defaults?.field && typeof defaults.field === 'object'
+        ? { ...defaults.field }
+        : { ...(STORETASK_SUCCESS_TEMPLATE.field || {}) };
+
+    const pathLossModelId = this.resolvePathLossModelId(input, defaults);
+    const regionalRows = input.basicField.regionalDivisions ?? [];
+    const regionalDivision =
+      regionalRows.length > 0
+        ? serializeRegionalDivisionPayloadRows(regionalRows, { fallbackPathLossModelId: pathLossModelId })
+        : Array.isArray(baseField.regionalDivision)
+          ? baseField.regionalDivision
+          : [];
+
+    const subfieldRows = input.basicField.subfields ?? [];
+    const subfieldList =
+      subfieldRows.length > 0
+        ? serializeSubfieldPayloadRows(subfieldRows)
+        : Array.isArray(baseField.subfieldList)
+          ? baseField.subfieldList
+          : [];
+
+    return {
+      ...baseField,
+      defaultPathLossModel,
+      regionalDivision,
+      subfieldList,
+    };
+  }
+
+  private resolvePathLossModelId(input: BaseTaskPayloadBuilderInput, defaults: any): number {
+    const network = normalizeProjectNetworkType(input.basicField.networkType ?? defaults.mapProtocol);
+    const model = normalizeDefaultPathLossModel(
+      input.basicField.defaultPathLossModel ??
+        defaults?.field?.defaultPathLossModel ??
+        defaults?.defaultPathLossModel,
+      network
+    );
+    const primary = primaryPathLossModelId(model);
+    if (Number.isFinite(primary) && primary > 0) {
+      return primary;
+    }
+    if (defaults.pathLossModelId != null) {
+      return this.asNumber(defaults.pathLossModelId, 1);
+    }
+    return 1;
   }
 
   private normalizeEvaluationFunc(value: BuilderEvaluationFunc | undefined, fallbackSubfield: any[]): BuilderEvaluationFunc {

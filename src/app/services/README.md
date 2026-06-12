@@ -45,9 +45,9 @@
 
 | 檔案 | 方法 | API |
 |---|---|---|
-| `task-api.service.ts` | `postStoreTask(payload)` | POST `/son/storeTask` |
-| `simulation-api.service.ts` | `postSimulation(payload)` | POST `/son/simulation` |
-| `result-api.service.ts` | `getCompleteCalcResult(taskId, sessionId)` | GET `/son/completeCalcResult/:id/:sid` |
+| `task-api.service.ts` | `postStoreTask(payload)` | POST `/api/storeTask` |
+| `simulation-api.service.ts` | `postSimulation(payload)` | POST `/api/simulation` |
+| `result-api.service.ts` | `getCompleteCalcResult(taskId, sessionId)` | GET `/api/completeCalcResult/:id/:sid` |
 | `logout-api.service.ts` | — | 登出相關 |
 
 Content-Type 均為 `text/plain`（後端期望接收 JSON 序列化字串）。

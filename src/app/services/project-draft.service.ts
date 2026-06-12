@@ -5,6 +5,7 @@ import { CommittedMapData } from '../models/committed-map-data.model';
 export class ProjectDraftService {
   private committedMap: CommittedMapData | null = null;
   private projectMeta: any | null = null;
+  private historyDetailDraft: any | null = null;
   private projectName: string = '工業技術研究院 中興院區';
 
   setCommittedMap(data: CommittedMapData): void {
@@ -35,6 +36,16 @@ export class ProjectDraftService {
     return meta;
   }
 
+  setHistoryDetailDraft(data: any): void {
+    this.historyDetailDraft = data;
+  }
+
+  consumeHistoryDetailDraft(): any | null {
+    const data = this.historyDetailDraft;
+    this.historyDetailDraft = null;
+    return data;
+  }
+
   /**
    * 取得專案名稱
    * @returns 專案名稱，若未設定則返回預設值
@@ -55,6 +66,7 @@ export class ProjectDraftService {
 
   clear(): void {
     this.committedMap = null;
+    this.historyDetailDraft = null;
     this.projectName = '工業技術研究院 中興院區';
   }
 }

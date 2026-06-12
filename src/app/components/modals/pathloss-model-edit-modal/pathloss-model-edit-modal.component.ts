@@ -3,9 +3,8 @@ import { PathLossModelRow, UpdatePathLossModelPayload } from '../../../models/pa
 
 export interface PathlossEditDraft {
   name: string;
-  chineseName: string;
   distancePowerLoss: string;
-  fieldLoss: string;
+  floorPenetrationLoss: string;
   fileName?: string;
   file?: File | null;
 }
@@ -24,25 +23,20 @@ export class PathlossModelEditModalComponent {
 
   draft: PathlossEditDraft = {
     name: '',
-    chineseName: '',
     distancePowerLoss: '',
-    fieldLoss: '',
+    floorPenetrationLoss: '',
     fileName: '',
     file: null,
   };
 
-  // 顯示用
   selectedFileName = '';
   private selectedFile: File | null = null;
-
-  constructor() {}
 
   ngOnInit(): void {
     this.draft = {
       name: this.row?.name ?? '',
-      chineseName: this.row?.chineseName ?? '',
       distancePowerLoss: String(this.row?.distancePowerLoss ?? ''),
-      fieldLoss: String(this.row?.fieldLoss ?? ''),
+      floorPenetrationLoss: String(this.row?.floorPenetrationLoss ?? ''),
       fileName: '',
       file: null,
     };
@@ -92,9 +86,8 @@ export class PathlossModelEditModalComponent {
     const payload: UpdatePathLossModelPayload = {
       id: this.row.id,
       name: this.draft.name ?? this.row.name,
-      chineseName: this.draft.chineseName ?? this.row.chineseName,
       distancePowerLoss: Number(this.draft.distancePowerLoss ?? this.row.distancePowerLoss),
-      fieldLoss: Number(this.draft.fieldLoss ?? this.row.fieldLoss),
+      floorPenetrationLoss: Number(this.draft.floorPenetrationLoss ?? this.row.floorPenetrationLoss),
       property: this.row.property,
     };
     this.confirm.emit(payload);

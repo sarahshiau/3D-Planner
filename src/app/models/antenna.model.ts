@@ -18,7 +18,7 @@ export interface AntennaFromApi {
   antennaName: string;
   antennaType: string;
   protocol: string;
-  manufactor: string;
+  manufacturer: string;
   model: string;
   band: number[]; // [開始頻率, 結束頻率]
   availableFrequencies?: AntennaAvailableFrequency[];
@@ -31,7 +31,7 @@ export interface AntennaRow {
   type: string;      // 對應 antennaType
   network: string;   // 對應 protocol
   freqMHz: string;   // 由 [band0, band1] 轉換成 "band0 ~ band1"
-  vendor: string;    // 對應 manufactor
+  vendor: string;    // 對應 manufacturer
   model: string;
   count: number;
   availableFrequencies?: AntennaAvailableFrequency[];

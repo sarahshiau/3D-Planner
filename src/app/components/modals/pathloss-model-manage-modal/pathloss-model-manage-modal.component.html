@@ -47,7 +47,7 @@
           <tr>
             <th class="col-name">衰減模型名稱</th>
             <th class="col-distancePowerLoss">距離功率損耗係數</th>
-            <th class="col-fieldLoss">場域耗損係數</th>
+            <th class="col-floorPenetrationLoss">場域耗損係數</th>
             <th class="col-formula">衰減模型公式</th>
             <th class="col-edit" *ngIf="isCustom">編輯/刪除</th>
           </tr>
@@ -64,7 +64,7 @@
               <span *ngIf="r.__uiStatus === 'uploading'">Uploading… {{ r.name }}</span>
             </td>
             <td class="col-distancePowerLoss">{{ r.distancePowerLoss }}</td>
-            <td class="col-fieldLoss">{{ r.fieldLoss }}</td>
+            <td class="col-floorPenetrationLoss">{{ r.floorPenetrationLoss }}</td>
             <td class="col-formula">{{ r.formula }}</td>
 
             <td class="col-edit" *ngIf="isCustom">

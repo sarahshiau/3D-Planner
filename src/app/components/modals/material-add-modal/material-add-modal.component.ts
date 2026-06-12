@@ -48,10 +48,14 @@ export class MaterialAddModalComponent {
       this.alertService.info('材質衰減係數格式不正確');
       return;
     }
+    if (decayNum < 0) {
+      this.alertService.info('材質衰減係數不可小於 0');
+      return;
+    }
 
     const payload: AddMaterialPayload = {
       name: this.draft.name.trim(),
-      decayCoefficient: Number(this.draft.decay),
+      decayCoefficient: decayNum,
       property: 'customized',
     };
 

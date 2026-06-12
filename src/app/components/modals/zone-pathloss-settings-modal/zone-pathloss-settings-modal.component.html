@@ -40,7 +40,7 @@
                   [disabled]="isLoadingModels"
                 >
                   <option *ngFor="let model of models" [ngValue]="model">
-                    {{ model.chineseName }}
+                    {{ model.name }}
                   </option>
                 </select>
                 <div class="formula-text" *ngIf="modelLoadError">{{ modelLoadError }}</div>

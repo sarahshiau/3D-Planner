@@ -29,6 +29,8 @@ import {
 } from '@babylonjs/core';
 import { HighlightLayer } from '@babylonjs/core/Layers/highlightLayer';
 import '@babylonjs/loaders/glTF';
+import { GLTF2Export } from '@babylonjs/serializers/glTF';
+import '@babylonjs/serializers/glTF/2.0/Extensions';
 
 import { LeftToolType, RightPanelType } from '../EditScene/EditScene.component';
 import { PlanningModeCommittedEvent } from '../EditScene/components/panels/edit-task-panel/edit-task-panel.component';
@@ -48,6 +50,11 @@ import {
   ZoneFieldRow,
 } from 'src/app/models/field-domain.model';
 import { TASK_PAYLOAD_MOCK_DEFAULTS } from 'src/app/mocks/task-payload.mock';
+import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
+import {
+  normalizeProjectNetworkType,
+  ProjectNetworkType,
+} from 'src/app/utils/default-path-loss-model.util';
 
 type GoalMode = 'planning' | 'simulation';
 
@@ -163,8 +170,9 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     length: 0,
     width: 0,
     height: 0,
-    networkType: '5G' as '4G' | '5G',
+    networkType: '5G' as ProjectNetworkType,
     band: 'n79',
+    wifiBand: '2.4GHz',
     fieldMapSource: 'glb' as 'gis' | 'glb',
     cutHeights: ['0.5', '1.5', '3'] as [string, string, string],
     heatmapGrid: '1x1',
@@ -175,7 +183,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
   public primitiveShapes = [
     { id: 'box', label: '立方體', icon: 'assets/icons/square3Dbtn.png' },
-    { id: 'sphere', label: '球體', icon: 'assets/icons/circle3Dbtn.png' },
+    { id: 'cylinder', label: '圓柱體', icon: 'assets/icons/cylinder3Dbtn.png' },
   ];
 
   public landscapeShapes = [
@@ -183,7 +191,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
 
   public antennaShapes = [
-    { id: 'antenna_1', label: '基地台', icon: 'assets/icons/basestation3Dbtn.png' },
+    { id: 'antenna_1', label: '基站', icon: 'assets/icons/basestation3Dbtn.png' },
     { id: 'ris_panel', label: '智慧反射面板', icon: 'assets/icons/ris3Dbtn.png' },
     { id: 'antenna_placeable', label: '可放置基站位置', icon: 'assets/icons/candidateBs3Dbtn.png' },
     { id: 'ris_placeable', label: '可放置RIS位置', icon: 'assets/icons/candidateRis3Dbtn.png' },
@@ -252,7 +260,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       { id: 'delete', label: '刪除物件' },
       { id: 'duplicate', label: '複製物件' },
       { id: 'properties', label: '物件大小/位置設定' },
-      { id: 'bsParams', label: '基地台參數' },
+      { id: 'bsParams', label: '基站參數' },
     ],
     ris: [
       { id: 'enterScaleEdit', label: '進入縮放/編輯（Gizmo）' },
@@ -287,7 +295,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly modelAssets: Record<string, ModelAssetConfig> = {
     antenna: {
       fileName: 'das_antenna.glb',
-      label: '基地台',
+      label: '基站',
       kind: 'antenna',
       fieldCategory: 'existingBs',
       targetHeightM: 1.8,
@@ -409,16 +417,16 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       this.fieldSettingsState.projectName = name;
     }
 
-    const networkType = meta?.networkType;
-    if (networkType === '4G') {
-      this.fieldSettingsState.networkType = '4G';
-    } else if (networkType) {
-      this.fieldSettingsState.networkType = '5G';
-    }
+    this.fieldSettingsState.networkType = normalizeProjectNetworkType(meta?.networkType);
 
     const band = String(meta?.band ?? '').trim();
     if (band) {
       this.fieldSettingsState.band = band;
+    }
+
+    const wifiBand = String(meta?.wifiBand ?? '').trim();
+    if (wifiBand) {
+      this.fieldSettingsState.wifiBand = wifiBand;
     }
 
     this.fieldSettingsState.fieldMapSource = 'glb';
@@ -580,7 +588,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.phase4PendingItemId = resolvedKey;
 
-    if (resolvedKey === 'box' || resolvedKey === 'sphere') {
+    if (resolvedKey === 'box' || resolvedKey === 'cylinder') {
       this.placementMode = 'obstacle';
       return;
     }
@@ -663,7 +671,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     if (!this.hasBaseStationForCompute()) {
-      this.alertService.info('請先放置至少 1 個基地台');
+      this.alertService.info('請先放置至少 1 個基站');
       return;
     }
 
@@ -706,24 +714,84 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public async onRightSidebarExportProject(): Promise<void> {
-    await this.onExportProject();
+    await this.exportSceneAsGlb();
   }
 
+  public isExportingGlb = false;
+  public lastExportedGlbFileName: string | null = null;
+
+  public async exportSceneAsGlb(): Promise<void> {
+    if (this.isExportingGlb) return;
+
+    const scene = this.scene;
+    if (!scene) {
+      console.warn('[GLBmap][Export] abort: scene is null');
+      this.alertService.info('場景尚未就緒，無法匯出 GLB');
+      return;
+    }
+
+    this.isExportingGlb = true;
+    this.lastExportedGlbFileName = null;
+    const baseName = this.resolveExportBaseName();
+    const fileName = `${baseName}.glb`;
+
+    let restoreMaterials: (() => void) | null = null;
+    try {
+      await scene.whenReadyAsync();
+      restoreMaterials = prepareSceneMaterialsForGlbExport(scene);
+      console.log('[GLBmap][Export] GLBAsync start', { baseName });
+      const glb = await GLTF2Export.GLBAsync(scene, baseName, {
+        shouldExportNode: (node: any) => this.shouldExportNode(node),
+      });
+
+      const glbBlob = glb.glTFFiles[fileName] as Blob | undefined;
+      if (!glbBlob) {
+        throw new Error(`GLB blob missing for ${fileName}`);
+      }
+
+      this.downloadBlob(glbBlob, fileName);
+      this.lastExportedGlbFileName = fileName;
+      console.log('[GLBmap][Export] GLB download ready', { file: fileName });
+      this.alertService.success('GLB 匯出成功');
+    } catch (err) {
+      console.error('[GLBmap][Export] GLB failed', err);
+      this.alertService.error('GLB 匯出失敗，請稍後再試');
+    } finally {
+      restoreMaterials?.();
+      this.isExportingGlb = false;
+    }
+  }
+
+  /** @deprecated 保留給除錯；一般請使用 exportSceneAsGlb */
   public async onExportProject(): Promise<void> {
-    const payload = {
-      mode: 'glb',
-      fileName: this.glbFileName,
-      exportedAt: new Date().toISOString(),
-      fieldSettings: this.fieldSettingsState,
-      objects: this.fieldDomainStore.exportState(),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    await this.exportSceneAsGlb();
+  }
+
+  private resolveExportBaseName(): string {
+    const raw = this.fieldSettingsState?.projectName || this.glbFileName || 'glb-project';
+    return String(raw).replace(/\.glb$/i, '').replace(/\s+/g, '_').replace(/[\\/:*?"<>|]/g, '_').trim() || 'glb-project';
+  }
+
+  private downloadBlob(blob: Blob, filename: string): void {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${this.fieldSettingsState.projectName || 'glb-project'}_${Date.now()}.json`;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
     anchor.click();
+    anchor.remove();
     URL.revokeObjectURL(url);
+  }
+
+  private shouldExportNode(node: any): boolean {
+    const name = String(node?.name ?? '');
+
+    if (name.includes('signal_heat_ray')) return false;
+    if (name.toLowerCase().includes('gizmo')) return false;
+    if (name === 'glbmap_ground_picker') return false;
+    if (name.startsWith('glbmap_hl_')) return false;
+
+    return true;
   }
 
   public onExtraGlbPicked(event: Event): void {
@@ -1939,7 +2007,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    if (shapeId === 'box' || shapeId === 'sphere') {
+    if (shapeId === 'box' || shapeId === 'cylinder') {
       this.placePrimitive(shapeId, placementPosition);
     } else if (shapeId === 'tree') {
       await this.placeLandscape(placementPosition);
@@ -1966,17 +2034,17 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     this.clearPlacementMode();
   }
 
-  private placePrimitive(type: 'box' | 'sphere', position: Vector3): void {
+  private placePrimitive(type: 'box' | 'cylinder', position: Vector3): void {
     if (!this.scene) {
       return;
     }
 
     const sizeVec = this.scalePlacementVector(new Vector3(2.4, 2.4, 2.4));
     const size = sizeVec.x;
-    const owner = this.createEditableOwner('obstacle', type === 'box' ? '立方體' : '球體', position, sizeVec);
+    const owner = this.createEditableOwner('obstacle', type === 'box' ? '立方體' : '圓柱體', position, sizeVec);
     const mesh = type === 'box'
       ? MeshBuilder.CreateBox(`box_${Date.now()}`, { size }, this.scene)
-      : MeshBuilder.CreateSphere(`sphere_${Date.now()}`, { diameter: size }, this.scene);
+      : MeshBuilder.CreateCylinder(`cylinder_${Date.now()}`, { height: sizeVec.y, diameter: size }, this.scene);
 
     mesh.parent = owner;
     mesh.position.y = sizeVec.y * 0.5;
@@ -3425,7 +3493,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     const coveredUe = totalUe > 0 ? Math.max(1, Math.round(totalUe * 0.945)) : 0;
     const bsRows = [...state.existingBs, ...state.candidateBs].map((row, index) => ({
       bsId: `BS-${index + 1}`,
-      bsName: row.category === 'candidateBs' ? '候選基地台' : '既有基地台',
+      bsName: row.category === 'candidateBs' ? '候選基站' : '既有基站',
       servedUe: totalUe,
       avgThroughputMbps: 44.3,
       ulAvgRateMbps: 12.89,
@@ -3459,6 +3527,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       bsSubmission: {
         networkType: this.fieldSettingsState.networkType,
         band: this.fieldSettingsState.band,
+        wifiBand: this.fieldSettingsState.wifiBand,
         duplex: 'TDD',
         installableCount: state.candidateBs.length,
         existingCount: state.existingBs.length,
@@ -3468,7 +3537,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
         existingCount: state.intelligentPanels.length,
       },
       existingComponents: {
-        bs: state.existingBs.map((row) => ({ id: row.id, name: `基地台 ${row.seq}` })),
+        bs: state.existingBs.map((row) => ({ id: row.id, name: `基站 ${row.seq}` })),
         ris: state.intelligentPanels.map((row) => ({ id: row.id, name: `RIS ${row.seq}` })),
       },
       analysis: {
@@ -3545,7 +3614,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
             type: 'bar',
             unit: '',
             data: [
-              { label: '基地台', value: state.existingBs.length + state.candidateBs.length },
+              { label: '基站', value: state.existingBs.length + state.candidateBs.length },
               { label: 'RIS', value: state.intelligentPanels.length + state.candidateRis.length },
               { label: '終端', value: state.ueList.length },
               { label: '障礙物', value: state.obstacles.length },

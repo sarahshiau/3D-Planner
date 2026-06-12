@@ -6,9 +6,9 @@ import { environment } from 'src/environments/environment';
 export type LicenseFlags = {
   enable_add_delete: number;
   enable_ris: number;
-  enable_5G: number;
-  enable_WiFi: number;
-  enable_5GandWiFi: number;
+  enable_cellular: number;
+  enable_wifi: number;
+  enable_multi: number;
   enable_opt?: number;
   enable_weak_map?: number;
   enable_networkslice?: number;
@@ -20,22 +20,22 @@ export type LoginRequest = {
 };
 
 export type LoginResponse = {
-  session: string;
+  sessionId: string;
   license?: Partial<LicenseFlags>;
 };
 
 export type AuthState = {
   userId: string;
-  session: string;
+  sessionId: string;
   license: LicenseFlags;
 };
 
 const EMPTY_LICENSE: LicenseFlags = {
   enable_add_delete: 0,
   enable_ris: 0,
-  enable_5G: 0,
-  enable_WiFi: 0,
-  enable_5GandWiFi: 0,
+  enable_cellular: 0,
+  enable_wifi: 0,
+  enable_multi: 0,
 };
 
 const STORAGE_KEY = 'son_auth_state';
@@ -51,14 +51,14 @@ export class AuthService {
 
   login(payload: LoginRequest): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(
-      `${environment.apiUrl}/son/login`,
+      `${environment.apiUrl}/api/login`,
       JSON.stringify(payload),
       { headers: this.textPlainJsonHeaders() }
     ).pipe(
       tap((response) => {
         const state: AuthState = {
           userId: payload.id,
-          session: String(response?.session ?? ''),
+          sessionId: response.sessionId,
           license: this.normalizeLicense(response?.license),
         };
         this.setState(state);
@@ -67,10 +67,10 @@ export class AuthService {
   }
 
   logout(): Observable<unknown> {
-    const session = this.getSessionInfo();
+    const sessionId = this.getSessionInfo();
     return this.http.post(
-      `${environment.apiUrl}/son/logout`,
-      JSON.stringify({ session }),
+      `${environment.apiUrl}/api/logout`,
+      JSON.stringify({ sessionId }),
       { headers: this.textPlainJsonHeaders() }
     ).pipe(
       tap(() => this.clearState())
@@ -88,7 +88,7 @@ export class AuthService {
   }
 
   getSessionInfo(): string {
-    return this.stateSubject.value?.session ?? '';
+    return this.stateSubject.value?.sessionId ?? '';
   }
 
   getUserId(): string {
@@ -116,17 +116,17 @@ export class AuthService {
   }
 
   canUseNetwork(type: '5G' | 'WiFi' | '5G+WiFi'): boolean {
-    if (type === '5G') return this.hasLicense('enable_5G');
-    if (type === 'WiFi') return this.hasLicense('enable_WiFi');
-    return this.hasLicense('enable_5GandWiFi');
+    if (type === '5G') return this.hasLicense('enable_cellular');
+    if (type === 'WiFi') return this.hasLicense('enable_wifi');
+    return this.hasLicense('enable_multi');
   }
 
   private setState(state: AuthState): void {
     this.stateSubject.next(state);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    localStorage.setItem('son_session', state.session);
-    localStorage.setItem('sessionId', state.session);
-    (window as any).__sonSession = state.session;
+    localStorage.setItem('son_session', state.sessionId);
+    localStorage.setItem('sessionId', state.sessionId);
+    (window as any).__sonSession = state.sessionId;
   }
 
   private readStoredState(): AuthState | null {
@@ -134,10 +134,10 @@ export class AuthService {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed?.session) return null;
+      if (!parsed?.sessionId) return null;
       return {
         userId: String(parsed.userId ?? ''),
-        session: String(parsed.session ?? ''),
+        sessionId: String(parsed.sessionId ?? ''),
         license: this.normalizeLicense(parsed.license),
       };
     } catch {
@@ -156,7 +156,7 @@ export class AuthService {
 
   private textPlainJsonHeaders(): HttpHeaders {
     return new HttpHeaders({
-      'Content-Type': 'text/plain;charset=UTF-8',
+      'Content-Type': 'application/json',
     });
   }
 }

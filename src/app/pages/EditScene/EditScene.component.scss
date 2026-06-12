@@ -434,6 +434,9 @@ app-right-sidebar,
   height: 35px;
   padding: 5px;
   border: none;
+  object-fit: contain;
+  background: #000;
+  border-radius: 4px;
 }
 
 /* ==== 右側 panel：樣式跟左側一致，只是位置在右邊 ==== */
@@ -624,7 +627,7 @@ app-right-sidebar,
 }
 
 /* ============================
-   5G TDD 基地台參數設定 區塊
+   5G TDD 基站參數設定 區塊
    ============================ */
 
 .tdd-section {
@@ -1290,6 +1293,7 @@ app-right-sidebar,
   margin-top: 16px;
   display: flex;
   justify-content: center;
+  gap: 12px;
 }
 
 // .retry-btn {

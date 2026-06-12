@@ -3,6 +3,7 @@ import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { BehaviorSubject, Observable, catchError, map, of, switchMap, take, tap, throwError } from 'rxjs';
 import {
   RisApi,
+  RisProperty,
   RisRow,
   RisListRow,
   RisMaterialApi,
@@ -17,12 +18,14 @@ import {
 } from '../models/ris.model';
 import { RisAddSubmitPayload } from '../components/modals/ris-add-modal/ris-add-modal.component';
 import { MOCK_RIS_LIST, MOCK_RIS_MATERIALS, MOCK_RIS_PROFILES_BY_RISID, MOCK_RIS_RAWDATA_BY_KEY, makeRisKey } from '../mocks/ris.mock';
+import { unwrapApiListResponse } from '../builders/ris-serializer.builder';
 import { AuthService } from './auth.service'; // 請根據實際檔案路徑調整，通常在同個資料夾下
 import { environment } from 'src/environments/environment';
 /**
  * [RIS][UPDATE] Backend response DTO for updateRis endpoint.
+ * v2 API 成功時多為 MsgResponse：{ msg }，不一定含 risID。
  */
-type UpdateRisRespDto = { risID: number; statusCode: number; msg: string };
+type UpdateRisRespDto = { risID?: number; risId?: number; statusCode?: number; msg?: string };
 
 /**
  * [RIS][DELETE] Backend response DTO for deleteRis endpoint.
@@ -30,7 +33,10 @@ type UpdateRisRespDto = { risID: number; statusCode: number; msg: string };
 type DeleteRisRespDto = { statusCode: number; msg: string };
 
 export interface RisProfileDto {
-  profileID: number;
+  profileId?: number;
+  profileID?: number;
+  risId?: number;
+  risID?: number;
   profileName: string;
   incHorizontal: number[];
   incVertical: number[];
@@ -57,7 +63,7 @@ export class RisService {
   public readonly materials$ = this._materials$.pipe(
     map((list) =>
       (list ?? [])
-        .map((item) => (item?.risMaterialNameEng || item?.risMaterialNameCHI || '').trim())
+        .map((item) => this.normalizeMaterial(item).name)
         .filter((name) => !!name)
     )
   );
@@ -71,7 +77,7 @@ export class RisService {
   }
 
   // ===== [API-TPL v1.1][RIS][List] base + session helpers =====
-  private readonly apiBase = `${environment.apiUrl}/son`;
+  private readonly apiBase = `${environment.apiUrl}/api`;
 
   private getSession(): string {
     // 1. 優先詢問 AuthService 拿你寫死的那個正確 ID
@@ -152,7 +158,7 @@ export class RisService {
 
   /**
    * Load RIS list from backend and sync into rows$.
-   * GET /son/getRis/{session}
+   * GET /api/getRis/{session}
    */
   loadRisListFromApi(sessionOverride?: string): Observable<RisApi[]> {
     const session = sessionOverride || this.getSession();
@@ -164,7 +170,8 @@ export class RisService {
     const url = `${this.apiBase}/getRis/${session}`;
     console.log('[RisService] GET', url, { session });
 
-    return this.http.get<RisApi[]>(url).pipe(
+    return this.http.get<unknown>(url).pipe(
+      map((res) => unwrapApiListResponse(res) as RisApi[]),
       tap((list) => {
         // 覆蓋 in-memory list（沿用你既有 refreshSync -> rows$ pipeline）
         this.mockApiList = Array.isArray(list) ? list : [];
@@ -184,7 +191,44 @@ export class RisService {
   // ② REMOVED: addRisProfileToApi() - use addRisProfile() instead as the single entry point
 
   /**
-   * Get all RIS materials.
+   * Normalize RIS material DTO (v2 id/name or legacy mock fields).
+   */
+  private normalizeMaterial(item: unknown): RisMaterialApi {
+    const raw = (item ?? {}) as Record<string, unknown>;
+    const id = Number(raw['id'] ?? raw['risMaterialID'] ?? 0);
+    const name = String(
+      raw['name'] ?? raw['risMaterialNameEng'] ?? raw['risMaterialNameCHI'] ?? ''
+    ).trim();
+    return { id: Number.isFinite(id) ? id : 0, name };
+  }
+
+  /**
+   * Load RIS material catalog from backend.
+   * GET /api/getRisMaterial/{sessionId}
+   */
+  loadRisMaterialFromApi(sessionOverride?: string): Observable<RisMaterialApi[]> {
+    const session = sessionOverride || this.getSession();
+    if (!session) {
+      return throwError(() => new Error('[RIS] missing session (son_session)'));
+    }
+
+    const url = `${this.apiBase}/getRisMaterial/${session}`;
+    console.log('[RisService] GET', url, { session });
+
+    return this.http.get<unknown[]>(url).pipe(
+      map((list) => (Array.isArray(list) ? list : []).map((item) => this.normalizeMaterial(item as any))),
+      tap((materials) => {
+        this._materials$.next(materials);
+      }),
+      catchError((err) => {
+        console.error('[RisService] loadRisMaterialFromApi error', err);
+        return throwError(() => err);
+      })
+    );
+  }
+
+  /**
+   * Get cached RIS materials (call loadRisMaterialFromApi first in custom tab).
    */
   getRisMaterials(): Observable<RisMaterialApi[]> {
     return this._materials$.asObservable();
@@ -192,8 +236,17 @@ export class RisService {
 
   getMaterialsSnapshot(): string[] {
     return (this._materials$.value ?? [])
-      .map((item) => (item?.risMaterialNameEng || item?.risMaterialNameCHI || '').trim())
+      .map((item) => this.normalizeMaterial(item).name)
       .filter((name) => !!name);
+  }
+
+  getMaterialOptionsSnapshot(): { id: number; label: string }[] {
+    return (this._materials$.value ?? [])
+      .map((item) => {
+        const m = this.normalizeMaterial(item);
+        return { id: m.id, label: m.name };
+      })
+      .filter((opt) => opt.id > 0 && !!opt.label);
   }
 
   /**
@@ -357,7 +410,7 @@ export class RisService {
 
   /**
    * Add a new RIS (customized) via backend API.
-   * POST /son/addRis/{session}
+   * POST /api/addRis/{session}
    *
    * [PATCH][RIS][ADD][WORKAROUND_TEXT_PLAIN]
    * ✅ CRITICAL: This is the ONLY entry point for adding RIS.
@@ -427,7 +480,7 @@ export class RisService {
   /**
    * [PATCH][RIS][PROFILE_ADD][FORMDATA]
    * Add RIS profile via backend API.
-   * POST /son/addRisProfile/{risID}/{session}
+   * POST /api/addRisProfile/{risID}/{session}
    * Sends FormData with incHorizontal/incVertical as JSON.stringify strings.
    */
   addRisProfile(
@@ -482,8 +535,31 @@ export class RisService {
 
     const url = `${this.apiBase}/getRisProfiles/${id}/${session}`;
 
-    return this.http.get<RisProfileDto[]>(url).pipe(
-      map((res) => Array.isArray(res) ? res : [])
+    return this.http.get<any>(url).pipe(
+      map((res) => {
+        const list = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.data)
+            ? res.data
+            : Array.isArray(res?.result)
+              ? res.result
+              : Array.isArray(res?.rows)
+                ? res.rows
+                : [];
+
+        return list.map((item: any) => ({
+          profileId: Number(item?.profileId ?? item?.profileID ?? 0),
+          profileID: Number(item?.profileID ?? item?.profileId ?? 0),
+          risId: Number(item?.risId ?? item?.risID ?? risID),
+          risID: Number(item?.risID ?? item?.risId ?? risID),
+          profileName: String(item?.profileName ?? ''),
+          incHorizontal: Array.isArray(item?.incHorizontal) ? item.incHorizontal : [0, 0],
+          incVertical: Array.isArray(item?.incVertical) ? item.incVertical : [0, 0],
+          refHorizontal: Number(item?.refHorizontal ?? 0),
+          refVertical: Number(item?.refVertical ?? 0),
+          refCoefficient: Number(item?.refCoefficient ?? 0),
+        })) as RisProfileDto[];
+      })
     );
   }
 
@@ -546,7 +622,7 @@ export class RisService {
 
     const url = `${this.apiBase}/updateRisProfile/${rid}/${session}`;
     const fd = new FormData();
-    fd.append('profileID', String(pid));
+    fd.append('profileId', String(pid));
     fd.append('profileName', String(payload?.profileName ?? ''));
     fd.append('incHorizontal', JSON.stringify(payload?.incHorizontal ?? [0, 0]));
     fd.append('incVertical', JSON.stringify(payload?.incVertical ?? [0, 0]));
@@ -566,14 +642,14 @@ export class RisService {
 
     console.log('[RisService] POST', url, {
       risID: rid,
-      profileID: pid,
+      profileId: pid,
       profileName: payload?.profileName,
       hasFile: !!payload?.file,
       hasSha256Key: true,
       sha256Value: sha,
     });
 
-    return this.http.post(url, fd).pipe(
+    return this.http.put(url, fd).pipe(
       catchError((err) => {
         console.error('[RisService] updateRisProfileOnApi error', err);
         return throwError(() => err);
@@ -619,7 +695,7 @@ export class RisService {
   /**
    * [PATCH][RIS][UPDATE][TEXT_PLAIN]
    * Update RIS on backend via API.
-   * POST /son/updateRis/{session}
+   * PUT /api/updateRis/{session}
    * Legacy backend expects text/plain with STRING body (JSON.stringify).
    */
   updateRisOnApi(payload: UpdateRisPayload, sessionOverride?: string): Observable<number> {
@@ -632,32 +708,54 @@ export class RisService {
 
     // Keep Content-Type EXACTLY as legacy.
     const headers = new HttpHeaders({
-      'Content-Type': 'text/plain',
+      'Content-Type': 'application/json',
       'Accept': 'application/json, text/plain, */*',
     });
 
     const bodyText = JSON.stringify(payload);
 
-    console.log('[RisService] POST(updateRis) -> text/plain workaround', url, {
+    console.log('[RisService] PUT(updateRis) -> text/plain workaround', url, {
       contentType: headers.get('Content-Type'),
       bodyPreview: bodyText.slice(0, 120),
     });
 
+    const requestRisId = Number((payload as any)?.risId ?? (payload as any)?.risID ?? 0);
+
     return this.http
-      .post(url, bodyText, { headers, observe: 'response', responseType: 'text' })
+      .put(url, bodyText, { headers, observe: 'response', responseType: 'text' })
       .pipe(
         map((res: HttpResponse<string>) => {
-          const text = res.body ?? '';
-          const data = this.safeJsonParse<UpdateRisRespDto>(text);
+          const httpStatus = res.status ?? 0;
+          if (httpStatus < 200 || httpStatus >= 300) {
+            throw new Error(`[RIS][update] HTTP ${httpStatus}`);
+          }
 
+          const text = (res.body ?? '').trim();
+          const data = text ? this.safeJsonParse<UpdateRisRespDto>(text) : null;
+
+          // 空 body 但 2xx：視為成功（與 deleteRis 等 endpoint 一致）
           if (!data) {
-            throw new Error('[RIS][update] empty/invalid response body');
+            if (Number.isFinite(requestRisId) && requestRisId > 0) {
+              return requestRisId;
+            }
+            return 0;
           }
-          const risID = Number((data as any).risID);
-          if (!Number.isFinite(risID) || risID <= 0) {
-            throw new Error('[RIS][update] invalid risID in response');
+
+          const statusCode = Number(data.statusCode);
+          if (Number.isFinite(statusCode) && statusCode !== 200) {
+            throw new Error(`[RIS][update] backend statusCode=${statusCode}`);
           }
-          return risID;
+
+          // v2：{ msg: "update ris successfully." }，risID 在 request body
+          const risID = Number(data.risID ?? data.risId ?? requestRisId);
+          if (Number.isFinite(risID) && risID > 0) {
+            return risID;
+          }
+          if (data.msg) {
+            return requestRisId > 0 ? requestRisId : 0;
+          }
+
+          throw new Error('[RIS][update] unexpected response body');
         }),
         catchError((err) => {
           console.error('[RisService] updateRisOnApi error', err);
@@ -668,7 +766,7 @@ export class RisService {
 
   /**
    * Delete RIS on backend.
-   * DELETE /son/deleteRis/{risID}/{session}
+   * DELETE /api/deleteRis/{risID}/{session}
    */
   deleteRisOnApi(risID: number, sessionOverride?: string): Observable<void> {
     const session = sessionOverride || this.getSession();
@@ -746,36 +844,183 @@ export class RisService {
   }
 
   /**
+   * Normalize RIS property for system/custom tab filtering.
+   */
+  private normalizeRisProperty(raw: any): RisProperty {
+    const property = String(raw?.property ?? '').trim().toLowerCase();
+    if (property === 'default' || property === 'customized') {
+      return property;
+    }
+
+    const isCustom = raw?.is_custom ?? raw?.isCustom;
+    if (isCustom != null) {
+      const flag = String(isCustom).trim().toLowerCase();
+      if (flag === '1' || flag === 'true') return 'customized';
+      if (flag === '0' || flag === 'false') return 'default';
+    }
+
+    return 'default';
+  }
+
+  /**
+   * Parse frequency range from backend / legacy field shapes.
+   * Returns null when frequency is absent; includes [0, 0] when API explicitly sends zeros.
+   */
+  private parseFrequencyTuple(raw: any): [number, number] | null {
+    if (!raw || typeof raw !== 'object') {
+      return null;
+    }
+
+    const hasOwnFrequency = Object.prototype.hasOwnProperty.call(raw, 'frequency');
+    const rawFreq =
+      raw.frequency ??
+      raw.band ??
+      raw.supportedFrequency ??
+      raw.freq ??
+      raw.frequencyRange ??
+      null;
+
+    if (Array.isArray(rawFreq)) {
+      if (rawFreq.length >= 2) {
+        return [this.coerceFrequencyValue(rawFreq[0]), this.coerceFrequencyValue(rawFreq[1])];
+      }
+      if (rawFreq.length === 1) {
+        const only = this.coerceFrequencyValue(rawFreq[0]);
+        return [only, only];
+      }
+      if (hasOwnFrequency) {
+        return [0, 0];
+      }
+    }
+
+    if (typeof rawFreq === 'number' && Number.isFinite(rawFreq)) {
+      return [rawFreq, rawFreq];
+    }
+
+    if (typeof rawFreq === 'string') {
+      const trimmed = rawFreq.trim();
+      if (trimmed) {
+        const parsed = this.safeJsonParse<number[]>(trimmed);
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          return [
+            this.coerceFrequencyValue(parsed[0]),
+            this.coerceFrequencyValue(parsed[1]),
+          ];
+        }
+        if (Array.isArray(parsed) && parsed.length === 1) {
+          const only = this.coerceFrequencyValue(parsed[0]);
+          return [only, only];
+        }
+
+        const rangeParts = trimmed
+          .split(/[~\-–,]/)
+          .map((part) => part.trim())
+          .filter(Boolean);
+        if (rangeParts.length >= 2) {
+          return [
+            this.coerceFrequencyValue(rangeParts[0]),
+            this.coerceFrequencyValue(rangeParts[1]),
+          ];
+        }
+
+        const single = Number(trimmed);
+        if (Number.isFinite(single)) {
+          return [single, single];
+        }
+      }
+    }
+
+    const hasStartField =
+      raw.freqStartMHz != null ||
+      raw.freqStart != null ||
+      raw.frequencyMin != null ||
+      raw.frequencyStart != null ||
+      raw.bandStart != null;
+    const hasEndField =
+      raw.freqEndMHz != null ||
+      raw.freqEnd != null ||
+      raw.frequencyMax != null ||
+      raw.frequencyEnd != null ||
+      raw.bandEnd != null;
+
+    if (hasStartField || hasEndField) {
+      const start = this.coerceFrequencyValue(
+        raw.freqStartMHz ?? raw.freqStart ?? raw.frequencyMin ?? raw.frequencyStart ?? raw.bandStart ?? 0
+      );
+      const end = this.coerceFrequencyValue(
+        raw.freqEndMHz ?? raw.freqEnd ?? raw.frequencyMax ?? raw.frequencyEnd ?? raw.bandEnd ?? 0
+      );
+      return [start, end];
+    }
+
+    const freqMHz = raw.freqMHz ?? raw.freqMHzText;
+    if (typeof freqMHz === 'string' && freqMHz.trim()) {
+      const parts = freqMHz
+        .split(/[~\-–]/)
+        .map((part: string) => part.trim())
+        .filter(Boolean);
+      if (parts.length >= 2) {
+        return [
+          this.coerceFrequencyValue(parts[0]),
+          this.coerceFrequencyValue(parts[1]),
+        ];
+      }
+    }
+
+    return null;
+  }
+
+  private coerceFrequencyValue(value: unknown): number {
+    const num = Number(value);
+    return Number.isFinite(num) ? num : 0;
+  }
+
+  private formatFreqMHz(freqMin: number, freqMax: number, hasFrequency: boolean): string {
+    if (!hasFrequency) {
+      return '-';
+    }
+    return `${freqMin} ~ ${freqMax}`;
+  }
+
+  /**
    * Map RisApi DTO to RisRow for UI rendering.
    * Handles normalization of type (case-insensitive), frequency tuples, and elementNumber/elementSize tuples.
    * Defensive: handles missing/undefined array fields gracefully.
    */
   private mapDtoToRow(api: RisApi): RisRow {
+    const raw = api as any;
+    const risId = Number(raw?.risID ?? raw?.risId ?? 0);
+    const risName = String(raw?.risName ?? raw?.name ?? '');
+    const frequency = this.parseFrequencyTuple(raw);
+    const elementNumber = Array.isArray(raw?.elementNumber) ? raw.elementNumber : [0, 0];
+    const elementSize = Array.isArray(raw?.elementSize) ? raw.elementSize : [0, 0];
+    const hasFrequency = frequency != null;
+
     // Normalize type to title case (Passive, Active)
-    const normalizedType = api.type
-      ? api.type.charAt(0).toUpperCase() + api.type.slice(1).toLowerCase()
+    const normalizedType = raw?.type
+      ? String(raw.type).charAt(0).toUpperCase() + String(raw.type).slice(1).toLowerCase()
       : 'Unknown';
 
-    // Defensive guards for array accesses
-    const frequency = Array.isArray(api.frequency) ? api.frequency : [0, 0];
-    const elementNumber = Array.isArray(api.elementNumber) ? api.elementNumber : [0, 0];
-    const elementSize = Array.isArray(api.elementSize) ? api.elementSize : [0, 0];
+    const materialId = Number(raw?.materialId ?? 0);
+    const materialName = String(raw?.materialName ?? raw?.material ?? '').trim();
 
     return {
-      id: api.risID ?? 0,
-      name: api.risName || '',
+      id: Number.isFinite(risId) ? risId : 0,
+      name: risName,
       type: normalizedType,
-      frequencyMin: frequency[0] ?? 0,
-      frequencyMax: frequency[1] ?? 0,
-      material: api.material || '',
-      manufacturer: api.manufacturer || '',
+      frequencyMin: frequency?.[0] ?? 0,
+      frequencyMax: frequency?.[1] ?? 0,
+      hasFrequency,
+      materialId: Number.isFinite(materialId) ? materialId : 0,
+      material: materialName,
+      manufacturer: String(raw?.manufacturer ?? raw?.vendor ?? ''),
       elementCols: elementNumber[0] ?? 0,
       elementRows: elementNumber[1] ?? 0,
       elementWidth: elementSize[0] ?? 0,
       elementHeight: elementSize[1] ?? 0,
-      property: api.property || 'customized',
-      risEnergy: api.risEnergy ?? 0,
-      risCost: api.risCost ?? 0,
+      property: this.normalizeRisProperty(raw),
+      risEnergy: Number(raw?.risEnergy ?? 0),
+      risCost: Number(raw?.risCost ?? 0),
     };
   }
 
@@ -788,7 +1033,7 @@ export class RisService {
     const elementCount = (row.elementRows ?? 0) * (row.elementCols ?? 0);
     const freqMin = row.frequencyMin ?? 0;
     const freqMax = row.frequencyMax ?? 0;
-    const freqMHz = freqMin === 0 && freqMax === 0 ? '' : `${freqMin} ~ ${freqMax}`;
+    const freqMHz = this.formatFreqMHz(freqMin, freqMax, row.hasFrequency === true);
     
     const elWidth = row.elementWidth ?? 0;
     const elHeight = row.elementHeight ?? 0;
@@ -800,12 +1045,20 @@ export class RisService {
       type: row.type || '',
       freqMHz,
       vendor: row.manufacturer || '',
+      materialId: row.materialId ?? 0,
       material: row.material || '',
       elementCount,
       elementSizeMm,
       avgPower: row.risEnergy ?? 0,
       price: row.risCost ?? 0,
       property: row.property || 'customized',
+      frequencyMin: freqMin,
+      frequencyMax: freqMax,
+      hasFrequency: row.hasFrequency === true,
+      elementCols: row.elementCols ?? 0,
+      elementRows: row.elementRows ?? 0,
+      elementWidth: elWidth,
+      elementHeight: elHeight,
     };
   }
 

@@ -1,5 +1,8 @@
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
-import { PathLossModelService } from '../../../services/pathloss-model.service';
+import {
+  PathLossModelService,
+  PathlossApiDto,
+} from '../../../services/pathloss-model.service';
 import { AlertService } from 'src/app/services/alert.service';
 import { AuthService } from 'src/app/services/auth.service';
 import {
@@ -174,9 +177,8 @@ export class PathlossModelManageModalComponent implements OnInit {
       await this.pathlossService.updatePathLossModel({
         id: payload.id,
         name: payload.name,
-        chineseName: payload.chineseName,
         distancePowerLoss: payload.distancePowerLoss,
-        fieldLoss: payload.fieldLoss,
+        floorPenetrationLoss: payload.floorPenetrationLoss,
         property: payload.property === 'default' ? 'default' : 'customized',
       });
       await this.refresh();
@@ -234,11 +236,10 @@ export class PathlossModelManageModalComponent implements OnInit {
         const pendingRow: PathlossRow = {
           id: -1,
           name: manualPayload.draft.name,
-          chineseName: manualPayload.draft.chineseName,
           distancePowerLoss: manualPayload.draft.distancePowerLoss,
-          fieldLoss: manualPayload.draft.fieldLoss,
+          floorPenetrationLoss: manualPayload.draft.floorPenetrationLoss,
           property: 'customized',
-          formula: `Ltotal = 20 log10 f + ${manualPayload.draft.distancePowerLoss} log10 d + ${manualPayload.draft.fieldLoss} - 28`,
+          formula: `Ltotal = 20 log10 f + ${manualPayload.draft.distancePowerLoss} log10 d + ${manualPayload.draft.floorPenetrationLoss} - 28`,
           __uiKey: pendingKey,
           __uiStatus: 'uploading',
         };
@@ -259,9 +260,8 @@ export class PathlossModelManageModalComponent implements OnInit {
         const pendingRow: PathlossRow = {
           id: -1,
           name: importPayload.name,
-          chineseName: importPayload.name,
           distancePowerLoss: 0,
-          fieldLoss: 0,
+          floorPenetrationLoss: 0,
           property: 'customized',
           formula: 'Ltotal = (importing...)',
           __uiKey: pendingKey,
@@ -279,37 +279,30 @@ export class PathlossModelManageModalComponent implements OnInit {
           property: 'customized',
         });
 
-        // Poll until complete and get result with N/Lf
-        let pollingResult: any = null;
+        // Wait 2s then GET list to fetch calculated N/Lf
+        let calculatedModel: PathlossApiDto | null = null;
         try {
-          pollingResult = await this.pathlossService.waitForPollComplete(session, calculateRes.id);
-        } catch (pollErr) {
-          // Polling failed or timeout
+          calculatedModel = await this.pathlossService.getCalculatedModelAfterDelay(
+            session,
+            calculateRes.id
+          );
+        } catch (fetchErr) {
           this.removePendingRow(pendingKey);
-          const pollErrMsg = (pollErr as any)?.message || String(pollErr);
-          if (pollErrMsg.includes('timeout')) {
-            // Timeout: offer manual refresh
-            this.alertService.success('已上傳並開始計算，但尚未完成，請稍後刷新列表');
-            await this.refresh();
-          } else {
-            // Direct polling error
-            this.alertService.error(`計算失敗：${pollErrMsg}`);
-          }
+          const fetchErrMsg = (fetchErr as any)?.message || String(fetchErr);
+          this.alertService.error(`取得計算結果失敗：${fetchErrMsg}`);
           return;
         }
 
         this.removePendingRow(pendingKey);
         await this.refresh();
 
-        // Use polling result N/Lf directly (not dependent on refresh)
-        if (pollingResult && pollingResult.distancePowerLoss !== undefined && pollingResult.fieldLoss !== undefined) {
-          const N = pollingResult.distancePowerLoss;
-          const Lf = pollingResult.fieldLoss;
+        if (calculatedModel) {
+          const N = calculatedModel.distancePowerLoss;
+          const Lf = calculatedModel.floorPenetrationLoss;
           this.alertService.success(
             `無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + ${N} log10 d + ${Lf} - 28`
           );
         } else {
-          // Fallback: try to find from refreshed list
           const created =
             this.customRows.find(row => row.id === calculateRes.id) ||
             this.customRows.find(
@@ -318,12 +311,12 @@ export class PathlossModelManageModalComponent implements OnInit {
 
           if (created) {
             const N = created.distancePowerLoss;
-            const Lf = created.fieldLoss;
+            const Lf = created.floorPenetrationLoss;
             this.alertService.success(
               `無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + ${N} log10 d + ${Lf} - 28`
             );
           } else {
-            this.alertService.success('新增成功但尚未取得係數，請稍後 refresh');
+            this.alertService.success('已上傳並開始計算，但尚未完成，請稍後刷新列表');
           }
         }
       }

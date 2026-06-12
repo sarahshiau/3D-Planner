@@ -233,23 +233,18 @@
                 <ng-container *ngIf="hasUe(); else ueNotConfiguredState">
                   <ng-container *ngIf="hasUeAnalysisData(); else ueAnalysisEmptyState">
 
-                    <div class="info-card-container">
-                      <div class="card-header">
-                        <span>終端分析</span>
+                    <div
+                      class="info-card-container"
+                      *ngFor="let card of ueAnalysisCards()"
+                      [class.summary-card]="card.accent">
+                      <div class="card-header detail-card-header">
+                        <span class="detail-card-accent" *ngIf="card.accent" aria-hidden="true"></span>
+                        <span>{{ card.title }}</span>
                       </div>
-
                       <div class="info-list">
-                        <div class="info-item">
-                          <span class="label">終端覆蓋率</span>
-                          <span class="value">{{ ueCoverageValue() }}</span>
-                        </div>
-                        <div class="info-item">
-                          <span class="label">平均訊號品質</span>
-                          <span class="value">{{ ueAverageSinrValue() }}</span>
-                        </div>
-                        <div class="info-item">
-                          <span class="label">平均訊號強度</span>
-                          <span class="value">{{ ueAverageRsrpValue() }}</span>
+                        <div class="info-item" *ngFor="let item of card.items">
+                          <span class="label">{{ item.label }}</span>
+                          <span class="value">{{ item.value }}</span>
                         </div>
                       </div>
                     </div>
@@ -279,12 +274,12 @@
                     調變統計
                   </button>
 
-                  <button
-                    class="capsule-btn"
-                    [class.active]="statsMetric() === 'sinr'"
-                    (click)="statsMetric.set('sinr')">
-                    SINR 統計
-                  </button>
+	                  <button
+	                    class="capsule-btn"
+	                    [class.active]="statsMetric() === 'sinr'"
+	                    (click)="statsMetric.set('sinr')">
+	                    訊號強度統計
+	                  </button>
                 </div>
 
                 <div class="info-card-container">
@@ -300,9 +295,9 @@
                   <div id="field_cdf_chart" class="stats-chart-host"></div>
                 </div>
 
-                <div
-                  class="info-card-container"
-                  *ngIf="hasUeCoordinate(getActiveStatsSource())">
+	                <div
+	                  class="info-card-container"
+	                  *ngIf="hasUeStatsData(getActiveStatsSource())">
                   <div class="card-header detail-card-header">
                     <span class="detail-card-accent" aria-hidden="true"></span>
                     <span>終端分析</span>
@@ -382,20 +377,30 @@
         <div *ngSwitchCase="'setting'" class="setting-layout">
           <div class="setting-group">
             <div class="group-header">
-              <span>場域設定資訊</span>
               <i class="info-icon">i</i>
+              <span>場域設定資訊</span>
             </div>
             <div class="info-list">
               <div class="info-item" *ngFor="let item of settingSummaryVm().items">
                 <span class="label">{{ item.label }}</span>
-                <span class="value">{{ item.value }}</span>
+                <span class="value" [class.multiline]="item.multiline">{{ item.value }}</span>
               </div>
 
-              <div class="sub-group">
-                <div class="info-item no-bg"><span class="label">場域內無線訊號衰減模型</span></div>
-                <div class="formula-card">
-                  <div class="info-item no-bg"><span class="label">模型名稱</span><span class="value">{{ settingPathLossVm().title }}</span></div>
-                  <div class="info-item no-bg"><span class="label">模型公式</span><span class="value">{{ settingPathLossVm().formulaText }}</span></div>
+              <div class="sub-group" *ngIf="settingPathLossSectionVm().entries.length > 0">
+                <div class="info-item no-bg">
+                  <span class="label">{{ settingPathLossSectionVm().title }}</span>
+                </div>
+                <div
+                  class="formula-card"
+                  *ngFor="let entry of settingPathLossSectionVm().entries">
+                  <div class="info-item no-bg">
+                    <span class="label">{{ entry.protocolLabel }}模型名稱</span>
+                    <span class="value">{{ entry.modelName }}</span>
+                  </div>
+                  <div class="info-item no-bg">
+                    <span class="label">{{ entry.protocolLabel }}模型公式</span>
+                    <span class="value formula-text">{{ entry.formulaText }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -403,11 +408,11 @@
 
           <div class="setting-group mt-20">
             <div class="group-header">
-              <span>成本/功耗資訊</span>
               <i class="info-icon">i</i>
+              <span>{{ settingBsApVm().title }}</span>
             </div>
             <div class="info-list">
-              <div class="info-item" *ngFor="let item of settingCostVm().items">
+              <div class="info-item" *ngFor="let item of settingBsApVm().items">
                 <span class="label">{{ item.label }}</span>
                 <span class="value">{{ item.value }}</span>
               </div>
@@ -447,6 +452,9 @@
             </ng-container>
 
             <div class="object-sub-tabs" *ngIf="activeObjectTab() === 'bs'">
+              <div class="object-protocol-hint" *ngIf="isSimulationModeEffective()">
+                目前顯示：{{ resultProtocolSignal() === 'Wi-Fi' ? 'Wi-Fi AP (apList)' : '5G 基站 (bsList)' }}
+              </div>
               <!-- <button
                 class="object-sub-btn"
                 (click)="bsViewMode.set('existing')"

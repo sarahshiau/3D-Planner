@@ -15,7 +15,7 @@
     <div class="modal-body">
       <!-- 公式區（只顯示說明，不影響你未來要換成別的公式） -->
       <div class="formula-block">
-        <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + fieldLoss - 28</div>
+        <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + floorPenetrationLoss - 28</div>
         <div class="formula-note">
           f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2
         </div>
@@ -53,30 +53,6 @@
           </div>
         </div>
 
-        <!-- 距離功率損耗係數 (manual: enabled, import: disabled) -->
-        <div class="form-row">
-          <div class="label-cell">距離功率損耗係數 (N)</div>
-          <div class="field-cell">
-            <input
-              class="text-input text-input--sm"
-              type="text"
-              formControlName="distancePowerLoss"
-            />
-          </div>
-        </div>
-
-        <!-- 場域耗損係數 (manual: enabled, import: disabled) -->
-        <div class="form-row">
-          <div class="label-cell">場域耗損係數 (Lf)</div>
-          <div class="field-cell">
-            <input
-              class="text-input text-input--sm"
-              type="text"
-              formControlName="fieldLoss"
-            />
-          </div>
-        </div>
-
         <!-- 無線訊號衰減模型資料 (import mode only) -->
         <ng-container *ngIf="form.get('mode')?.value === 'import'">
           <div class="form-row">
@@ -104,6 +80,30 @@
             </div>
           </div>
         </ng-container>
+
+        <!-- 距離功率損耗係數 (manual: enabled, import: disabled) -->
+        <div class="form-row">
+          <div class="label-cell">距離功率損耗係數 (N)</div>
+          <div class="field-cell">
+            <input
+              class="text-input text-input--sm"
+              type="text"
+              formControlName="distancePowerLoss"
+            />
+          </div>
+        </div>
+
+        <!-- 場域耗損係數 (manual: enabled, import: disabled) -->
+        <div class="form-row">
+          <div class="label-cell">場域耗損係數 (Lf)</div>
+          <div class="field-cell">
+            <input
+              class="text-input text-input--sm"
+              type="text"
+              formControlName="floorPenetrationLoss"
+            />
+          </div>
+        </div>
       </form>
     </div>
 

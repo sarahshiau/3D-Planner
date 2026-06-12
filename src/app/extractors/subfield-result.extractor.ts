@@ -68,6 +68,8 @@ export function resolveSubfieldStatRow(
 
 export interface SubfieldMetricsExtracted {
   coverage: number | null;
+  coverageSignalStrength: number | null;
+  coverageSignalQuality: number | null;
   avgSinr: number | null;
   avgRsrp: number | null;
   avgDlThroughput: number | null;
@@ -81,6 +83,12 @@ export interface SubfieldMetricsExtracted {
 export function extractSubfieldMetricsFromStat(stat: any): SubfieldMetricsExtracted {
   const coverage = normalizeSubfieldCoverage(
     stat?.coverage ?? stat?.coverageRatio,
+  );
+  const coverageSignalStrength = normalizeSubfieldCoverage(
+    stat?.coverageSignalStrength ?? stat?.coverageHigh,
+  );
+  const coverageSignalQuality = normalizeSubfieldCoverage(
+    stat?.coverageSignalQuality ?? stat?.coverageQuality,
   );
 
   const avgSinr = firstFinite(
@@ -114,9 +122,16 @@ export function extractSubfieldMetricsFromStat(stat: any): SubfieldMetricsExtrac
 
   return {
     coverage,
+    coverageSignalStrength,
+    coverageSignalQuality,
     avgSinr,
     avgRsrp,
     avgDlThroughput,
     avgUlThroughput,
   };
+}
+
+export function extractSubfieldSlicesFromAnalysisStat(stat: any): SubfieldMetricsExtracted[] {
+  const slices = Array.isArray(stat?.slices) ? stat.slices : [];
+  return slices.map((slice) => extractSubfieldMetricsFromStat(slice));
 }

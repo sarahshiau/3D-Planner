@@ -14,7 +14,7 @@ import { environment } from 'src/environments/environment';
   providedIn: 'root',
 })
 export class MaterialService {
-  private apiBase = `${environment.apiUrl}/son`;
+  private apiBase = `${environment.apiUrl}/api`;
 
   constructor(private http: HttpClient, private authService: AuthService) {}
 
@@ -40,12 +40,7 @@ export class MaterialService {
     const sessionToken = this.authService.getSessionInfo();
     const url = `${this.apiBase}/addObstacle/${sessionToken}`;
     
-    const body = {
-      ...payload,
-      chineseName: (payload.chineseName ?? payload.name).trim(),
-    };
-    
-    return this.postTextJson(url, body).pipe(map(() => void 0));
+    return this.postTextJson(url, payload).pipe(map(() => void 0));
   }
 
   /**
@@ -54,13 +49,7 @@ export class MaterialService {
   updateMaterial(payload: UpdateMaterialPayload): Observable<void> {
     const sessionToken = this.authService.getSessionInfo();
     const url = `${this.apiBase}/updateObstacle/${sessionToken}`;
-    
-    const body = {
-      ...payload,
-      chineseName: (payload.chineseName ?? payload.name).trim(),
-    };
-    
-    return this.postTextJson(url, body).pipe(map(() => void 0));
+    return this.http.put(url, payload).pipe(map(() => void 0));
   }
 
   /**
@@ -68,9 +57,9 @@ export class MaterialService {
    */
   deleteMaterial(id: number, name: string): Observable<void> {
     const sessionToken = this.authService.getSessionInfo();
-    const url = `${this.apiBase}/deleteObstacle/${sessionToken}`;
-    
-    return this.postTextJson(url, { id, name }).pipe(map(() => void 0));
+    const url = `${this.apiBase}/deleteObstacle/${id}/${sessionToken}`;
+
+    return this.http.delete(url).pipe(map(() => void 0));
   }
 
   /**
@@ -82,7 +71,7 @@ export class MaterialService {
    */
   private postTextJson(url: string, payload: any): Observable<string> {
     const headers = {
-      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Type': 'application/json',
     };
     const body = JSON.stringify(payload);
     
@@ -137,7 +126,6 @@ export class MaterialService {
     return {
       id: dto.id,
       name: dto.name,
-      chineseName: dto.chineseName,
       decay: dto.decayCoefficient,
       property: dto.property,
     };

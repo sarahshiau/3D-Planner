@@ -33,7 +33,8 @@
 
     <!-- custom toolbar -->
     <div class="modal-toolbar" *ngIf="isCustom">
-      <button class="primary-btn" type="button" (click)="onAdd()">新增</button>
+      <div class="error-message" *ngIf="materialLoadError">{{ materialLoadError }}</div>
+      <button class="primary-btn" type="button" (click)="onAdd()" [disabled]="loadingMaterials">新增</button>
     </div>
 
     
@@ -121,6 +122,7 @@
   *ngIf="addOpen"
   [zIndexBase]="3020"
   [existingRisNames]="existingRisNames"
+  [materialOptions]="materialOptions"
   (close)="closeAdd()"
   (confirm)="onAddConfirm($event)"
 ></app-ris-add-modal>
@@ -130,6 +132,7 @@
   [open]="editOpen"
   [row]="editingRow"
   [zIndexBase]="3030"
+  [materialOptions]="materialOptions"
   (close)="closeEdit()"
   (confirm)="onEditConfirm($event)"
 ></app-ris-edit-modal>

@@ -33,6 +33,7 @@ export interface ExistingBsSettingsRowLike {
   antennaMode?: 'default' | 'custom';
 
   antennaId?: number | null;
+  antenna?: { antennaID?: number | null } | null;
   antennaName?: string;
   antennaTypeLabel?: string;
   manufacturer?: string;
@@ -194,7 +195,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   get title(): string {
     const seq = this.row?.seq ?? '-';
-    return `基地站【No.${seq}】參數設定`;
+    return `基站【No.${seq}】參數設定`;
   }
 
   onBackdropClick(): void {
@@ -312,7 +313,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
         antennaMode: row.antennaMode ?? 'default',
 
-        antennaId: row.antennaId ?? null,
+        antennaId: row.antennaId ?? row.antenna?.antennaID ?? null,
         antennaName: row.antennaName ?? '',
         antennaTypeLabel: row.antennaTypeLabel ?? '',
         manufacturer: row.manufacturer ?? '',

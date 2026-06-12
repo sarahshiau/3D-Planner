@@ -299,7 +299,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     this.emitPlanningSnapshot();
   }
 
-  /* -------------------- 5G TDD 基地台參數設定 -------------------- */
+  /* -------------------- 5G TDD 基站參數設定 -------------------- */
 
   tddConfig = {
     duplexMode: 'TDD' as 'TDD' | 'FDD',

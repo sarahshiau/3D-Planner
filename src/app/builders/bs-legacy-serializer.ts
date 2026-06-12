@@ -5,13 +5,23 @@
  * Keeps serialization logic centralized; output matches backend API expectations.
  */
 
-import { ExistingBsFieldRow } from '../models/field-domain.model';
+import { CandidateBsFieldRow, ExistingBsFieldRow } from '../models/field-domain.model';
 import { AntennaApiDto } from '../models/antenna/antenna.api.dto';
 import {
   DEFAULT_PROTOCOL,
   DEFAULT_DISPLAY_COLOR,
   DEFAULT_INSTALLATION,
+  DEFAULT_WIFI_PROTOCOL,
+  DEFAULT_WIFI_DISPLAY_COLOR,
+  DEFAULT_WIFI_FREQUENCY,
+  DEFAULT_WIFI_BANDWIDTH,
+  DEFAULT_WIFI_MIMO,
+  DEFAULT_WIFI_PROTOCOL_LABEL,
+  isWifiExistingBsProtocol,
 } from '../models/existing-bs-defaults.helper';
+
+/** POST /api/storeTask 天線／候選點 installation 一律為 Customized */
+const STORE_TASK_INSTALLATION = 'Customized';
 
 /** Normalized BS row for serialization (position + antenna from store) */
 export interface BsSourceRow {
@@ -56,8 +66,8 @@ export function serializeBsAntennaToLegacy(rows: BsSourceRow[]): string {
   return rows
     .map((r) => {
       const ant = r?.antenna;
-      if (ant) {
-        return `[${normalizeLegacyAntennaId(ant.antennaID)},0,0,0]`;
+      if (ant || (r as any)?.antennaId != null) {
+        return `[${resolveRowAntennaApiId(r as any)},0,0,0]`;
       }
       const x = Number(r?.x ?? 0);
       const y = Number(r?.y ?? 0);
@@ -205,6 +215,22 @@ function normalizeLegacyAntennaId(value: unknown, fallback = 1): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+/** Resolve antenna catalog id from row.antennaId (UI) or row.antenna.antennaID (bound DTO). */
+function resolveRowAntennaApiId(
+  row:
+    | {
+        antennaId?: number | null;
+        antenna?: { antennaID?: unknown; antennaId?: unknown } | null;
+      }
+    | null
+    | undefined,
+  fallback = 1
+): number {
+  const fromRow = row?.antennaId;
+  const fromAntenna = row?.antenna?.antennaID ?? row?.antenna?.antennaId;
+  return normalizeLegacyAntennaId(fromRow ?? fromAntenna, fallback);
+}
+
 /**
  * Build legacy antenna[0] from ExistingBsFieldRow.
  */
@@ -214,7 +240,7 @@ export function buildLegacyBsAntennaFromRow(row: ExistingBsFieldRow): LegacyAnte
     Number(row?.y ?? 0),
     Number(row?.z ?? 10),
   ];
-  const antennaId = normalizeLegacyAntennaId(row?.antenna?.antennaID);
+  const antennaId = resolveRowAntennaApiId(row);
   const installation = row?.placementConfig?.installation ?? DEFAULT_INSTALLATION;
   const gain = Number(row?.antennaRuntime?.selectedPortGain ?? 0);
   const freq = Number(row?.antennaRuntime?.selectedFrequency ?? 4850);
@@ -252,17 +278,18 @@ export function buildLegacyDefaultBsItemFromRow(
   const tddParam = duplex?.tddParam;
   const dl = tddParam?.dl;
   const ul = tddParam?.ul;
+  const legacyFrameRatio = Number(tddParam?.frameRatio ?? 70);
   const params = {
     txPower: Number(rc?.txPower ?? 24),
     powerUnit: String(rc?.powerUnit ?? 'dbm'),
     noiseFigure: Number(rc?.noiseFigure ?? 0),
-    band: String(rc?.band ?? 'n79'),
+    band: String(rc?.band ?? '').trim() || 'n79',
     duplex: {
       isTdd: duplex?.isTdd ?? true,
       isFdd: duplex?.isFdd ?? false,
       tddParam: {
+        frameRatio: legacyFrameRatio,
         dl: {
-          frameRatio: Number(dl?.frameRatio ?? 70),
           frequency: Number(dl?.frequency ?? 4850),
           bandwidth: asLegacyString(dl?.bandwidth, '100'),
           scs: asLegacyString(dl?.scs, '30'),
@@ -270,7 +297,6 @@ export function buildLegacyDefaultBsItemFromRow(
           mimo: Number(dl?.mimo ?? 1),
         },
         ul: {
-          frameRatio: Number(ul?.frameRatio ?? 70),
           frequency: Number(ul?.frequency ?? 4850),
           bandwidth: asLegacyString(ul?.bandwidth, '100'),
           scs: asLegacyString(ul?.scs, '30'),
@@ -298,6 +324,589 @@ export function buildLegacyDefaultBsItemFromRow(
  * Build bsList.defaultBs fully from ExistingBsFieldRow[].
  * No template; each item is dynamically built from row.
  */
+/** storeTask 範例：`bsList.candidateBs` / `apList.candidateAp` 空結構 */
+export const EMPTY_STORE_TASK_CANDIDATE_BS = {
+  position: [] as unknown[],
+  antenna: { id: [] as number[], frequency: [] as number[] },
+};
+
+export const EMPTY_STORE_TASK_CANDIDATE_AP = {
+  position: [] as unknown[],
+  antenna: { id: [] as number[], frequency: [] as number[] },
+};
+
+function parseStoreTaskNumericField(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** TaskInputMultiProtocol `tddParam.dl` 預設 */
+const STORE_TASK_TDD_DL_DEFAULTS = {
+  frequency: 4850,
+  bandwidth: 10,
+  scs: 15,
+  mcsTable: '256QAM-table',
+  mimo: 1,
+} as const;
+
+/** TaskInputMultiProtocol `tddParam.ul` 預設 */
+const STORE_TASK_TDD_UL_DEFAULTS = {
+  frequency: 4850,
+  bandwidth: 10,
+  scs: 15,
+  mcsTable: '64QAM-table',
+  mimo: 1,
+} as const;
+
+const STORE_TASK_TDD_FRAME_RATIO_DEFAULT = 70;
+
+/**
+ * storeTask `tddParam.dl` / `ul`：DuplexParam（含 frameRatio、frequency、bandwidth、scs、mcsTable、mimo）。
+ */
+function normalizeStoreTaskDuplexParamSide(
+  side: unknown,
+  defaults: typeof STORE_TASK_TDD_DL_DEFAULTS | typeof STORE_TASK_TDD_UL_DEFAULTS,
+  frameRatio: number
+): Record<string, unknown> {
+  const raw = side && typeof side === 'object' ? (side as Record<string, unknown>) : {};
+  return {
+    frameRatio: parseStoreTaskNumericField(raw['frameRatio'], frameRatio),
+    frequency: parseStoreTaskNumericField(raw['frequency'], defaults.frequency),
+    bandwidth: parseStoreTaskNumericField(raw['bandwidth'], defaults.bandwidth),
+    scs: parseStoreTaskNumericField(raw['scs'], defaults.scs),
+    mcsTable: String(raw['mcsTable'] ?? defaults.mcsTable),
+    mimo: parseStoreTaskNumericField(raw['mimo'], defaults.mimo),
+  };
+}
+
+/** storeTask `tddParam`：僅 dl、ul（frameRatio 在 DuplexParam 內，不可放 tddParam 頂層）。 */
+function normalizeStoreTaskTddParam(tddParam: unknown): Record<string, unknown> {
+  const source =
+    tddParam && typeof tddParam === 'object' ? (tddParam as Record<string, unknown>) : {};
+  const dlRaw =
+    source['dl'] && typeof source['dl'] === 'object'
+      ? (source['dl'] as Record<string, unknown>)
+      : null;
+  const ulRaw =
+    source['ul'] && typeof source['ul'] === 'object'
+      ? (source['ul'] as Record<string, unknown>)
+      : null;
+
+  const frameRatio = parseStoreTaskNumericField(
+    source['frameRatio'] ?? dlRaw?.['frameRatio'] ?? ulRaw?.['frameRatio'],
+    STORE_TASK_TDD_FRAME_RATIO_DEFAULT
+  );
+
+  return {
+    dl: normalizeStoreTaskDuplexParamSide(dlRaw, STORE_TASK_TDD_DL_DEFAULTS, frameRatio),
+    ul: normalizeStoreTaskDuplexParamSide(ulRaw, STORE_TASK_TDD_UL_DEFAULTS, frameRatio),
+  };
+}
+
+function normalizeStoreTaskFddParam(fddParam: unknown): Record<string, unknown> {
+  const source =
+    fddParam && typeof fddParam === 'object' ? (fddParam as Record<string, unknown>) : {};
+  const dlRaw =
+    source['dl'] && typeof source['dl'] === 'object'
+      ? (source['dl'] as Record<string, unknown>)
+      : null;
+  const ulRaw =
+    source['ul'] && typeof source['ul'] === 'object'
+      ? (source['ul'] as Record<string, unknown>)
+      : null;
+  const frameRatio = parseStoreTaskNumericField(
+    source['frameRatio'] ?? dlRaw?.['frameRatio'] ?? ulRaw?.['frameRatio'],
+    STORE_TASK_TDD_FRAME_RATIO_DEFAULT
+  );
+  const result: Record<string, unknown> = {};
+  result['dl'] = normalizeStoreTaskDuplexParamSide(dlRaw, STORE_TASK_TDD_DL_DEFAULTS, frameRatio);
+  result['ul'] = normalizeStoreTaskDuplexParamSide(ulRaw, STORE_TASK_TDD_UL_DEFAULTS, frameRatio);
+  return result;
+}
+
+/**
+ * storeTask `BsParams`：僅 txPower、powerUnit、noiseFigure、band、duplex；
+ * duplex 僅在 isTdd 時含 tddParam、在 isFdd 時含 fddParam（不輸出空 fddParam）。
+ */
+export function normalizeStoreTaskBsParams(params: unknown): Record<string, unknown> {
+  const source = params && typeof params === 'object' ? (params as Record<string, unknown>) : {};
+  const duplexSrc =
+    source['duplex'] && typeof source['duplex'] === 'object'
+      ? (source['duplex'] as Record<string, unknown>)
+      : {};
+
+  const isTdd = duplexSrc['isTdd'] !== false;
+  const isFdd = !!duplexSrc['isFdd'];
+
+  const duplex: Record<string, unknown> = { isTdd, isFdd };
+
+  if (isTdd) {
+    duplex['tddParam'] = normalizeStoreTaskTddParam(duplexSrc['tddParam']);
+  }
+
+  if (isFdd) {
+    const normalizedFdd = normalizeStoreTaskFddParam(duplexSrc['fddParam']);
+    if (Object.keys(normalizedFdd).length > 0) {
+      duplex['fddParam'] = normalizedFdd;
+    }
+  }
+
+  const band = String(source['band'] ?? '').trim();
+
+  return {
+    txPower: Number(source['txPower'] ?? 0),
+    powerUnit: String(source['powerUnit'] ?? 'dbm'),
+    noiseFigure: Number(source['noiseFigure'] ?? 0),
+    band: band || 'n79',
+    duplex,
+  };
+}
+
+/** storeTask `bsList.defaultBs[]` 單筆：僅 yaml 定義欄位。 */
+function pickStrictStoreTaskDefaultBsItem(item: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: item['id'],
+    floorId: item['floorId'],
+    protocol: item['protocol'],
+    color: item['color'],
+    position: item['position'],
+    params: item['params'],
+    antenna: item['antenna'],
+  };
+}
+
+/** yaml `AntennaInBs`（小寫 id + floorId） */
+export function buildStoreTaskAntennaInBsFromRow(
+  row: ExistingBsFieldRow,
+  antennaIndex = 0
+): Record<string, unknown> {
+  const pos: [number, number, number] = [
+    Number(row?.x ?? 0),
+    Number(row?.y ?? 0),
+    Number(row?.z ?? 10),
+  ];
+  const angle = row?.placementConfig?.angle ?? { theta: 0, phi: 0, fixed: false };
+  const gain = Number(row?.antennaRuntime?.selectedPortGain ?? 0);
+  const freq = Number(row?.antennaRuntime?.selectedFrequency ?? 4850);
+  return {
+    id: resolveRowAntennaApiId(row, antennaIndex + 1),
+    floorId: 1,
+    position: { coordinate: [...pos], installation: STORE_TASK_INSTALLATION },
+    gain,
+    ulFrequency: freq,
+    dlFrequency: freq,
+    angle: { theta: Number(angle.theta ?? 0), phi: Number(angle.phi ?? 0), fixed: !!angle.fixed },
+  };
+}
+
+/** yaml `AntennaInBs`：僅 id、floorId、position、gain、ulFrequency、dlFrequency、angle。 */
+export function normalizeStoreTaskAntennaInBs(item: unknown, index: number): Record<string, unknown> {
+  const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+  const parsedId = Number(raw['id'] ?? raw['ID']);
+  const floorId = Number(raw['floorId'] ?? 1);
+  const posRaw =
+    raw['position'] && typeof raw['position'] === 'object'
+      ? (raw['position'] as Record<string, unknown>)
+      : {};
+  const coordinate = Array.isArray(posRaw['coordinate']) ? posRaw['coordinate'] : [0, 0, 0];
+  const angleRaw =
+    raw['angle'] && typeof raw['angle'] === 'object'
+      ? (raw['angle'] as Record<string, unknown>)
+      : {};
+
+  return {
+    id: Number.isFinite(parsedId) && parsedId > 0 ? parsedId : index + 1,
+    floorId: Number.isFinite(floorId) ? floorId : 1,
+    position: {
+      coordinate: [
+        Number(coordinate[0] ?? 0),
+        Number(coordinate[1] ?? 0),
+        Number(coordinate[2] ?? 0),
+      ],
+      installation: STORE_TASK_INSTALLATION,
+    },
+    gain: Number(raw['gain'] ?? 0),
+    ulFrequency: Number(raw['ulFrequency'] ?? 0),
+    dlFrequency: Number(raw['dlFrequency'] ?? 0),
+    angle: {
+      theta: Number(angleRaw['theta'] ?? 0),
+      phi: Number(angleRaw['phi'] ?? 0),
+      fixed: !!angleRaw['fixed'],
+    },
+  };
+}
+
+function normalizeStoreTaskBsProtocol(raw: unknown): string {
+  const value = String(raw ?? '5G').trim();
+  if (value === 'LTE' || value === '4G') return 'LTE';
+  return '5G';
+}
+
+/** 由 ExistingBsFieldRow 組裝 yaml 嚴格 `bsList.defaultBs[]` 項目。 */
+export function buildStoreTaskDefaultBsItemFromRow(
+  row: ExistingBsFieldRow,
+  index: number
+): Record<string, unknown> {
+  const pos: [number, number, number] = [
+    Number(row?.x ?? 0),
+    Number(row?.y ?? 0),
+    Number(row?.z ?? 0),
+  ];
+  const color =
+    Array.isArray(row?.displayConfig?.color) && row.displayConfig.color.length > 0
+      ? [...row.displayConfig.color]
+      : [...DEFAULT_DISPLAY_COLOR];
+  const rc = row?.radioConfig;
+  const duplex = rc?.duplex;
+
+  return pickStrictStoreTaskDefaultBsItem({
+    id: parseRowId(row, index),
+    floorId: 1,
+    protocol: normalizeStoreTaskBsProtocol(row?.protocol ?? DEFAULT_PROTOCOL),
+    color,
+    position: pos,
+    params: normalizeStoreTaskBsParams({
+      txPower: rc?.txPower,
+      powerUnit: rc?.powerUnit,
+      noiseFigure: rc?.noiseFigure,
+      band: rc?.band,
+      duplex: {
+        isTdd: duplex?.isTdd,
+        isFdd: duplex?.isFdd,
+        tddParam: duplex?.tddParam,
+        ...(duplex?.isFdd ? { fddParam: duplex?.fddParam } : {}),
+      },
+    }),
+    antenna: [buildStoreTaskAntennaInBsFromRow(row)],
+  });
+}
+
+/** yaml `apList.defaultAp[]` 項目（Wi-Fi AP） */
+export function buildStoreTaskDefaultApItemFromRow(
+  row: ExistingBsFieldRow,
+  index: number
+): Record<string, unknown> {
+  const pos: [number, number, number] = [
+    Number(row?.x ?? 0),
+    Number(row?.y ?? 0),
+    Number(row?.z ?? 0),
+  ];
+  const color =
+    Array.isArray(row?.displayConfig?.color) && row.displayConfig.color.length > 0
+      ? [...row.displayConfig.color]
+      : [...DEFAULT_WIFI_DISPLAY_COLOR];
+  const freq = Number(row?.antennaRuntime?.selectedFrequency ?? DEFAULT_WIFI_FREQUENCY);
+  const wifiRow: ExistingBsFieldRow = {
+    ...row,
+    placementConfig: {
+      installation: STORE_TASK_INSTALLATION,
+      angle: row?.placementConfig?.angle ?? { theta: 0, phi: 0, fixed: false },
+    },
+    antennaRuntime: {
+      selectedFrequency: freq,
+      selectedFrequencyId: row?.antennaRuntime?.selectedFrequencyId ?? null,
+      selectedPortId: row?.antennaRuntime?.selectedPortId ?? null,
+      selectedPortName: row?.antennaRuntime?.selectedPortName ?? '',
+      selectedPortGain: row?.antennaRuntime?.selectedPortGain ?? 0,
+    },
+  };
+  return {
+    id: parseRowId(row, index),
+    floorId: 1,
+    protocol: DEFAULT_WIFI_PROTOCOL,
+    color,
+    position: pos,
+    params: {
+      txPower: Number(row?.radioConfig?.txPower ?? 0),
+      powerUnit: String(row?.radioConfig?.powerUnit ?? 'dbm'),
+      noiseFigure: Number(row?.radioConfig?.noiseFigure ?? 0),
+      wifiProtocol: DEFAULT_WIFI_PROTOCOL_LABEL,
+      guardInterval: '0.8us',
+      wifiMimo: DEFAULT_WIFI_MIMO,
+      frequency: freq,
+      bandwidth: DEFAULT_WIFI_BANDWIDTH,
+    },
+    antenna: [buildStoreTaskAntennaInBsFromRow(wifiRow)],
+  };
+}
+
+export function buildApListDefaultApV2FromRows(rows: ExistingBsFieldRow[]): Record<string, unknown>[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  return rows.map((row, index) => buildStoreTaskDefaultApItemFromRow(row, index));
+}
+
+export type StoreTaskListBuildOptions = {
+  /** 規劃模式才帶入候選點；模擬模式固定空結構 */
+  planningMode?: boolean;
+  candidateBs?: StoreTaskCandidateBsPayload | null;
+  candidateAp?: StoreTaskCandidateApPayload | null;
+};
+
+export type StoreTaskCandidateApPayload = {
+  position: unknown[];
+  antenna: { id: number[]; frequency: number[] };
+};
+
+function resolveStoreTaskCandidateBs(
+  options?: StoreTaskListBuildOptions | StoreTaskCandidateBsPayload | null
+): StoreTaskCandidateBsPayload {
+  const opts: StoreTaskListBuildOptions =
+    options && typeof options === 'object' && 'planningMode' in options
+      ? (options as StoreTaskListBuildOptions)
+      : { planningMode: true, candidateBs: options as StoreTaskCandidateBsPayload | null };
+
+  if (!opts.planningMode) {
+    return { ...EMPTY_STORE_TASK_CANDIDATE_BS };
+  }
+
+  const normalized = normalizeStoreTaskCandidateBs(opts.candidateBs);
+  if (normalized && hasStoreTaskCandidateBsData(normalized)) {
+    return normalized;
+  }
+  return { ...EMPTY_STORE_TASK_CANDIDATE_BS };
+}
+
+function resolveStoreTaskCandidateAp(
+  options?: StoreTaskListBuildOptions | StoreTaskCandidateApPayload | null
+): StoreTaskCandidateApPayload {
+  const opts: StoreTaskListBuildOptions =
+    options && typeof options === 'object' && 'planningMode' in options
+      ? (options as StoreTaskListBuildOptions)
+      : { planningMode: true, candidateAp: options as StoreTaskCandidateApPayload | null };
+
+  if (!opts.planningMode) {
+    return { ...EMPTY_STORE_TASK_CANDIDATE_AP };
+  }
+
+  const raw = opts.candidateAp;
+  if (raw && typeof raw === 'object') {
+    const positions = Array.isArray(raw.position) ? raw.position : [];
+    const ant = raw.antenna ?? { id: [], frequency: [] };
+    if (
+      positions.length > 0 ||
+      (Array.isArray(ant.id) && ant.id.length > 0) ||
+      (Array.isArray(ant.frequency) && ant.frequency.length > 0)
+    ) {
+      return {
+        position: positions,
+        antenna: {
+          id: (Array.isArray(ant.id) ? ant.id : []).map((v) => Number(v)).filter(Number.isFinite),
+          frequency: (Array.isArray(ant.frequency) ? ant.frequency : [])
+            .map((v) => Number(v))
+            .filter(Number.isFinite),
+        },
+      };
+    }
+  }
+  return { ...EMPTY_STORE_TASK_CANDIDATE_AP };
+}
+
+/** 由場域 candidateBs 列組裝 storeTask `bsList.candidateBs`（規劃模式）。 */
+export function buildStoreTaskCandidateBsFromFieldRows(
+  rows: CandidateBsFieldRow[],
+  antennaMeta?: { id?: number; frequency?: number }
+): StoreTaskCandidateBsPayload {
+  const antId = Number.isFinite(Number(antennaMeta?.id)) ? Number(antennaMeta?.id) : 1;
+  const freq = Number.isFinite(Number(antennaMeta?.frequency))
+    ? Number(antennaMeta?.frequency)
+    : 4850;
+
+  const position = (rows ?? []).map((row) => ({
+    coordinate: [Number(row?.x ?? 0), Number(row?.y ?? 0), Number(row?.z ?? 0)],
+    installation: STORE_TASK_INSTALLATION,
+    floorId: 1,
+  }));
+
+  return {
+    position,
+    antenna: {
+      id: position.length > 0 ? [antId] : [],
+      frequency: position.length > 0 ? [freq] : [],
+    },
+  };
+}
+
+export function buildStoreTaskApListV2(
+  wifiRows: ExistingBsFieldRow[],
+  options?: StoreTaskListBuildOptions
+): Record<string, unknown> {
+  return {
+    defaultAp: buildApListDefaultApV2FromRows(wifiRows),
+    candidateAp: resolveStoreTaskCandidateAp(options),
+  };
+}
+
+export function normalizeStoreTaskApList(
+  raw: unknown,
+  options?: Pick<StoreTaskListBuildOptions, 'planningMode'>
+): Record<string, unknown> {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const defaultApSource = Array.isArray(source['defaultAp']) ? source['defaultAp'] : [];
+  const candidateRaw =
+    source['candidateAp'] && typeof source['candidateAp'] === 'object'
+      ? (source['candidateAp'] as StoreTaskCandidateApPayload)
+      : null;
+  const candidateAp = resolveStoreTaskCandidateAp({
+    planningMode: options?.planningMode ?? true,
+    candidateAp: candidateRaw,
+  });
+  return {
+    defaultAp: defaultApSource.map((item, index) => {
+      const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+      const parsedId = Number(row['id']);
+      const pos = Array.isArray(row['position']) ? row['position'] : [0, 0, 0];
+      const antennaSource = Array.isArray(row['antenna']) ? row['antenna'] : [];
+      return {
+        id: Number.isFinite(parsedId) ? parsedId : index + 1,
+        floorId: Number(row['floorId'] ?? 1),
+        protocol: DEFAULT_WIFI_PROTOCOL,
+        color: Array.isArray(row['color']) ? row['color'] : [...DEFAULT_WIFI_DISPLAY_COLOR],
+        position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
+        params: row['params'] ?? {},
+        antenna: antennaSource.map((ant, ai) => normalizeStoreTaskAntennaInBs(ant, ai)),
+      };
+    }),
+    candidateAp,
+  };
+}
+
+export function isWifiExistingBsRow(row: ExistingBsFieldRow): boolean {
+  return isWifiExistingBsProtocol(row?.protocol);
+}
+
+export function partitionExistingBsRowsByProtocol(rows: ExistingBsFieldRow[]): {
+  cellularRows: ExistingBsFieldRow[];
+  wifiRows: ExistingBsFieldRow[];
+} {
+  const cellularRows: ExistingBsFieldRow[] = [];
+  const wifiRows: ExistingBsFieldRow[] = [];
+  for (const row of rows ?? []) {
+    if (isWifiExistingBsRow(row)) {
+      wifiRows.push(row);
+    } else {
+      cellularRows.push(row);
+    }
+  }
+  return { cellularRows, wifiRows };
+}
+
+/** 將任意 payload 項目收斂為 yaml 嚴格 `defaultBs` 項目。 */
+export function normalizeStoreTaskDefaultBsItem(item: unknown, index: number): Record<string, unknown> {
+  const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+  const parsedId = Number(raw['id'] ?? raw['ID']);
+  const floorId = Number(raw['floorId'] ?? 1);
+  const pos = Array.isArray(raw['position']) ? raw['position'] : [0, 0, 0];
+  const color =
+    Array.isArray(raw['color']) && raw['color'].length > 0
+      ? [...(raw['color'] as unknown[])]
+      : [...DEFAULT_DISPLAY_COLOR];
+  const antennaSource = Array.isArray(raw['antenna']) ? raw['antenna'] : [];
+
+  return pickStrictStoreTaskDefaultBsItem({
+    id: Number.isFinite(parsedId) ? parsedId : index + 1,
+    floorId: Number.isFinite(floorId) ? floorId : 1,
+    protocol: normalizeStoreTaskBsProtocol(raw['protocol']),
+    color,
+    position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
+    params: normalizeStoreTaskBsParams(raw['params']),
+    antenna: antennaSource.map((ant, ai) => normalizeStoreTaskAntennaInBs(ant, ai)),
+  });
+}
+
+/** yaml 嚴格 `bsList.candidateBs`（僅 position / antenna）。 */
+export function normalizeStoreTaskCandidateBs(candidate: unknown): StoreTaskCandidateBsPayload | null {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const raw = candidate as Record<string, unknown>;
+  const position = (Array.isArray(raw['position']) ? raw['position'] : [])
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object') return null;
+      const pos = entry as Record<string, unknown>;
+      const coordinate = Array.isArray(pos['coordinate']) ? pos['coordinate'] : null;
+      if (!coordinate || coordinate.length < 3) return null;
+      const row: Record<string, unknown> = {
+        coordinate: [
+          Number(coordinate[0] ?? 0),
+          Number(coordinate[1] ?? 0),
+          Number(coordinate[2] ?? 0),
+        ],
+        installation: STORE_TASK_INSTALLATION,
+        floorId: Number(pos['floorId'] ?? 1),
+      };
+      return row;
+    })
+    .filter((entry): entry is Record<string, unknown> => !!entry);
+
+  const antennaRaw =
+    raw['antenna'] && typeof raw['antenna'] === 'object'
+      ? (raw['antenna'] as Record<string, unknown>)
+      : {};
+  const antenna = {
+    id: (Array.isArray(antennaRaw['id']) ? antennaRaw['id'] : [])
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v)),
+    frequency: (Array.isArray(antennaRaw['frequency']) ? antennaRaw['frequency'] : [])
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v)),
+  };
+
+  const payload: StoreTaskCandidateBsPayload = { position, antenna };
+  return hasStoreTaskCandidateBsData(payload) ? payload : null;
+}
+
+/** v2 `bsList.defaultBs` from store rows（僅 5G / LTE）；returns `[]` when no BS. */
+export function buildBsListDefaultBsV2FromRows(rows: ExistingBsFieldRow[]): Record<string, unknown>[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const { cellularRows } = partitionExistingBsRowsByProtocol(rows);
+  return cellularRows.map((row, index) => buildStoreTaskDefaultBsItemFromRow(row, index));
+}
+
+export type StoreTaskCandidateBsPayload = {
+  position: unknown[];
+  antenna: { id: number[]; frequency: number[] };
+};
+
+/** storeTask `bsList.candidateBs` 是否有實際候選資料 */
+export function hasStoreTaskCandidateBsData(
+  candidate: StoreTaskCandidateBsPayload | null | undefined
+): boolean {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const positions = Array.isArray(candidate.position) ? candidate.position : [];
+  const antIds = Array.isArray(candidate?.antenna?.id) ? candidate.antenna.id : [];
+  const frequencies = Array.isArray(candidate?.antenna?.frequency) ? candidate.antenna.frequency : [];
+  return positions.length > 0 || antIds.length > 0 || frequencies.length > 0;
+}
+
+/**
+ * 組裝 v2 storeTask `bsList`：5G/LTE → defaultBs；candidateBs 僅規劃模式帶資料。
+ */
+export function buildStoreTaskBsListV2(
+  existingBsRows: ExistingBsFieldRow[],
+  options?: StoreTaskListBuildOptions
+): Record<string, unknown> {
+  const { cellularRows } = partitionExistingBsRowsByProtocol(existingBsRows);
+  return {
+    defaultBs: buildBsListDefaultBsV2FromRows(cellularRows),
+    candidateBs: resolveStoreTaskCandidateBs(options),
+  };
+}
+
+/** 最終送出前將 `bsList` 收斂為 yaml 允許欄位。 */
+export function normalizeStoreTaskBsList(
+  raw: unknown,
+  options?: Pick<StoreTaskListBuildOptions, 'planningMode'>
+): Record<string, unknown> {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const defaultBsSource = Array.isArray(source['defaultBs']) ? source['defaultBs'] : [];
+  const candidate = resolveStoreTaskCandidateBs({
+    planningMode: options?.planningMode ?? true,
+    candidateBs: normalizeStoreTaskCandidateBs(source['candidateBs']),
+  });
+  return {
+    defaultBs: defaultBsSource.map((item, index) => normalizeStoreTaskDefaultBsItem(item, index)),
+    candidateBs: candidate,
+  };
+}
+
 export function buildBsListDefaultBsFromRows(
   rows: ExistingBsFieldRow[]
 ): LegacyBsListRow[] {

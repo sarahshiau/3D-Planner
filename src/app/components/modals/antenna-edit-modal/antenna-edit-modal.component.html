@@ -129,7 +129,7 @@
     <!-- Footer -->
     <div class="modal-footer modal-footer--right">
       <button class="view-btn" type="button" (click)="onCancel()">取消</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">確定</button>
+      <button class="primary-btn" type="button" (click)="onConfirm()" [disabled]="!canConfirm">確定</button>
     </div>
   </div>
 </div>

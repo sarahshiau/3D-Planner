@@ -1,17 +1,18 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, catchError, map, Observable, of, take, tap, throwError } from 'rxjs';
+import { BehaviorSubject, catchError, from, map, Observable, of, switchMap, take, tap, throwError } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { AuthService } from './auth.service';
 import { AntennaApiDto } from '../models/antenna/antenna.api.dto';
 import { AntennaRow } from '../models/antenna/antenna.ui.model';
 import { AntennaUpsertDraft } from '../models/antenna/antenna.draft';
 import { MOCK_ANTENNAS } from '../mocks/antenna.mock';
+import { parseAntennaWorkbookMetadata } from '../utils/antenna-excel.util';
 
 export type AntennaUploadDomainError =
-  | { kind: 'band_invalid'; code: '422_005'; messageKey: string }
-  | { kind: 'port_invalid'; code: '422_006'; messageKey: string }
-  | { kind: 'band_and_port_invalid'; code: '422_007'; messageKey: string }
+  | { kind: 'band_invalid'; code: string; messageKey: string }
+  | { kind: 'port_invalid'; code: string; messageKey: string }
+  | { kind: 'band_and_port_invalid'; code: string; messageKey: string }
   | { kind: 'unknown'; code?: string; messageKey: string };
 
 // ===== [AP][WP-A1][DTO] getAntennaRawData =====
@@ -25,9 +26,8 @@ export interface AntennaRawDataPortDto {
 export interface AntennaRawDataResponseDto {
   antennaType: string;
   antennaName: string;
-  chineseName?: string;
   model?: string;
-  manufactor?: string;
+  manufacturer?: string;
   band?: number[];
   rawData: AntennaRawDataPortDto[];
 }
@@ -41,10 +41,9 @@ const LEGACY_ANTENNA_MOCK: any[] = [
     antennaType: 'Omnidirectional',
     antennaName: 'Mock Omni 410-7125',
     model: 'MOCK-OMNI-1',
-    manufactor: 'MockVendor',
+    manufacturer: 'MockVendor',
     band: [410, 7125],
     protocol: '5G',
-    property: 'default',
     user: 'system',
     availableFrequency: [],
   },
@@ -53,10 +52,9 @@ const LEGACY_ANTENNA_MOCK: any[] = [
     antennaType: 'Directional',
     antennaName: 'Mock Directional 4850',
     model: 'MOCK-DIR-1',
-    manufactor: 'MockVendor',
+    manufacturer: 'MockVendor',
     band: [4850, 4850],
     protocol: '5G',
-    property: 'customized',
     user: 'tester',
     availableFrequency: [
       {
@@ -76,7 +74,7 @@ const LEGACY_ANTENNA_MOCK: any[] = [
 
 @Injectable({ providedIn: 'root' })
 export class AntennaService {
-  private readonly apiUrl = `${environment.apiUrl}/son`;
+  private readonly apiUrl = `${environment.apiUrl}/api`;
   private readonly _mockDb$ = new BehaviorSubject<AntennaApiDto[]>(
     typeof structuredClone === 'function'
       ? structuredClone(MOCK_ANTENNAS)
@@ -89,10 +87,14 @@ export class AntennaService {
     return this.auth.getSessionInfo();
   }
 
+  private buildSessionPath(pathAfterApi: string, sessionOverride?: string): string {
+    const sessionId = sessionOverride ?? this.getSession();
+    return `${this.apiUrl}/${pathAfterApi}/${sessionId}`;
+  }
+
   /** 取得天線列表 (GET) */
   getAntennas(sessionOverride?: string): Observable<AntennaRow[]> {
-    const session = sessionOverride ?? this.getSession();
-    const url = `${this.apiUrl}/getAntenna/${session}`;
+    const url = this.buildSessionPath('getAntenna', sessionOverride);
 
     return this.http.get<any>(url).pipe(
       map(res => this.extractArray(res)),
@@ -103,8 +105,7 @@ export class AntennaService {
 
   /** 取得天線列表（完整 DTO，供 EditScene 預載） */
   getAntennasAsDto(sessionOverride?: string): Observable<AntennaApiDto[]> {
-    const session = sessionOverride ?? this.getSession();
-    const url = `${this.apiUrl}/getAntenna/${session}`;
+    const url = this.buildSessionPath('getAntenna', sessionOverride);
 
     return this.http.get<any>(url).pipe(
       map(res => this.extractArray(res)),
@@ -124,13 +125,12 @@ export class AntennaService {
 
         const nextItem: AntennaApiDto = {
           antennaID: newId,
-          antennaName: draft.name,
-          antennaType: draft.type,
-          manufactor: draft.manufactor,
+          antennaName: draft.antennaName,
+          antennaType: draft.antennaType,
+          manufacturer: draft.manufacturer,
           model: draft.model,
           band,
           protocol: draft.protocol,
-          property: draft.property ?? 'customized',
           availableFrequencies: [],
           user: 'mock',
         };
@@ -159,13 +159,12 @@ export class AntennaService {
 
           return {
             ...item,
-            antennaName: draft.name,
-            antennaType: draft.type,
-            manufactor: draft.manufactor,
+            antennaName: draft.antennaName,
+            antennaType: draft.antennaType,
+            manufacturer: draft.manufacturer,
             model: draft.model,
             band,
             protocol: draft.protocol,
-            property: draft.property ?? item.property,
             availableFrequencies: item.availableFrequencies,
             user: item.user,
           };
@@ -194,11 +193,10 @@ export class AntennaService {
       antennaName: String(raw.antennaName ?? ''),
       antennaType: String(raw.antennaType ?? ''),
       model: String(raw.model ?? ''),
-      manufactor: String(raw.manufactor ?? ''),
+      manufacturer: String(raw.manufacturer ?? ''),
       band: Array.isArray(raw.band) ? raw.band : [],
       protocol: String(raw.protocol ?? ''),
       user: String(raw.user ?? ''),
-      property: String(raw.property ?? ''),
       availableFrequencies: Array.isArray(raw.availableFrequency)
         ? raw.availableFrequency.map((af: any) => ({
             frequency: af.frequency ?? null,
@@ -224,12 +222,26 @@ export class AntennaService {
     return [];
   }
 
+  private normalizeProperty(raw: any): 'default' | 'customized' {
+    const property = String(raw?.property ?? '').trim().toLowerCase();
+    if (property === 'default' || property === 'customized') return property;
+
+    const isCustom = raw?.is_custom ?? raw?.isCustom;
+    if (isCustom != null) {
+      const flag = String(isCustom).trim().toLowerCase();
+      if (flag === '1' || flag === 'true') return 'customized';
+      if (flag === '0' || flag === 'false') return 'default';
+    }
+
+    return 'customized';
+  }
+
   /**
    * 允許後端字段命名不一致（legacy / camelCase 混用），先轉成 AntennaApiDto
    * - antennaID / antennaId
    * - antennaName / name
    * - antennaType / type
-   * - manufactor / vendor
+   * - manufacturer / vendor
    * - availableFrequency / availableFrequencies
    * - portID / portId
    */
@@ -247,17 +259,14 @@ export class AntennaService {
     const antennaType =
       raw.antennaType ?? raw.type ?? 'Unknown';
 
-    const manufactor =
-      raw.manufactor ?? raw.vendor ?? '-';
+    const manufacturer =
+      raw.manufacturer ?? raw.vendor ?? '-';
 
     const model =
       raw.model ?? '-';
 
     const protocol =
       raw.protocol ?? raw.network ?? '5G';
-
-    const property =
-      raw.property ?? 'customized';
 
     // band: prefer raw.band ([start,end]) else derive from freqStart/freqEnd
     let band: any = raw.band;
@@ -286,11 +295,11 @@ export class AntennaService {
       antennaID: Number(antennaID),
       antennaName: String(antennaName),
       antennaType: String(antennaType),
-      manufactor: String(manufactor),
+      manufacturer: String(manufacturer),
       model: String(model),
       band: [Number(band[0] ?? 0), Number(band[1] ?? 0)],
       protocol: String(protocol),
-      property: String(property),
+      property: this.normalizeProperty(raw),
       user: String(raw.user ?? 'unknown'),
       availableFrequencies,
     };
@@ -304,10 +313,10 @@ export class AntennaService {
       antennaType: dto.antennaType ?? 'Unknown',
       antennaName: dto.antennaName ?? '(unnamed)',
       model: dto.model ?? '-',
-      manufactor: dto.manufactor ?? '-',
+      manufacturer: dto.manufacturer ?? '-',
       band: [bandValue[0], bandValue[1]],
       protocol: dto.protocol ?? '5G',
-      property: dto.property ?? 'customized',
+      property: this.normalizeProperty(dto),
       user: dto.user ?? 'unknown',
       availableFrequencies: dto.availableFrequencies ?? [],
     };
@@ -330,7 +339,7 @@ export class AntennaService {
       network: dto.protocol,
       count: this.countPorts(dto),
       model: dto.model,
-      vendor: dto.manufactor,
+      vendor: dto.manufacturer,
       property: dto.property,
     };
   }
@@ -343,11 +352,62 @@ export class AntennaService {
 
   // ===== [AP][WP-A1][API] getAntennaRawData =====
   getAntennaRawData(antennaId: number, sessionOverride?: string): Observable<AntennaRawDataResponseDto> {
-    const session = sessionOverride ?? this.auth.getSessionInfo();
-    return this.http.get<AntennaRawDataResponseDto>(`${this.apiUrl}/getAntennaRawData/${antennaId}/${session}`);
+    const sessionId = sessionOverride ?? this.auth.getSessionInfo();
+    return this.http.get<AntennaRawDataResponseDto>(
+      `${this.apiUrl}/getAntennaRawData/${antennaId}/${sessionId}`
+    );
   }
 
-  private buildUploadFormData(draft: AntennaUpsertDraft, file: File, sha256sum: string): FormData {
+  private normalizeProtocol(protocol: string): string {
+    const raw = String(protocol ?? '').trim();
+    if (raw === 'Wi-Fi' || raw.toLowerCase() === 'wifi') {
+      return 'Wi-Fi';
+    }
+    return raw;
+  }
+
+  private normalizeAntennaType(antennaType: string): string {
+    const raw = String(antennaType ?? '').trim();
+    if (raw === 'Omnidirectional' || raw === '全向') return '全向';
+    if (raw === 'Directional' || raw === '指向') return '指向';
+    return raw;
+  }
+
+  /** Parse upload metadata from antenna pattern Excel (B1 port names, B2 frequencies). */
+  private async extractAntennaUploadMetadataFromFile(file: File): Promise<{
+    portNames: string[];
+    freqStartMHz: number;
+    freqEndMHz: number;
+  }> {
+    const XLSX = await import('xlsx');
+    const buffer = await file.arrayBuffer();
+    const wb = XLSX.read(buffer, { type: 'array' });
+    const parsed = parseAntennaWorkbookMetadata(wb);
+
+    if (parsed.ok === false) {
+      throw new Error(`[AntennaService] invalid antenna Excel: ${parsed.reason}`);
+    }
+
+    return parsed.metadata;
+  }
+
+  private mergeDraftWithFileMetadata(
+    draft: AntennaUpsertDraft,
+    metadata: { portNames: string[]; freqStartMHz: number; freqEndMHz: number }
+  ): AntennaUpsertDraft {
+    return {
+      ...draft,
+      freqStartMHz: metadata.freqStartMHz,
+      freqEndMHz: metadata.freqEndMHz,
+      ports: metadata.portNames.length,
+    };
+  }
+
+  private buildUploadFormData(
+    draft: AntennaUpsertDraft,
+    file: File,
+    sha256sum: string
+  ): FormData {
     const formData = new FormData();
 
     const stringifyForUpload = (value: unknown): string => {
@@ -357,79 +417,135 @@ export class AntennaService {
       return String(value ?? '');
     };
 
-    formData.append('file', file);
-    formData.append('name', String(draft.name ?? ''));
+    formData.append('file', file, file.name);
+    formData.append('antennaName', String(draft.antennaName ?? ''));
     formData.append('sha256sum', String(sha256sum ?? ''));
-    formData.append('property', String(draft.property ?? 'customized'));
-    formData.append('type', String(draft.type ?? ''));
-    formData.append('band', stringifyForUpload([Number(draft.freqStartMHz), Number(draft.freqEndMHz)]));
-    formData.append('protocol', String(draft.protocol ?? ''));
-    formData.append('port', stringifyForUpload(Number(draft.port ?? 0)));
+    formData.append('antennaType', this.normalizeAntennaType(draft.antennaType));
+    formData.append(
+      'band',
+      JSON.stringify([Number(draft.freqStartMHz), Number(draft.freqEndMHz)])
+    );
+    formData.append('protocol', this.normalizeProtocol(draft.protocol));
+    formData.append('ports', String(Math.max(Number(draft.ports ?? 0), 1)));
     formData.append('model', String(draft.model ?? ''));
-    formData.append('manufactor', String(draft.manufactor ?? ''));
+    formData.append('manufacturer', String(draft.manufacturer ?? ''));
 
     if (draft.antennaID != null) {
-      formData.append('antennaID', stringifyForUpload(Number(draft.antennaID)));
+      // YAML: required field name is antennaId (not antennaID)
+      formData.append('antennaId', stringifyForUpload(Number(draft.antennaID)));
     }
 
     return formData;
   }
 
+  private buildUpdateMetadataFormData(draft: AntennaUpsertDraft): FormData {
+    const formData = new FormData();
+    formData.append('antennaId', String(Number(draft.antennaID ?? 0)));
+    formData.append('antennaName', String(draft.antennaName ?? ''));
+    formData.append('antennaType', this.normalizeAntennaType(draft.antennaType));
+    formData.append('model', String(draft.model ?? ''));
+    formData.append('manufacturer', String(draft.manufacturer ?? ''));
+    if (draft.protocol != null && String(draft.protocol).trim() !== '') {
+      formData.append('protocol', this.normalizeProtocol(draft.protocol));
+    }
+    return formData;
+  }
+
   private mapUploadErrorToDomainError(err: any): AntennaUploadDomainError {
     const code = String(err?.error?.statusCode ?? '');
+    const msg = String(err?.error?.msg ?? err?.message ?? '');
 
-    if (code === '422_005') {
-      return { kind: 'band_invalid', code: '422_005', messageKey: 'antenna.add.band_invalid' };
+    if (code === '400_007' || code === '422_005') {
+      return { kind: 'band_invalid', code, messageKey: 'antenna.add.band_invalid' };
     }
-    if (code === '422_006') {
-      return { kind: 'port_invalid', code: '422_006', messageKey: 'antenna.add.port_invalid' };
+    if (code === '400_008' || code === '422_006') {
+      return { kind: 'port_invalid', code, messageKey: 'antenna.add.port_invalid' };
+    }
+    if (code === '400_009') {
+      return { kind: 'unknown', code, messageKey: 'antenna.add.protocol_invalid' };
+    }
+    if (code === '400_010') {
+      return { kind: 'unknown', code, messageKey: 'antenna.add.sha256_mismatch' };
     }
     if (code === '422_007') {
       return {
         kind: 'band_and_port_invalid',
-        code: '422_007',
+        code,
         messageKey: 'antenna.add.band_and_port_invalid',
       };
     }
+
+    console.error('[AntennaService] upload failed', {
+      status: err?.status,
+      statusCode: code,
+      msg,
+      error: err?.error,
+    });
 
     return { kind: 'unknown', code: code || undefined, messageKey: 'antenna.add.failed' };
   }
 
   public uploadAntenna(session: string, draft: AntennaUpsertDraft, file: File, sha256sum: string): Observable<any> {
-    const url = `${this.apiUrl}/uploadAntenna/${session}`;
-    const formData = this.buildUploadFormData(draft, file, sha256sum);
+    const url = this.buildSessionPath('uploadAntenna', session);
 
-    return this.http.post(url, formData).pipe(
+    return from(this.extractAntennaUploadMetadataFromFile(file)).pipe(
+      switchMap((metadata) => {
+        const mergedDraft = this.mergeDraftWithFileMetadata(draft, metadata);
+        const formData = this.buildUploadFormData(mergedDraft, file, sha256sum);
+        console.log('[AntennaService] uploadAntenna', {
+          url,
+          antennaName: mergedDraft.antennaName,
+          ports: formData.get('ports'),
+          band: formData.get('band'),
+          protocol: formData.get('protocol'),
+          fileName: file.name,
+        });
+        return this.http.post(url, formData);
+      }),
       catchError((err: any) => {
+        if (err instanceof Error && err.message.startsWith('[AntennaService]')) {
+          return throwError(() => err);
+        }
         const domainError = this.mapUploadErrorToDomainError(err);
         return throwError(() => domainError);
       })
     );
   }
 
-  updateAntenna(draft: AntennaUpsertDraft): Observable<any> {
-    const session = this.getSession();
-    const url = `${this.apiUrl}/updateAntenna/${session}`;
+  updateAntenna(
+    draft: AntennaUpsertDraft,
+    file?: File,
+    sha256sum?: string
+  ): Observable<any> {
+    const url = this.buildSessionPath('updateAntenna');
 
-    const formData = new FormData();
-    formData.append('antennaID', String(draft.antennaID ?? 0));
-    formData.append('name', String(draft.name ?? ''));
-    formData.append('type', String(draft.type ?? ''));
-    formData.append('band', JSON.stringify([draft.freqStartMHz, draft.freqEndMHz]));
-    formData.append('protocol', String(draft.protocol ?? ''));
-    formData.append('port', String(draft.port ?? 1));
-    formData.append('model', String(draft.model ?? ''));
-    formData.append('manufactor', String(draft.manufactor ?? ''));
-    formData.append('property', String(draft.property ?? 'customized'));
+    if (draft.antennaID == null) {
+      return throwError(() => new Error('[AntennaService] updateAntenna requires draft.antennaID'));
+    }
 
-    return this.http.post(url, formData);
+    if (!file) {
+      const formData = this.buildUpdateMetadataFormData(draft);
+      return this.http.put(url, formData);
+    }
+
+    if (!sha256sum) {
+      return throwError(() => new Error('[AntennaService] updateAntenna requires sha256sum when file is provided'));
+    }
+
+    return from(this.extractAntennaUploadMetadataFromFile(file)).pipe(
+      switchMap((metadata) => {
+        const mergedDraft = this.mergeDraftWithFileMetadata(draft, metadata);
+        const formData = this.buildUploadFormData(mergedDraft, file, sha256sum);
+        return this.http.put(url, formData);
+      })
+    );
   }
 
   // ===== [Antenna][Delete][API][FIX] =====
   deleteAntenna(antennaId: number) {
-    const session = this.auth.getSessionInfo();
-    const url = `${this.apiUrl}/deleteAntenna/${antennaId}/${session}`;
-    console.log('[Antenna][Delete][API] call', { antennaId, session, url });
-    return this.http.get<{ msg: string }>(url);
+    const sessionId = this.auth.getSessionInfo();
+    const url = `${this.apiUrl}/deleteAntenna/${antennaId}/${sessionId}`;
+    console.log('[Antenna][Delete][API] call', { antennaId, sessionId, url });
+    return this.http.delete(url);
   }
 }

@@ -1,6 +1,6 @@
 /**
  * Serialize FieldDomainStore regional division rows for API task / simulation payloads.
- * Output shape matches TASK_PAYLOAD_MOCK_DEFAULTS.field.regionalDivision items.
+ * Output shape matches v2 `field.regionalDivision` (regionId, pathLossModel.id, shape.id).
  */
 
 import type { RegionalDivisionFieldRow } from '../models/field-domain.model';
@@ -82,11 +82,12 @@ export function serializeRegionalDivisionForPayload(
       : DEFAULT_REGIONAL_DIVISION_COLOR;
 
   return {
-    regionID: row.regionID,
+    regionId: row.regionID,
+    floorId: 1,
     color,
-    pathLossModel: { ID: modelId },
+    pathLossModel: { id: modelId },
     shape: {
-      ID: 0,
+      id: 0,
       vertices,
       radius: row.radius ?? 0,
       rotateAngle: row.rotateAngle ?? 0,

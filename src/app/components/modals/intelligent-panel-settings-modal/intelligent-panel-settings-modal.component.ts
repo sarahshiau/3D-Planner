@@ -195,11 +195,11 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     const session = this.authService.getSessionInfo();
 
     this.http
-      .get<any[]>(`${environment.apiUrl}/son/getRis/${session}`)
+      .get<any[]>(`${environment.apiUrl}/api/getRis/${session}`)
       .subscribe({
         next: (rows) => {
           this.risOptions = (rows || []).map((row: any) => ({
-            value: Number(row.risID),
+            value: Number(row.risID ?? row.risId ?? 0),
             label: row.risName,
             frequency: row.frequency ?? [],
             manufacturer: row.manufacturer ?? row.vendor ?? '',
@@ -246,11 +246,11 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     const session = this.authService.getSessionInfo();
 
     this.http
-      .get<any[]>(`${environment.apiUrl}/son/getRisProfiles/${risId}/${session}`)
+      .get<any[]>(`${environment.apiUrl}/api/getRisProfiles/${risId}/${session}`)
       .subscribe({
         next: (rows) => {
           this.profileOptions = (rows || []).map((row: any) => ({
-            value: Number(row.profileID),
+            value: Number(row.profileID ?? row.profileId ?? 0),
             label: row.profileName,
             incHorizontal: row.incHorizontal ?? [],
             incVertical: row.incVertical ?? [],

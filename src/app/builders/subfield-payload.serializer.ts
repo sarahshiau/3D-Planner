@@ -1,5 +1,5 @@
 /**
- * Serialize FieldDomainStore subfield (observation area) rows for API root `subfieldList`.
+ * Serialize FieldDomainStore subfield rows for v2 `field.subfieldList`.
  * Minimal payload: subfieldID + shape only (no pathLoss / color).
  */
 
@@ -54,9 +54,10 @@ export function serializeSubfieldForPayload(row: SubfieldRow): TaskPayloadSubfie
     : centerFromVertices(vertices);
 
   return {
-    subfieldID: row.subfieldID,
+    subfieldId: row.subfieldID,
+    floorId: 1,
     shape: {
-      ID: 0,
+      id: 0,
       vertices,
       radius: row.radius ?? 0,
       rotateAngle: row.rotateAngle ?? 0,

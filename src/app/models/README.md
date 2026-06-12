@@ -40,7 +40,7 @@
 ---
 
 ### task-payload.model.ts
-`BaseTaskPayload` 及其 builder 輸入型別（`BaseTaskPayloadBuilderInput`），定義送往 `/son/storeTask` 和 `/son/simulation` 的 payload 結構。
+`BaseTaskPayload` 及其 builder 輸入型別（`BaseTaskPayloadBuilderInput`），定義送往 `/api/storeTask` 和 `/api/simulation` 的 payload 結構。
 
 ---
 

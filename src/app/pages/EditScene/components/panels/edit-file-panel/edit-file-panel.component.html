@@ -19,16 +19,16 @@
         {{ isSaving ? '儲存中...' : '儲存專案' }}
       </button>
 
-      <!-- <button
+      <button
         class="secondary-btn btn"
-        (click)="exportProject()"
-        [disabled]="isExporting"
+        (click)="exportGlb()"
+        [disabled]="exportBusy"
       >
-        {{ isExporting ? '匯出中...' : '匯出專案' }}
-      </button> -->
+        {{ exportBusy ? '匯出中...' : '匯出 GLB' }}
+      </button>
     </div>
-    <div class="export-debug" *ngIf="lastExportFileName">
-      匯出成功：{{ lastExportFileName }}
+    <div class="export-debug" *ngIf="lastExportedGlbFileName">
+      匯出成功：{{ lastExportedGlbFileName }}
     </div>
     
     <!-- 【新增】最後一次儲存的 requestId 顯示，方便你確認流程真的有跑 -->

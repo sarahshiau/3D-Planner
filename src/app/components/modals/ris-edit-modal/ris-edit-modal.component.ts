@@ -1,5 +1,20 @@
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
-import { RisRow } from '../../../models/ris.model';
+import { RisMaterialOption } from '../../../models/ris.model';
+
+type RisEditDraft = {
+  name: string;
+  type: '主動' | '被動';
+  freqStartMHz: string;
+  freqEndMHz: string;
+  vendor: string;
+  materialId: string;
+  elemCountX: string;
+  elemCountY: string;
+  elemSizeX: string;
+  elemSizeY: string;
+  avgPower: number;
+  price: number;
+};
 
 @Component({
   selector: 'app-ris-edit-modal',
@@ -10,82 +25,160 @@ export class RisEditModalComponent implements OnChanges {
   @Input() zIndexBase = 3030;
   @Input() open = false;
   @Input() row: any = null;
+  @Input() materialOptions: RisMaterialOption[] = [];
 
   @Output() close = new EventEmitter<void>();
   @Output() confirm = new EventEmitter<any>();
 
-  // ===== [RIS][MATERIAL][WHITELIST] =====
-  // Backend only accepts these 2 exact strings.
-  readonly materialOptions = [
-    { label: 'PIN二極體', value: 'PIN-diode' },
-    { label: '液晶', value: 'Crystal-Liquid' },
-  ] as const;
-
-  private readonly materialWhitelist = new Set<string>(
-    this.materialOptions.map(x => x.value)
-  );
+  private get materialIdWhitelist(): Set<number> {
+    return new Set(
+      (this.materialOptions ?? [])
+        .map((opt) => Number(opt?.id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    );
+  }
 
   step: 1 | 2 = 1;
 
-  draft = {
-    name: '',
-    type: '主動' as '主動' | '被動',
-    freqStartMHz: '',
-    freqEndMHz: '',
-    vendor: '',
-    material: '',
-    elemCountX: '',
-    elemCountY: '',
-    elemSizeX: '',
-    elemSizeY: '',
-    avgPower: 0,
-    price: 0,
-  };
+  draft: RisEditDraft = this.createEmptyDraft();
 
-  // 顯示目前檔名（預設從 row 帶入）
   selectedFileName = '';
-
-  // 只有使用者選新檔才會有值（未選就保持 null）
   private selectedFile: File | null = null;
 
-  private fillDraftFromRow(row: any): void {
-    if (!row) return;
+  private createEmptyDraft(): RisEditDraft {
+    return {
+      name: '',
+      type: '被動',
+      freqStartMHz: '',
+      freqEndMHz: '',
+      vendor: '',
+      materialId: '',
+      elemCountX: '',
+      elemCountY: '',
+      elemSizeX: '',
+      elemSizeY: '',
+      avgPower: 0,
+      price: 0,
+    };
+  }
 
-    // NOTE: keep types/units as-is; this is just mapping row -> draft
-    this.draft = this.draft ?? ({} as any);
+  private coerceNumber(value: unknown): number {
+    const num = Number(value);
+    return Number.isFinite(num) ? num : 0;
+  }
 
-    this.draft.name = row.name ?? row.risName ?? '';
-    this.draft.type = (typeof row.type === 'string' && row.type.toLowerCase() === 'active' ? '主動' : '被動') as '主動' | '被動';
+  private resolveTypeLabel(type: unknown): '主動' | '被動' {
+    const value = String(type ?? '').trim().toLowerCase();
+    if (value === 'active' || value === '主動') {
+      return '主動';
+    }
+    return '被動';
+  }
 
-    // frequency: [start,end] or frequencyMin/frequencyMax
-    const freqStart = Array.isArray(row.frequency) ? row.frequency[0] : (row.frequencyMin ?? row.frequencyStart ?? 0);
-    const freqEnd = Array.isArray(row.frequency) ? row.frequency[1] : (row.frequencyMax ?? row.frequencyEnd ?? 0);
-    this.draft.freqStartMHz = String(freqStart);
-    this.draft.freqEndMHz = String(freqEnd);
+  private parseRangePair(
+    formatted: unknown,
+    separators: RegExp
+  ): [number, number] | null {
+    if (typeof formatted !== 'string') {
+      return null;
+    }
+    const trimmed = formatted.trim();
+    if (!trimmed || trimmed === '-') {
+      return null;
+    }
+    const parts = trimmed.split(separators).map((part) => part.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      return null;
+    }
+    return [this.coerceNumber(parts[0]), this.coerceNumber(parts[1])];
+  }
 
-    this.draft.vendor = row.manufacturer ?? row.vendor ?? row.vendorName ?? row.maker ?? '';
-    this.draft.material = row.material ?? '';
-
-    // Defensive normalize: ensure material is in whitelist
-    if (!this.materialWhitelist.has(this.draft.material)) {
-      this.draft.material = '';
+  private resolveFrequency(row: any): [number, number] {
+    if (Array.isArray(row?.frequency) && row.frequency.length >= 2) {
+      return [this.coerceNumber(row.frequency[0]), this.coerceNumber(row.frequency[1])];
     }
 
-    // elementNumber / elementSize: [x,y] or individual props
-    const elemCountX = Array.isArray(row.elementNumber) ? row.elementNumber[0] : (row.elementCols ?? row.elementCountX ?? 0);
-    const elemCountY = Array.isArray(row.elementNumber) ? row.elementNumber[1] : (row.elementRows ?? row.elementCountY ?? 0);
-    this.draft.elemCountX = String(elemCountX);
-    this.draft.elemCountY = String(elemCountY);
+    if (row?.hasFrequency === true || row?.frequencyMin != null || row?.frequencyMax != null) {
+      return [this.coerceNumber(row.frequencyMin ?? 0), this.coerceNumber(row.frequencyMax ?? 0)];
+    }
 
-    const elemSizeX = Array.isArray(row.elementSize) ? row.elementSize[0] : (row.elementWidth ?? row.elementSizeX ?? 0);
-    const elemSizeY = Array.isArray(row.elementSize) ? row.elementSize[1] : (row.elementHeight ?? row.elementSizeY ?? 0);
-    this.draft.elemSizeX = String(elemSizeX);
-    this.draft.elemSizeY = String(elemSizeY);
+    const fromFormatted = this.parseRangePair(row?.freqMHz, /[~\-–]/);
+    if (fromFormatted) {
+      return fromFormatted;
+    }
 
-    this.draft.avgPower = row.risEnergy ?? row.avgPower ?? 0;
-    this.draft.price = row.risCost ?? row.price ?? 0;
+    return [0, 0];
+  }
+
+  private resolveElementCount(row: any): [number, number] {
+    if (Array.isArray(row?.elementNumber) && row.elementNumber.length >= 2) {
+      return [this.coerceNumber(row.elementNumber[0]), this.coerceNumber(row.elementNumber[1])];
+    }
+
+    if (row?.elementCols != null || row?.elementRows != null) {
+      return [this.coerceNumber(row.elementCols ?? 0), this.coerceNumber(row.elementRows ?? 0)];
+    }
+
+    return [0, 0];
+  }
+
+  private resolveElementSize(row: any): [number, number] {
+    if (Array.isArray(row?.elementSize) && row.elementSize.length >= 2) {
+      return [this.coerceNumber(row.elementSize[0]), this.coerceNumber(row.elementSize[1])];
+    }
+
+    if (row?.elementWidth != null || row?.elementHeight != null) {
+      return [this.coerceNumber(row.elementWidth ?? 0), this.coerceNumber(row.elementHeight ?? 0)];
+    }
+
+    const fromFormatted = this.parseRangePair(row?.elementSizeMm, /[xX×]/);
+    if (fromFormatted) {
+      return fromFormatted;
+    }
+
+    return [0, 0];
+  }
+
+  private resolveMaterialId(row: any): string {
+    const materialId = Number(row?.materialId ?? row?.materialID ?? 0);
+    if (Number.isFinite(materialId) && materialId > 0 && this.materialIdWhitelist.has(materialId)) {
+      return String(materialId);
+    }
+
+    const byName = (this.materialOptions ?? []).find(
+      (opt) => opt.label === String(row?.material ?? row?.materialName ?? '').trim()
+    );
+    return byName ? String(byName.id) : '';
+  }
+
+  private fillDraftFromRow(row: any): void {
+    if (!row) {
+      this.draft = this.createEmptyDraft();
+      return;
+    }
+
+    const [freqStart, freqEnd] = this.resolveFrequency(row);
+    const [elemCountX, elemCountY] = this.resolveElementCount(row);
+    const [elemSizeX, elemSizeY] = this.resolveElementSize(row);
+
+    this.draft = {
+      name: String(row.name ?? row.risName ?? ''),
+      type: this.resolveTypeLabel(row.type),
+      freqStartMHz: String(freqStart),
+      freqEndMHz: String(freqEnd),
+      vendor: String(row.manufacturer ?? row.vendor ?? row.vendorName ?? row.maker ?? ''),
+      materialId: this.resolveMaterialId(row),
+      elemCountX: String(elemCountX),
+      elemCountY: String(elemCountY),
+      elemSizeX: String(elemSizeX),
+      elemSizeY: String(elemSizeY),
+      avgPower: this.coerceNumber(row.risEnergy ?? row.avgPower ?? 0),
+      price: this.coerceNumber(row.risCost ?? row.price ?? 0),
+    };
 
     this.selectedFileName = '';
+    this.selectedFile = null;
+    this.step = 1;
   }
 
   constructor() {
@@ -93,10 +186,11 @@ export class RisEditModalComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    const rowChanged = 'row' in changes;
-    const openChanged = 'open' in changes;
+    const shouldFill =
+      this.open &&
+      ('row' in changes || 'open' in changes || 'materialOptions' in changes);
 
-    if ((rowChanged || openChanged) && this.open) {
+    if (shouldFill) {
       this.fillDraftFromRow(this.row);
     }
   }
@@ -157,7 +251,6 @@ export class RisEditModalComponent implements OnChanges {
   }
 
   onConfirm(): void {
-    // 只有選新檔才回傳 fileName/file，否則給空字串與 null，讓父層保留舊檔
     const payload = {
       ...this.draft,
       fileName: this.selectedFile ? this.selectedFileName : '',

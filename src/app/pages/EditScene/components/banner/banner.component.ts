@@ -34,6 +34,7 @@ export class BannerComponent implements OnInit, OnChanges {
   @Output() dynamicRangeChange = new EventEmitter<DynamicRange>();
   @Output() backToEditMode = new EventEmitter<void>();
   @Output() saveClick = new EventEmitter<void>();
+  @Output() saveResultClick = new EventEmitter<void>();
 
   // ✅ Banner project actions (UI only)
   isProjectActionsEnabled = true;
@@ -45,6 +46,10 @@ export class BannerComponent implements OnInit, OnChanges {
   @Input() hasObserveZones = false;
   @Input() hasCustomRegions = false;
   @Input() hasObstacles = false;
+  @Input() resultProtocol: '5G' | 'Wi-Fi' = '5G';
+  @Input() resultProtocolOptions: Array<'5G' | 'Wi-Fi'> = ['5G'];
+  @Input() externalDynamicRange: DynamicRange | null = null;
+  @Output() resultProtocolChange = new EventEmitter<'5G' | 'Wi-Fi'>();
   activeHeatmapMode = "sinr";
   isViewDropdownOpen = false;
   @ViewChild("viewBtn", { static: false }) viewBtnRef?: ElementRef<HTMLElement>;
@@ -64,12 +69,12 @@ export class BannerComponent implements OnInit, OnChanges {
 
   dynamicRange: DynamicRange = {
     min: 0,
-    max: 30
+    max: 0,
   };
   
   draftDynamicRange: DynamicRange = {
     min: 0,
-    max: 30,
+    max: 0,
   };
 
   constructor(
@@ -85,6 +90,10 @@ export class BannerComponent implements OnInit, OnChanges {
         this.sliceHeight = options[0];
         this.sliceHeightChange.emit(this.sliceHeight);
       }
+    }
+
+    if (changes['externalDynamicRange'] && this.externalDynamicRange) {
+      this.applyExternalDynamicRange(this.externalDynamicRange);
     }
   }
 
@@ -108,41 +117,19 @@ export class BannerComponent implements OnInit, OnChanges {
     this.sliceHeightChange.emit(this.sliceHeight);
   }
 
+  onResultProtocolChange(protocol: '5G' | 'Wi-Fi'): void {
+    this.resultProtocol = protocol;
+    this.resultProtocolChange.emit(protocol);
+  }
+
   onHeatmapModeChange(): void {
     this.heatmapModeChange.emit(this.activeHeatmapMode);
-    
-    if (this.activeHeatmapMode === 'coverage') {
-      this.draftDynamicRange = { ...this.dynamicRange };
-      return;
-    }
+  }
 
-    // DEBUG requirement A: SINR mode should use fixed 0~30 range (UI-only + Confirm mechanism unchanged)
-    if (this.activeHeatmapMode === 'sinr') {
-      this.dynamicRange = { min: 0, max: 30 };
-      this.draftDynamicRange = { min: 0, max: 30 };
-      return;
-    }
-
-    // RSRP keep legacy defaults
-    if (this.activeHeatmapMode === 'rsrp') {
-      this.dynamicRange = { min: -120, max: -50 };
-      this.draftDynamicRange = { min: -120, max: -50 };
-      return;
-    }
-
-    // DL Rate: align with EditScene committedRangeByMode.dl_rate (0–1000 Mbps)
-    if (this.activeHeatmapMode === 'dl_rate') {
-      this.dynamicRange = { min: 0, max: 1000 };
-      this.draftDynamicRange = { min: 0, max: 1000 };
-      return;
-    }
-
-    // UL Rate: align with EditScene committedRangeByMode.ul_rate (0–200 Mbps)
-    if (this.activeHeatmapMode === 'ul_rate') {
-      this.dynamicRange = { min: 0, max: 200 };
-      this.draftDynamicRange = { min: 0, max: 200 };
-      return;
-    }
+  applyExternalDynamicRange(range: DynamicRange): void {
+    if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return;
+    this.dynamicRange = { min: range.min, max: range.max };
+    this.draftDynamicRange = { min: range.min, max: range.max };
   }
   
   get isDynamicRangeDraftValid(): boolean {
@@ -180,10 +167,10 @@ export class BannerComponent implements OnInit, OnChanges {
   }
 
   onDynamicRangeConfirm(): void {
-    if (!this.isDynamicRangeDraftValid || !this.isDynamicRangeDirty) {
+    if (!this.isDynamicRangeDraftValid) {
       return;
     }
-    
+
     this.dynamicRange = { ...this.draftDynamicRange };
     this.dynamicRangeChange.emit(this.dynamicRange);
   }
@@ -325,7 +312,7 @@ export class BannerComponent implements OnInit, OnChanges {
     const activeCount = [
       this.viewFilters.showTerminals ? "終端" : "",
       this.viewFilters.showObstacles ? "障礙物" : "",
-      this.viewFilters.showAntennas ? "基地台" : ""
+      this.viewFilters.showAntennas ? "基站" : ""
     ].filter(v => v).length;
 
     if (activeCount === 0) {
@@ -340,6 +327,15 @@ export class BannerComponent implements OnInit, OnChanges {
   onSaveProjectClick(): void {
     console.log("[Banner] Save Project clicked");
     this.saveClick.emit();
+  }
+
+  onSaveResultClick(): void {
+    console.log("[Banner] Save Result clicked");
+    this.alertService.question("是否儲存運算結果？").subscribe(confirmed => {
+      if (confirmed) {
+        this.saveResultClick.emit();
+      }
+    });
   }
 
   onExportProjectClick(): void {

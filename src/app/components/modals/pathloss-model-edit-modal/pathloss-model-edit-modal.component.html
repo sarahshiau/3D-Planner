@@ -8,7 +8,7 @@
 
     <div class="modal-body">
       <div class="formula-block">
-        <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + fieldLoss - 28</div>
+        <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + floorPenetrationLoss - 28</div>
         <div class="formula-note">
           f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2
         </div>
@@ -32,7 +32,7 @@
         <div class="form-row">
           <div class="label-cell">場域耗損係數</div>
           <div class="field-cell">
-            <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.fieldLoss" />
+            <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.floorPenetrationLoss" />
           </div>
         </div>
 

@@ -14,7 +14,7 @@ import { PatternSheet, PatternMeta, HorizontalPattern, VerticalPattern } from '.
   providedIn: 'root'
 })
 export class AntennaPatternXlsxService {
-  private readonly TEMPLATE_URL = 'assets/gltf/templates/UU_123.xlsx';
+  private readonly TEMPLATE_URL = 'assets/gltf/templates/ITRI_antenna_template.xlsx';
   //ITRI_template_omni_donut_fixed
   //UU_123
   private readonly EXPECTED_ROWS = 360; // 0..359 degrees

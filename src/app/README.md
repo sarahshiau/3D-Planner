@@ -52,21 +52,21 @@ EditSceneComponent
   ├─ 使用者互動（新增/編輯/刪除場域物件）
   └─ 執行模擬
        ├─ BaseTaskPayloadBuilder.build()  → 組裝 payload
-       ├─ TaskApiService.postStoreTask()  → POST /son/storeTask
-       ├─ SimulationApiService.postSimulation() → POST /son/simulation
-       └─ ResultApiService.getCompleteCalcResult() → GET /son/completeCalcResult/:id/:sid
+       ├─ TaskApiService.postStoreTask()  → POST /api/storeTask
+       ├─ SimulationApiService.postSimulation() → POST /api/simulation
+       └─ ResultApiService.getCompleteCalcResult() → GET /api/completeCalcResult/:id/:sid
             └─ ResultDataService.setResultData() → 切換至 result 視圖
 ```
 
 ## API 端點（代理設定）
 
-代理設定：`proxy.conf.json` 將 `/son/*` 轉發至 `http://211.20.94.215:3000`
+代理設定：`proxy.conf.json` 將 `/api/*` 轉發至 `http://211.20.94.215:3000`
 
 | 方法 | 路徑 | 用途 |
 |---|---|---|
-| POST | `/son/storeTask` | 儲存 task（先於模擬執行） |
-| POST | `/son/simulation` | 觸發模擬計算 |
-| GET | `/son/completeCalcResult/:taskId/:sessionId` | 取得計算結果 |
+| POST | `/api/storeTask` | 儲存 task（先於模擬執行） |
+| POST | `/api/simulation` | 觸發模擬計算 |
+| GET | `/api/completeCalcResult/:taskId/:sessionId` | 取得計算結果 |
 
 > **注意**：`environment.ts` 的 `apiUrl` 指向 `localhost:3000`，但代理實際轉發到 `211.20.94.215:3000`，兩者不一致。`environment.ts` 目前未被 services 直接使用。
 

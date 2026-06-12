@@ -329,6 +329,19 @@ export class FieldDomainStoreService {
     return newRow;
   }
 
+  restoreRegionalDivision(row: RegionalDivisionFieldRow): RegionalDivisionFieldRow {
+    const existing = this.snapshot.regionalDivisions.some((r) => r.id === row.id);
+    const regionalDivisions = existing
+      ? this.snapshot.regionalDivisions.map((r) => r.id === row.id ? row : r)
+      : [...this.snapshot.regionalDivisions, row];
+    this.seqState.regionalDivision = Math.max(this.seqState.regionalDivision, row.regionID + 1);
+    this.setState({
+      ...this.snapshot,
+      regionalDivisions,
+    });
+    return row;
+  }
+
   addSubfield(data: SubfieldRowInput): SubfieldRow {
     console.log('[SUBFIELD_ADD_SERVICE_ENTER][v1]', {
       currentSubfields: this.snapshot?.subfields ?? [],
@@ -353,6 +366,19 @@ export class FieldDomainStoreService {
     });
     console.log('[SUBFIELD_STORE_WRITE]', this, this.snapshot.subfields);
     return newRow;
+  }
+
+  restoreSubfield(row: SubfieldRow): SubfieldRow {
+    const existing = this.snapshot.subfields.some((r) => r.id === row.id);
+    const subfields = existing
+      ? this.snapshot.subfields.map((r) => r.id === row.id ? row : r)
+      : [...this.snapshot.subfields, row];
+    this.seqState.subfield = Math.max(this.seqState.subfield, row.subfieldID + 1);
+    this.setState({
+      ...this.snapshot,
+      subfields,
+    });
+    return row;
   }
 
   /* ================== Remove Methods ================== */

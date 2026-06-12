@@ -1,6 +1,8 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import * as XLSX from 'xlsx';
 import { AlertService } from 'src/app/services/alert.service';
+import { RisMaterialOption } from '../../../models/ris.model';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 
 export interface RisAddDraft {
   name: string;
@@ -8,7 +10,7 @@ export interface RisAddDraft {
   freqStartMHz: string;
   freqEndMHz: string;
   vendor: string;
-  material: string;
+  materialId: string;
 
   elemCountX: string;
   elemCountY: string;
@@ -36,7 +38,7 @@ export interface RisAddSubmitPayload {
     risName: string;
     type: 'Active' | 'Passive';
     frequency: [number, number];
-    material: string;
+    materialId: number;
     manufacturer: string;
     elementNumber: [number, number];
     elementSize: [number, number];
@@ -64,6 +66,7 @@ export interface RisAddSubmitPayload {
 export class RisAddModalComponent {
   @Input() zIndexBase = 3020;
   @Input() existingRisNames: string[] = [];
+  @Input() materialOptions: RisMaterialOption[] = [];
   @Output() close = new EventEmitter<void>();
   @Output() confirm = new EventEmitter<RisAddSubmitPayload>();
 
@@ -76,7 +79,7 @@ export class RisAddModalComponent {
     freqStartMHz: '',
     freqEndMHz: '',
     vendor: '',
-    material: '',
+    materialId: '',
     elemCountX: '',
     elemCountY: '',
     elemSizeX: '',
@@ -122,16 +125,17 @@ export class RisAddModalComponent {
 
   private readonly nameVendorRe = /^[A-Za-z0-9_\-一-龥]+$/;
 
-  // ===== [RIS][MATERIAL][WHITELIST] =====
-  // Backend only accepts these 2 exact strings.
-  readonly materialOptions = [
-    { label: 'PIN二極體', value: 'PIN-diode' },
-    { label: '液晶', value: 'Crystal-Liquid' },
-  ] as const;
+  private get materialIdWhitelist(): Set<number> {
+    return new Set(
+      (this.materialOptions ?? [])
+        .map((opt) => Number(opt?.id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    );
+  }
 
-  private readonly materialWhitelist = new Set<string>(
-    this.materialOptions.map(x => x.value)
-  );
+  private toTrimmedString(value: unknown): string {
+    return String(value ?? '').trim();
+  }
 
   private isDupName(name: string): boolean {
     const key = name.trim().toLowerCase();
@@ -185,16 +189,16 @@ export class RisAddModalComponent {
       return false;
     }
 
-    const material = (this.draft.material || '').trim();
-    if (!material) {
+    const materialId = Number(this.toTrimmedString(this.draft.materialId));
+    if (!Number.isFinite(materialId) || materialId <= 0) {
       this.alertService.info('請選擇材質');
       return false;
     }
-    if (!this.materialWhitelist.has(material)) {
+    if (!this.materialIdWhitelist.has(materialId)) {
       this.alertService.info('材質必須從清單選擇');
       return false;
     }
-    this.draft.material = material;
+    this.draft.materialId = String(materialId);
 
     if (!this.isPosIntStr(this.draft.elemCountX) || !this.isPosIntStr(this.draft.elemCountY)) {
       this.alertService.info('元件數量應為正整數');
@@ -383,8 +387,7 @@ export class RisAddModalComponent {
   // Helper: 計算檔案 SHA-256
   async sha256OfFile(file: File): Promise<string> {
     const buf = await file.arrayBuffer();
-    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return sha256HexFromArrayBuffer(buf);
   }
 
   async onConfirm(): Promise<void> {
@@ -400,7 +403,7 @@ export class RisAddModalComponent {
       this.alertService.info('請選擇正確的 Excel 檔案 (.xlsx/.xls)');
       return;
     }
-    if (!this.draft.profileName?.trim()) {
+    if (!this.toTrimmedString(this.draft.profileName)) {
       this.alertService.info('請輸入配置名稱');
       return;
     }
@@ -417,13 +420,22 @@ export class RisAddModalComponent {
       this.alertService.info('反射角或反射係數格式不正確');
       return;
     }
-    const sha256sum = await this.sha256OfFile(this.selectedFile);
+
+    let sha256sum: string;
+    try {
+      sha256sum = await this.sha256OfFile(this.selectedFile);
+    } catch (err) {
+      console.error('[RisAddModal] sha256 compute failed', err);
+      this.alertService.error('檔案校驗碼計算失敗，請重新選擇檔案。');
+      return;
+    }
+
     const risSubmit = {
-      risName: this.draft.name.trim(),
+      risName: this.toTrimmedString(this.draft.name),
       type: (this.draft.type === '主動' ? 'Active' : 'Passive') as 'Active' | 'Passive',
       frequency: [Number(this.draft.freqStartMHz), Number(this.draft.freqEndMHz)] as [number, number],
-      material: (this.draft.material || '').trim(),
-      manufacturer: (this.draft.vendor || '').trim(),
+      materialId: Number(this.draft.materialId) || 0,
+      manufacturer: this.toTrimmedString(this.draft.vendor),
       elementNumber: [Number(this.draft.elemCountX), Number(this.draft.elemCountY)] as [number, number],
       elementSize: [Number(this.draft.elemSizeX), Number(this.draft.elemSizeY)] as [number, number],
       property: 'customized' as const,
@@ -432,7 +444,7 @@ export class RisAddModalComponent {
     };
 
     const profileSubmit = {
-      profileName: this.draft.profileName.trim(),
+      profileName: this.toTrimmedString(this.draft.profileName),
       incHorizontal,
       incVertical,
       refHorizontal,

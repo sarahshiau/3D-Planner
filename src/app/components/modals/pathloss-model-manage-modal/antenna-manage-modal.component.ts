@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { AntennaRow as AntennaRowModel } from '../../../models/antenna/antenna.ui.model';
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaAddConfirmPayload } from '../antenna-add-modal/antenna-add-modal.component';
+import { AntennaEditConfirmPayload } from '../antenna-edit-modal/antenna-edit-modal.component';
 import { AlertService } from 'src/app/services/alert.service';
 import { AuthService } from 'src/app/services/auth.service';
 export type AntennaRow = Omit<AntennaRowModel, 'id' | 'property'> & {
@@ -105,7 +106,7 @@ export class AntennaManageModalComponent implements OnInit {
       network: draft.protocol ?? draft.network ?? '5G',
       freqMHz,
       count: draft.port ?? 0,
-      vendor: draft.manufactor ?? draft.vendor ?? '-',
+      vendor: draft.manufacturer ?? draft.vendor ?? '-',
       model: draft.model ?? '-',
       property: 'customized',
       __uiStatus: 'uploading',
@@ -128,7 +129,7 @@ export class AntennaManageModalComponent implements OnInit {
     }
 
     if (err.kind === 'port_invalid' || err.kind === 'band_and_port_invalid') {
-      draft.port = 1;
+      draft.ports = 1;
     }
   }
 
@@ -270,32 +271,34 @@ closeEditModal(): void {
   this.editTargetPatternFileName = '';
 }
 
-onEditConfirm(draft: AntennaUpsertDraft): void {
-  console.log('[AntennaManageModal] edit confirm received', draft);
+	onEditConfirm(payload: AntennaEditConfirmPayload): void {
+		const { draft, file, sha256sum } = payload;
 
-  if (draft?.antennaID == null) {
-    console.error('[AntennaManageModal] edit failed: missing antennaID', draft);
-    return;
-  }
+		console.log('[AntennaManageModal] edit confirm received', { draft, sha256sum, hasFile: !!file });
 
-  const next: AntennaUpsertDraft = {
-    ...draft,
-    property: draft.property ?? 'customized',
-  };
+		if (draft?.antennaID == null) {
+			console.error('[AntennaManageModal] edit failed: missing antennaID', draft);
+			return;
+		}
 
-  this.onConfirmEdit(next);
-  this.closeEditModal();
-}
+		const next: AntennaUpsertDraft = {
+			...draft,
+			property: draft.property ?? 'customized',
+		};
 
-  onConfirmEdit(draft: AntennaUpsertDraft): void {
-    this.antennaService.updateAntenna(draft).subscribe({
-      next: () => this.refresh(),
-      error: (error) => {
-        console.error('[AntennaManageModal] edit failed', error);
-        this.alertService.error('編輯失敗，請檢查欄位與檔案格式。');
-      }
-    });
-  }
+		this.onConfirmEdit(next, file, sha256sum);
+		this.closeEditModal();
+	}
+
+	onConfirmEdit(draft: AntennaUpsertDraft, file: File, sha256sum: string): void {
+		this.antennaService.updateAntenna(draft, file, sha256sum).subscribe({
+			next: () => this.refresh(),
+			error: (error) => {
+				console.error('[AntennaManageModal] edit failed', error);
+				this.alertService.error('編輯失敗，請檢查欄位與檔案格式。');
+			}
+		});
+	}
 
   onConfirmDelete(antennaID: number): void {
     this.antennaService.deleteAntenna(antennaID).subscribe({

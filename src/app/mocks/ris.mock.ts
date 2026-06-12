@@ -13,7 +13,8 @@ export const MOCK_RIS_LIST: RisApi[] = [
     risName: 'protorype',
     type: 'Active',
     frequency: [25800, 26700],
-    material: 'Crystal-Liquid',
+    materialId: 2,
+    materialName: 'Crystal-Liquid',
     manufacturer: 'prototype',
     elementNumber: [242, 137],
     elementSize: [2, 2],
@@ -26,7 +27,8 @@ export const MOCK_RIS_LIST: RisApi[] = [
     risName: 'New_RIS',
     type: 'passive',
     frequency: [27000, 285000],
-    material: 'Glass Epoxy',
+    materialId: 4,
+    materialName: 'Glass Epoxy',
     manufacturer: 'AATest_ITRI',
     elementNumber: [15, 10],
     elementSize: [30, 30],
@@ -39,7 +41,8 @@ export const MOCK_RIS_LIST: RisApi[] = [
     risName: 'FR4_RIS2',
     type: 'Passive',
     frequency: [27000, 29000],
-    material: 'Glass Epoxy',
+    materialId: 4,
+    materialName: 'Glass Epoxy',
     manufacturer: 'AU',
     elementNumber: [64, 64],
     elementSize: [10, 10],
@@ -52,7 +55,8 @@ export const MOCK_RIS_LIST: RisApi[] = [
     risName: '5545',
     type: 'Passive',
     frequency: [25000, 28000],
-    material: 'PIN-diode',
+    materialId: 1,
+    materialName: 'PIN-diode',
     manufacturer: '4864',
     elementNumber: [242, 137],
     elementSize: [10, 10],
@@ -63,10 +67,10 @@ export const MOCK_RIS_LIST: RisApi[] = [
 ];
 
 export const MOCK_RIS_MATERIALS: RisMaterialApi[] = [
-  { risMaterialID: 1, risMaterialNameEng: 'PIN-diode', risMaterialNameCHI: 'PIN-二級體' },
-  { risMaterialID: 2, risMaterialNameEng: 'Crystal-Liquid', risMaterialNameCHI: '液晶' },
-  { risMaterialID: 3, risMaterialNameEng: 'CMOS', risMaterialNameCHI: '互補式金屬氧化物半導體' },
-  { risMaterialID: 4, risMaterialNameEng: 'Glass Epoxy', risMaterialNameCHI: '玻璃環氧樹脂' },
+  { id: 1, name: 'PIN-diode' },
+  { id: 2, name: 'Crystal-Liquid' },
+  { id: 3, name: 'CMOS' },
+  { id: 4, name: 'Glass Epoxy' },
 ];
 
 export const MOCK_RIS_PROFILES_BY_RISID: Record<number, RisProfileApi[]> = {

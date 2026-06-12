@@ -15,10 +15,10 @@ export interface AntennaApiDto {
   antennaType: string;
   antennaName: string;
   model: string;
-  manufactor: string;
+  manufacturer: string;
   band: [number, number];
   protocol: string;
-  property: string;
+  property?: string;
   user?: string;
   availableFrequencies?: AvailableFrequencyDto[];
 }

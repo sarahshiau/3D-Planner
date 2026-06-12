@@ -7,5 +7,5 @@ export interface AntennaRow {
   count: number;
   model: string;
   vendor: string;
-  property: string;
+  property?: string;
 }

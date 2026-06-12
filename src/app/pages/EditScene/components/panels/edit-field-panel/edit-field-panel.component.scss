@@ -282,6 +282,14 @@
   display: grid;
   grid-template-columns: 2.2fr 3.2fr;
   align-items: stretch;
+  border-bottom: 1px solid #cddbe8;
+}
+
+.pathloss-loading {
+  margin: 0;
+  padding: 10px 16px;
+  color: #d8e4f5;
+  font-size: 12px;
 }
 
 .pathloss-modal-header-row {

@@ -6,7 +6,7 @@
 ## 檔案說明
 
 ### base-task-payload.builder.ts
-**核心 Builder**，組裝送至 `/son/storeTask` 與 `/son/simulation` 的完整 payload。
+**核心 Builder**，組裝送至 `/api/storeTask` 與 `/api/simulation` 的完整 payload。
 
 呼叫點：`EditScene.component.ts` 的模擬觸發邏輯
 

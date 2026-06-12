@@ -1114,6 +1114,12 @@
     .value {
       color: var(--rs-text-primary);
       font-weight: 600;
+
+      &.multiline,
+      &.formula-text {
+        white-space: pre-line;
+        line-height: 1.5;
+      }
     }
   }
 
@@ -1660,9 +1666,16 @@
 .object-sub-tabs {
   margin-top: 8px;
   display: flex;
-  gap: 4px;
+  flex-direction: column;
+  gap: 6px;
   padding: 4px;
   border-radius: var(--rs-r-chip);
+}
+
+.object-protocol-hint {
+  font-size: 11px;
+  color: var(--rs-text-weak);
+  padding: 0 6px;
 }
 
 .object-sub-btn {

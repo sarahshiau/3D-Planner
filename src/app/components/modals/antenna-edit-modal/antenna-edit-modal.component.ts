@@ -3,6 +3,13 @@ import { AntennaRow } from '../antenna-manage-modal/antenna-manage-modal.compone
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaService } from '../../../services/antenna.service';
 import { finalize } from 'rxjs';
+import { AlertService } from 'src/app/services/alert.service';
+
+export interface AntennaEditConfirmPayload {
+  draft: AntennaUpsertDraft;
+  file?: File;
+  sha256sum?: string;
+}
 
 export interface AntennaEditDraft {
   name: string;
@@ -34,11 +41,15 @@ export class AntennaEditModalComponent {
   @Input() patternFileName?: string;
 
   @Output() close = new EventEmitter<void>();
-  @Output() confirm = new EventEmitter<AntennaUpsertDraft>();
+  @Output() confirm = new EventEmitter<AntennaEditConfirmPayload>();
 
   // 顯示用：目前選到的檔名
   selectedFileName = '';
   private selectedFile: File | null = null;
+
+  get canConfirm(): boolean {
+    return true;
+  }
 
   // ===== [WP1][RemoteXlsxLink] =====
   get remoteXlsxName(): string {
@@ -66,7 +77,7 @@ export class AntennaEditModalComponent {
     patternFile: null,
   };
 
-  constructor(private antennaService: AntennaService) {}
+  constructor(private antennaService: AntennaService, private alertService: AlertService) {}
 
   ngOnInit(): void {
     // ✅ 由 AntennaRow 拆出起訖（支援 "3500 ~ 3700" 這種格式）
@@ -129,23 +140,36 @@ export class AntennaEditModalComponent {
     console.log('[AntennaEditModal] file selected =', this.selectedFileName, 'size=', file.size);
   }
 
-  onConfirm(): void {
-    const type = this.draft.type === '全向' ? 'Omnidirectional' : 'Directional';
+  async onConfirm(): Promise<void> {
+    const antennaType = this.draft.type === '全向' ? 'Omnidirectional' : 'Directional';
     const payload: AntennaUpsertDraft = {
       antennaID: this.antenna?.id ?? 0,
-      name: this.draft.name,
-      type,
+      antennaName: this.draft.name,
+      antennaType,
       freqStartMHz: Number(this.draft.freqStartMHz || 0),
       freqEndMHz: Number(this.draft.freqEndMHz || 0),
       protocol: this.draft.network,
-      port: Number(this.draft.count || 0),
+      ports: Number(this.draft.count || 0),
       model: this.draft.model,
-      manufactor: this.draft.vendor,
+      manufacturer: this.draft.vendor,
       property: this.antenna?.property ?? 'customized',
     };
 
-    console.log('[AntennaEditModal] confirm clicked - payload=', payload);
-    this.confirm.emit(payload);
+    if (!this.selectedFile) {
+      console.log('[AntennaEditModal] confirm clicked - metadata only', payload);
+      this.confirm.emit({ draft: payload });
+      return;
+    }
+
+    const sha256sum = await this.computeSha256Hex(await this.selectedFile.arrayBuffer());
+    console.log('[AntennaEditModal] confirm clicked - payload=', payload, { sha256sum });
+    this.confirm.emit({ draft: payload, file: this.selectedFile, sha256sum });
+  }
+
+  private async computeSha256Hex(buf: ArrayBuffer): Promise<string> {
+    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+    const hashArray = Array.from(new Uint8Array(hashBuf));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
   downloadTemplate(): void {

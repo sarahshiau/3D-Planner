@@ -14,6 +14,7 @@ import { AppRoutingModule } from './app-routing.module';
 // Components
 import { TopBarComponent } from './components/top-bar/top-bar.component';
 import { ConfirmDialogComponent, } from './components/confirm-dialog/confirm-dialog.component';
+import { SaveProjectDialogComponent } from './components/save-project-dialog/save-project-dialog.component';
 import { TopbarPanelComponent } from './components/top-bar/topbar-panel/topbar-panel.component';
 import { AntennaManageModalComponent } from './components/modals/antenna-manage-modal/antenna-manage-modal.component';
 import { AntennaPatternModalComponent } from './components/modals/antenna-pattern-modal/antenna-pattern-modal.component';
@@ -80,6 +81,7 @@ import { NgxEchartsModule } from 'ngx-echarts';
     TopBarComponent,
     TopbarPanelComponent,
     ConfirmDialogComponent,
+    SaveProjectDialogComponent,
     AntennaManageModalComponent,
     AntennaPatternModalComponent,
     AntennaAddModalComponent,

@@ -7,12 +7,24 @@
       <div class="title">{{ sceneName }}</div>
 
       <div class="project-actions" *ngIf="isProjectActionsEnabled">
-        <button class="action-btn secondary" (click)="onSaveProjectClick()">儲存專案</button>
+        <button class="action-btn secondary" (click)="onSaveResultClick()">儲存結果</button>
         <!-- <button class="action-btn secondary" (click)="onExportProjectClick()">匯出專案</button> -->
         <span class="v-sep" aria-hidden="true"></span>
       </div>
       <!-- ✅ Inline Controls：與專案名稱同一條（wrap 允許換行） -->
       <div class="capsule-controls" *ngIf="isSimulationDone">
+
+        <!-- 顯示網路切換（5G / Wi-Fi） -->
+        <div class="control-group protocol-switch" *ngIf="resultProtocolOptions.length > 0">
+          <label class="control-label">網路種類</label>
+          <select
+            class="control-select"
+            [ngModel]="resultProtocol"
+            (ngModelChange)="onResultProtocolChange($event)"
+          >
+            <option *ngFor="let p of resultProtocolOptions" [ngValue]="p">{{ p }}</option>
+          </select>
+        </div>
 
         <!-- 分布圖模式（整段一起框：label + select + radios/inputs） -->
         <div class="dist-toolbar" role="group" aria-label="分布圖模式控制列">
@@ -91,7 +103,6 @@
               type="button"
               class="range-confirm-btn"
               (click)="onDynamicRangeConfirm()"
-              [disabled]="!isDynamicRangeDraftValid || !isDynamicRangeDirty"
               title="輸入完成後按確認才會更新熱力圖"
             >
               確認
@@ -161,7 +172,7 @@
     <input type="checkbox"
       [(ngModel)]="viewFilters.showAntennas"
       (change)="onViewFilterChange()">
-    <span>顯示基地台</span>
+    <span>顯示基站</span>
   </label>
 
   <label class="checkbox-item" *ngIf="hasObserveZones">

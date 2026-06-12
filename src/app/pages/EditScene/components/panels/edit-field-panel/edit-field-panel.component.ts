@@ -13,6 +13,18 @@ import { take } from 'rxjs/operators';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import { FieldSizeMeters } from 'src/app/services/glb-bounds.service';
 import { MaterialService } from 'src/app/services/material.service';
+import { PathLossModelService, PathlossRow } from 'src/app/services/pathloss-model.service';
+import { AuthService } from 'src/app/services/auth.service';
+import {
+  buildDefaultPathLossModelForNetwork,
+  DefaultPathLossModel,
+  formatPathLossModelOptionLabel,
+  is5gPathLossEnabled,
+  isWifiPathLossEnabled,
+  normalizeDefaultPathLossModel,
+  normalizeProjectNetworkType,
+  ProjectNetworkType,
+} from 'src/app/utils/default-path-loss-model.util';
 import { ExistingBsSettingsConfirmPayload } from 'src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
 import { IntelligentPanelSettingsConfirmPayload } from 'src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
 import { MaterialRow } from 'src/app/models/material.model';
@@ -34,8 +46,10 @@ export type EditFieldPanelFieldSettingsState = {
   length: number;
   width: number;
   height: number;
-  networkType: '4G' | '5G';
+  networkType: ProjectNetworkType;
+  defaultPathLossModel: DefaultPathLossModel;
   band: string;
+  wifiBand: string;
   fieldMapSource: 'gis' | 'glb';
   rsrpThreshold: number;
   sinrThreshold: number;
@@ -75,6 +89,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() zonePathLossClick = new EventEmitter<string>();
   @Output() fieldCardSelect = new EventEmitter<FieldCardSelectPayload>();
   @Output() sectionCollapsed = new EventEmitter<string>();
+  @Output() networkTypeChange = new EventEmitter<ProjectNetworkType>();
 
   emitFieldCardSelect(kind: FieldCardSelectPayload['kind'], rowId: string, sectionId: string): void {
     if (!rowId) return;
@@ -94,8 +109,8 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   fieldSettingSections = [
     { id: 'basic', title: '場域基本資訊', count: 0, opened: false },
     { id: 'obstacle', title: '場域障礙物資訊', count: 0, opened: false },
-    { id: 'existingBs', title: '場域內既有基地站與天線位置', count: 0, opened: false },
-    { id: 'availableBs', title: '場域內可安裝無線基地台位置', count: 0, opened: false },
+    { id: 'existingBs', title: '場域內既有基站與天線位置', count: 0, opened: false },
+    { id: 'availableBs', title: '場域內可安裝無線基站位置', count: 0, opened: false },
     { id: 'intelligentPanel', title: '場域內既有智慧反射面板位置', count: 0, opened: false },
     { id: 'availablePanel', title: '場域內可安裝智慧反射面板位置', count: 0, opened: false },
     { id: 'ueDistribution', title: '場域內行動終端分佈資訊', count: 0, opened: false },
@@ -177,15 +192,86 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     return Math.round(nextValue * 100) / 100;
   }
 
-  networkTypeOptions = [
-    { value: '4G', label: '4G' },
-    { value: '5G', label: '5G' },
+  networkTypeOptions: Array<{ value: ProjectNetworkType; label: string }> = [];
+
+  private refreshNetworkOptions(): void {
+    const all: Array<{ value: ProjectNetworkType; label: string }> = [
+      { value: '5G', label: '5G' },
+      { value: 'WiFi', label: 'Wi-Fi' },
+      { value: '5G+WiFi', label: '5G + Wi-Fi' },
+    ];
+    this.networkTypeOptions = all.filter((option) => this.auth.canUseNetwork(option.value));
+    if (!this.fieldSettingsState) return;
+    const current = normalizeProjectNetworkType(this.fieldSettingsState?.networkType);
+    if (!this.networkTypeOptions.some((o) => o.value === current)) {
+      this.fieldSettingsState.networkType = this.networkTypeOptions[0]?.value ?? '5G';
+      this.fieldSettingsState.defaultPathLossModel = buildDefaultPathLossModelForNetwork(
+        this.fieldSettingsState.networkType
+      );
+    }
+  }
+
+  onNetworkTypeChange(raw: ProjectNetworkType): void {
+    const network = normalizeProjectNetworkType(raw);
+    this.fieldSettingsState.networkType = network;
+    this.fieldSettingsState.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);
+    this.ensureValidBandsForNetwork();
+    this.networkTypeChange.emit(network);
+  }
+
+  fiveGBandOptions = [
+    { value: 'n78', label: 'n78' },
+    { value: 'n79', label: 'n79' },
+    { value: 'n257', label: 'n257' },
+    { value: 'n258', label: 'n258' },
   ];
 
-  bandOptions = [
+  mixedFiveGBandOptions = [
     { value: 'n78', label: 'n78' },
     { value: 'n79', label: 'n79' },
   ];
+
+  wifiBandOptions = [
+    { value: '2.4GHz', label: '2.4GHz' },
+    { value: '5GHz', label: '5GHz' },
+    { value: '6GHz', label: '6GHz' },
+    { value: '900MHz', label: '900MHz' },
+  ];
+
+  get showFiveGBandField(): boolean {
+    return this.fieldSettingsState?.networkType === '5G' || this.fieldSettingsState?.networkType === '5G+WiFi';
+  }
+
+  get showWifiBandField(): boolean {
+    return this.fieldSettingsState?.networkType === 'WiFi' || this.fieldSettingsState?.networkType === '5G+WiFi';
+  }
+
+  get currentFiveGBandOptions(): Array<{ value: string; label: string }> {
+    return this.fieldSettingsState?.networkType === '5G+WiFi'
+      ? this.mixedFiveGBandOptions
+      : this.fiveGBandOptions;
+  }
+
+  private ensureValidBandsForNetwork(): void {
+    if (!this.fieldSettingsState) return;
+
+    if (this.showFiveGBandField) {
+      const options = this.currentFiveGBandOptions;
+      if (!options.some((option) => option.value === this.fieldSettingsState.band)) {
+        this.fieldSettingsState.band = options[0]?.value ?? 'n78';
+      }
+    } else {
+      this.fieldSettingsState.band = '';
+    }
+
+    if (this.showWifiBandField) {
+      if (!this.wifiBandOptions.some((option) => option.value === this.fieldSettingsState.wifiBand)) {
+        this.fieldSettingsState.wifiBand = this.wifiBandOptions[0]?.value ?? '2.4GHz';
+      }
+    } else {
+      this.fieldSettingsState.wifiBand = '';
+    }
+  }
 
   heatmapGridOptions = [
     { value: '1x1', label: '1 x 1 (公尺)' },
@@ -200,7 +286,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   private obstacleMaterialOptionsReady = false;
 
-  /* -------------------- 其它列表（基地台 / RIS / UE / 分區 / 觀測） -------------------- */
+  /* -------------------- 其它列表（基站 / RIS / UE / 分區 / 觀測） -------------------- */
 
   obstacles: ObstacleFieldRow[] = [];
   existingBsList: ExistingBsFieldRow[] = [];
@@ -216,15 +302,19 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   constructor(
     private readonly fieldDomainStore: FieldDomainStoreService,
     private readonly materialService: MaterialService,
+    private readonly pathLossModelService: PathLossModelService,
+    public readonly auth: AuthService
   ) {}
 
   ngOnInit(): void {
+    this.refreshNetworkOptions();
+    this.ensureValidBandsForNetwork();
     // Load obstacle material options from existing material service
     this.materialService.getMaterials().pipe(take(1)).subscribe({
       next: (rows: MaterialRow[]) => {
         this.obstacleMaterialOptions = (rows ?? []).map((row) => ({
           value: row.name,
-          label: (row.chineseName || row.name).trim(),
+          label: row.name.trim(),
         }));
 
         if (this.obstacleMaterialOptions.length === 0) {
@@ -297,6 +387,11 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['fieldSettingsState']) {
+      this.refreshNetworkOptions();
+      this.ensureValidBandsForNetwork();
+    }
+
     if (
       changes['pendingSettingsOpenAction'] ||
       changes['selectedContextRowId']
@@ -477,6 +572,9 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   onConfirmExistingBsSettings(payload: ExistingBsSettingsConfirmPayload): void {
     console.log('[Step3][ExistingBsSettingsConfirm] confirm', payload);
 
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+
     this.fieldDomainStore.updateExistingBs(payload.rowId, {
       txPower: payload.txPower,
       txPowerUnit: payload.txPowerUnit,
@@ -499,6 +597,11 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
       antennaName: payload.antennaName,
       antennaTypeLabel: payload.antennaTypeLabel,
       manufacturer: payload.manufacturer,
+      antenna: {
+        ...(beforeRow?.antenna ?? {}),
+        antennaID: payload.antennaId ?? beforeRow?.antenna?.antennaID ?? null,
+        antennaName: payload.antennaName ?? beforeRow?.antenna?.antennaName ?? '',
+      },
     } as Partial<ExistingBsFieldRow>);
 
     const updatedRow = this.existingBsList.find(
@@ -736,31 +839,88 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   /* -------------------- Pathloss Modal -------------------- */
 
   pathlossDialogOpen = false;
+  pathlossModels: PathlossRow[] = [];
+  pathlossModelsLoading = false;
+  pathlossDraft5gId = 1;
+  pathlossDraftWifiId = -1;
 
-  pathlossPresets = [
-    {
-      id: '78-304_5G_n79',
-      name: '78-304_5G_n79_衰減',
-      formula: 'L_total = 20 log10 f + 25.323 log10 d + (5.149) - 28',
-    },
-  ];
-
-  selectedPathlossId: string = this.pathlossPresets[0].id;
-
-  get selectedPathlossPreset() {
-    return this.pathlossPresets.find(p => p.id === this.selectedPathlossId) || null;
+  get show5gPathLossRow(): boolean {
+    return is5gPathLossEnabled(normalizeProjectNetworkType(this.fieldSettingsState?.networkType));
   }
 
-  openPathlossDialog() {
+  get showWifiPathLossRow(): boolean {
+    return isWifiPathLossEnabled(normalizeProjectNetworkType(this.fieldSettingsState?.networkType));
+  }
+
+  get selectedPathloss5gModel(): PathlossRow | null {
+    return this.findPathlossModelById(this.pathlossDraft5gId);
+  }
+
+  get selectedPathlossWifiModel(): PathlossRow | null {
+    return this.findPathlossModelById(this.pathlossDraftWifiId);
+  }
+
+  pathlossOptionLabel(model: PathlossRow): string {
+    return formatPathLossModelOptionLabel(model.name, model.property === 'default');
+  }
+
+  openPathlossDialog(): void {
+    const network = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    const current = normalizeDefaultPathLossModel(
+      this.fieldSettingsState.defaultPathLossModel,
+      network
+    );
+    this.pathlossDraft5gId = current['5g'] > 0 ? current['5g'] : 1;
+    this.pathlossDraftWifiId = current.wifi > 0 ? current.wifi : 1;
     this.pathlossDialogOpen = true;
+    void this.loadPathlossModels();
   }
 
-  closePathlossDialog() {
+  closePathlossDialog(): void {
     this.pathlossDialogOpen = false;
   }
 
-  savePathlossModel() {
-    console.log('[Pathloss] 已選擇衰減模型：', this.selectedPathlossPreset);
+  savePathlossModel(): void {
+    const network = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    const next: DefaultPathLossModel = {
+      '5g': this.show5gPathLossRow ? Number(this.pathlossDraft5gId) : -1,
+      wifi: this.showWifiPathLossRow ? Number(this.pathlossDraftWifiId) : -1,
+    };
+    this.fieldSettingsState.defaultPathLossModel = normalizeDefaultPathLossModel(next, network);
     this.closePathlossDialog();
+  }
+
+  private async loadPathlossModels(): Promise<void> {
+    this.pathlossModelsLoading = true;
+    try {
+      const list = await this.pathLossModelService.getPathLossModelList();
+      this.pathlossModels = list;
+      this.ensureDraftIdsInList();
+    } catch (err) {
+      console.error('[Pathloss] getPathLossModel failed', err);
+      this.pathlossModels = [];
+    } finally {
+      this.pathlossModelsLoading = false;
+    }
+  }
+
+  private ensureDraftIdsInList(): void {
+    if (!this.pathlossModels.length) return;
+    const firstId = this.pathlossModels[0].id;
+    const defaultRow = this.pathlossModels.find((m) => m.property === 'default');
+    const fallbackId = defaultRow?.id ?? firstId;
+
+    if (this.show5gPathLossRow && !this.findPathlossModelById(this.pathlossDraft5gId)) {
+      this.pathlossDraft5gId = fallbackId;
+    }
+    if (this.showWifiPathLossRow && !this.findPathlossModelById(this.pathlossDraftWifiId)) {
+      this.pathlossDraftWifiId = fallbackId;
+    }
+  }
+
+  private findPathlossModelById(id: number): PathlossRow | null {
+    const parsed = Number(id);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return this.pathlossModels.find((m) => m.id === parsed) ?? null;
   }
 }

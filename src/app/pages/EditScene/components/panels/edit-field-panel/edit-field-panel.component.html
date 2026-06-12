@@ -120,20 +120,33 @@
 
             <div class="field-line">
                 <span class="field-label">網路種類</span>
-                <select [(ngModel)]="fieldSettingsState.networkType">
+                <select
+                  [ngModel]="fieldSettingsState.networkType"
+                  (ngModelChange)="onNetworkTypeChange($event)">
                 <option
                     *ngFor="let opt of networkTypeOptions"
+                    [ngValue]="opt.value">
+                    {{ opt.label }}
+                </option>
+                </select>
+            </div>
+
+            <div class="field-line" *ngIf="showFiveGBandField">
+                <span class="field-label">{{ fieldSettingsState.networkType === '5G+WiFi' ? '5G頻段' : '頻段' }}</span>
+                <select [(ngModel)]="fieldSettingsState.band">
+                <option
+                    *ngFor="let opt of currentFiveGBandOptions"
                     [value]="opt.value">
                     {{ opt.label }}
                 </option>
                 </select>
             </div>
 
-            <div class="field-line">
-                <span class="field-label">頻段</span>
-                <select [(ngModel)]="fieldSettingsState.band">
+            <div class="field-line" *ngIf="showWifiBandField">
+                <span class="field-label">{{ fieldSettingsState.networkType === '5G+WiFi' ? 'Wi-Fi頻段' : '頻段' }}</span>
+                <select [(ngModel)]="fieldSettingsState.wifiBand">
                 <option
-                    *ngFor="let opt of bandOptions"
+                    *ngFor="let opt of wifiBandOptions"
                     [value]="opt.value">
                     {{ opt.label }}
                 </option>
@@ -313,7 +326,7 @@
             <ng-container *ngIf="existingBsList.length > 0; else emptyExistingBs">
             <div class="simple-item" *ngFor="let item of existingBsList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('existingBs', item.id, 'existingBs')">
                 <div class="simple-item-header">
-                <span>基地台 {{ item.seq }}</span>
+                <span>基站 {{ item.seq }}</span>
 
                 <div class="row-actions">
                   <button
@@ -345,7 +358,7 @@
             </ng-container>
             
             <ng-template #emptyExistingBs>
-              <p class="field-empty-state">場域內無基地台與天線</p>
+              <p class="field-empty-state">場域內無基站與天線</p>
             </ng-template>
             </div>
 
@@ -377,7 +390,7 @@
             </ng-container>
             
             <ng-template #emptyAvailableBs>
-              <p class="field-empty-state">場域內無可安裝無線基地台位置</p>
+              <p class="field-empty-state">場域內無可安裝無線基站位置</p>
             </ng-template>
             </div>
 
@@ -612,24 +625,48 @@
         <div class="ph-col-formula">衰減模型公式</div>
         </div>
 
-        <!-- 內容列：左邊下拉 + 右邊公式 -->
-        <div class="pathloss-modal-body-row">
+        <p class="pathloss-loading" *ngIf="pathlossModelsLoading">載入衰減模型列表…</p>
+
+        <!-- 5G 模型列 -->
+        <div class="pathloss-modal-body-row" *ngIf="show5gPathLossRow">
         <div class="ph-col-name">
-            <div class="ph-inline-label">預設無線模型</div>
+            <div class="ph-inline-label">預設5G無線模型</div>
             <select
             class="ph-select"
-            [(ngModel)]="selectedPathlossId">
+            [(ngModel)]="pathlossDraft5gId"
+            [disabled]="pathlossModelsLoading || !pathlossModels.length">
             <option
-                *ngFor="let m of pathlossPresets"
-                [value]="m.id">
-                {{ m.name }}
+                *ngFor="let m of pathlossModels"
+                [ngValue]="m.id">
+                {{ pathlossOptionLabel(m) }}
             </option>
             </select>
         </div>
-
         <div class="ph-col-formula">
             <div class="ph-formula-text">
-            {{ selectedPathlossPreset?.formula }}
+            {{ selectedPathloss5gModel?.formula || '—' }}
+            </div>
+        </div>
+        </div>
+
+        <!-- Wi-Fi 模型列 -->
+        <div class="pathloss-modal-body-row" *ngIf="showWifiPathLossRow">
+        <div class="ph-col-name">
+            <div class="ph-inline-label">預設Wi-Fi無線模型</div>
+            <select
+            class="ph-select"
+            [(ngModel)]="pathlossDraftWifiId"
+            [disabled]="pathlossModelsLoading || !pathlossModels.length">
+            <option
+                *ngFor="let m of pathlossModels"
+                [ngValue]="m.id">
+                {{ pathlossOptionLabel(m) }}
+            </option>
+            </select>
+        </div>
+        <div class="ph-col-formula">
+            <div class="ph-formula-text">
+            {{ selectedPathlossWifiModel?.formula || '—' }}
             </div>
         </div>
         </div>

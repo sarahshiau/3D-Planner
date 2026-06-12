@@ -6,10 +6,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Omnidirectional',
     antennaName: 'ITRI_omnidirectional_antenna_FR1',
     model: 'ITRI_FR1',
-    manufactor: 'ITRI',
+    manufacturer: 'ITRI',
     band: [410, 7125],
     protocol: '5G',
-    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -30,10 +29,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Omnidirectional',
     antennaName: 'ITRI_omnidirectional_antenna_FR2',
     model: 'ITRI_FR2',
-    manufactor: 'ITRI',
+    manufacturer: 'ITRI',
     band: [24250, 71000],
     protocol: '5G',
-    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -54,10 +52,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: 'test_problem',
     model: '123',
-    manufactor: '123',
+    manufacturer: '123',
     band: [4850, 4850],
     protocol: '5G',
-    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -119,10 +116,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: '新的',
     model: 'asdf',
-    manufactor: 'sdf',
+    manufacturer: 'sdf',
     band: [1500, 60000],
     protocol: '5G',
-    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -143,10 +139,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: 'dadfa',
     model: 'asdfas',
-    manufactor: 'dafs',
+    manufacturer: 'dafs',
     band: [4850, 4850],
     protocol: 'Wi-Fi',
-    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -182,10 +177,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: '000',
     model: '000',
-    manufactor: '000',
+    manufacturer: '000',
     band: [4850, 4850],
     protocol: '5G',
-    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -221,10 +215,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: '001',
     model: '000',
-    manufactor: '000',
+    manufacturer: '000',
     band: [4850, 4850],
     protocol: '5G',
-    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -260,10 +253,9 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     antennaType: 'Directional',
     antennaName: '002',
     model: '000',
-    manufactor: '000',
+    manufacturer: '000',
     band: [4500, 5445],
     protocol: '5G',
-    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {

@@ -9,7 +9,10 @@ export interface RisApi {
   risName: string;
   type: string; // e.g. "Passive" | "Active" | "passive" (backend not fully normalized)
   frequency: [number, number];
-  material: string;
+  materialId: number;
+  materialName?: string;
+  /** @deprecated 舊版欄位，顯示用 fallback */
+  material?: string;
   manufacturer: string;
   elementNumber: [number, number]; // [column, row]
   elementSize: [number, number]; // [width, height] (unit per backend definition)
@@ -28,6 +31,9 @@ export interface RisRow {
   type: string;
   frequencyMin: number;
   frequencyMax: number;
+  /** API 有回傳 frequency（或等價欄位）時為 true，即使值為 0 */
+  hasFrequency?: boolean;
+  materialId: number;
   material: string;
   manufacturer: string;
   elementCols: number;
@@ -49,24 +55,40 @@ export interface RisListRow {
   type: string;
   freqMHz: string; // formatted: "min ~ max"
   vendor: string; // from manufacturer
+  materialId: number;
   material: string;
   elementCount: number; // rows * cols
   elementSizeMm: string; // formatted: "width x height"
   avgPower: number; // from risEnergy
   price: number; // from risCost
   property: RisProperty; // for filtering backend
+  /** 編輯表單用：原始頻段起迄 (MHz) */
+  frequencyMin?: number;
+  frequencyMax?: number;
+  hasFrequency?: boolean;
+  /** 編輯表單用：元件數量 [欄, 列] */
+  elementCols?: number;
+  elementRows?: number;
+  /** 編輯表單用：元件尺寸 [寬, 高] (mm) */
+  elementWidth?: number;
+  elementHeight?: number;
 }
 
 export type AddRisPayload = Omit<RisApi, 'risID'>;
 export type UpdateRisPayload = RisApi;
 
 /**
- * Backend DTO: GET /getRisMaterial
+ * Backend DTO: GET /api/getRisMaterial/{sessionId}
  */
 export interface RisMaterialApi {
-  risMaterialID: number;
-  risMaterialNameEng: string;
-  risMaterialNameCHI: string;
+  id: number;
+  name: string;
+}
+
+/** 下拉選單選項（自訂 RIS 新增/編輯） */
+export interface RisMaterialOption {
+  id: number;
+  label: string;
 }
 
 /**

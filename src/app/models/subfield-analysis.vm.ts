@@ -22,10 +22,13 @@ export interface SubfieldAnalysisVm {
    * 0~100 (percent points); may be filled from backend ratio via normalization in extractor.
    */
   coverage?: number | null;
+  coverageSignalStrength?: number | null;
+  coverageSignalQuality?: number | null;
   avgSinr?: number | null;
   avgRsrp?: number | null;
   avgDlThroughput?: number | null;
   avgUlThroughput?: number | null;
+  slices?: SubfieldAnalysisSliceVm[];
 
   status?: SubfieldAnalysisStatus;
 
@@ -34,6 +37,20 @@ export interface SubfieldAnalysisVm {
 
   /** True when status is `empty` (no usable stats row or all metrics null after load). */
   isEmpty?: boolean;
+}
+
+export interface SubfieldAnalysisSliceVm {
+  subfieldID: number;
+  floorId?: number | null;
+  floorName?: string | null;
+  zValue?: number | null;
+  coverage?: number | null;
+  coverageSignalStrength?: number | null;
+  coverageSignalQuality?: number | null;
+  avgSinr?: number | null;
+  avgRsrp?: number | null;
+  avgDlThroughput?: number | null;
+  avgUlThroughput?: number | null;
 }
 
 /** Aggregates for the observation-area section header (Right Sidebar). */

@@ -3,7 +3,7 @@
 > **交接用途**：本文件完整記錄前端所有 API 呼叫位置、payload 欄位來源、錯誤處理方式與已知風險。
 > 供下一位開發者在不閱讀 648KB EditScene.component.ts 的前提下，快速掌握系統 API 全貌。
 >
-> **代理設定**：`proxy.conf.json` → `/son/*` 轉發至 `http://211.20.94.215:3000`
+> **代理設定**：`proxy.conf.json` → `/api/*` 轉發至 `http://211.20.94.215:3000`
 > **Session**：全系統 hardcoded `'son_session_37a4ed55-2c75-4ac4-9c31-c2fd6bbedf19'`（見 Section 6）
 
 ---
@@ -12,40 +12,40 @@
 
 | No. | API / Endpoint | Method | Purpose | Caller File | Caller Method | Request Source | Response Usage | Risk / Notes |
 |-----|----------------|--------|---------|-------------|---------------|----------------|----------------|--------------|
-| 1 | `/son/storeTask` | POST | 儲存任務（模擬前置） | `task-api.service.ts` | `postStoreTask(payload)` | `BaseTaskPayloadBuilder.build()` → `demoPayload` | 解析 `taskid` 供後續使用 | Content-Type: text/plain；body = JSON.stringify |
-| 2 | `/son/simulation` | POST | 觸發模擬計算 | `simulation-api.service.ts` | `postSimulation(payload)` | 同 storeTask 的 `demoPayload` | 確認模擬啟動，進入 progress 輪詢 | Content-Type: text/plain |
-| 3 | `/son/progress/:taskId/:sessionId` | GET | 輪詢模擬進度 | `EditScene.component.ts` | `pollSimulationProgress()` | path params（taskId, sessionId） | progress === 1 時繼續；否則等待 | inline `this.http.get`；最多 40 次，每次 3 s，逾時 10 s |
-| 4 | `/son/completeCalcResult/:taskId/:sessionId` | GET | 取得完整計算結果 | `result-api.service.ts` | `getCompleteCalcResult()` | path params（taskId, sessionId） | `ResultDataService.setResultData()` | 回應體可能數 MB；欄位名稱為後端合約 |
-| 5 | `/son/history/:userId/:session` | GET | 取得歷史任務列表 | `new-project.component.ts` | `loadHistoryProjects()` | `auth.id` + `auth.session`（path params） | 顯示歷史記錄下拉 | **⚠ Need Verification**：inline HTTP call，未封裝成 service |
-| 6 | `/son/getAntenna/:session` | GET | 取得天線列表 | `antenna.service.ts` | `getAntennas()` / `getAntennasAsDto()` | session（path param） | 天線選擇 UI；存入 Signal | — |
-| 7 | `/son/getAntennaRawData/:id/:session` | GET | 取得天線原始 pattern 資料 | `antenna.service.ts` | `getAntennaRawData()` | antennaId + session（path params） | 天線 pattern 圖表顯示 | — |
-| 8 | `/son/uploadAntenna/:session` | POST | 上傳新天線（Excel/CSV） | `antenna.service.ts` | `uploadAntenna()` | FormData（file, name, sha256sum, property, type, band, protocol, port, model, manufactor） | 回傳新天線 ID | multipart/form-data |
-| 9 | `/son/updateAntenna/:session` | POST | 更新天線資料 | `antenna.service.ts` | `updateAntenna()` | FormData（天線 metadata） | — | — |
-| 10 | `/son/deleteAntenna/:id/:session` | **GET** | 刪除天線 | `antenna.service.ts` | `deleteAntenna()` | antennaId + session（path params） | — | **⚠ 刪除操作使用 GET**（後端合約設計） |
-| 11 | `/son/getRis/:session` | GET | 取得 RIS 列表 | `ris.service.ts` | `loadRisListFromApi()` | session（path param） | 填入 RIS 選擇 UI；同步 in-memory mock DB | catchError 回傳 `of([])` |
-| 12 | `/son/addRis/:session` | POST | 新增 RIS | `ris.service.ts` | `add()` | JSON.stringify(AddRisPayload) | 解析回傳 risID，更新 mock DB | Content-Type: text/plain；responseType: 'text' |
-| 13 | `/son/addRisProfile/:risID/:session` | POST | 新增 RIS Profile | `ris.service.ts` | `addRisProfile()` | FormData（profileName, incHorizontal, incVertical, refHorizontal, refVertical, refCoefficient, sha256sum, file） | — | multipart/form-data；角度欄位以 JSON.stringify 編碼 |
-| 14 | `/son/getRisProfiles/:id/:session` | GET | 取得 RIS 下所有 Profile | `ris.service.ts` | `getRisProfilesOnApi()` | risId + session（path params） | Profile 選擇 UI | — |
-| 15 | `/son/getRisRawData/:rid/:pid/:session` | GET | 取得 RIS profile 原始圖表資料 | `ris.service.ts` | `getRisRawDataOnApi()` | risId + profileId + session（path params） | RIS pattern 圖表顯示 | — |
-| 16 | `/son/updateRisProfile/:rid/:session` | POST | 更新 RIS Profile | `ris.service.ts` | `updateRisProfileOnApi()` | FormData（profileID, profileName, 角度欄位, sha256sum; file optional） | — | — |
-| 17 | `/son/deleteRisProfile/:rid/:pid/:session` | DELETE | 刪除 RIS Profile | `ris.service.ts` | `deleteRisProfileOnApi()` | risId + profileId + session（path params） | — | responseType: 'text' |
-| 18 | `/son/updateRis/:session` | POST | 更新 RIS 資料 | `ris.service.ts` | `updateRisOnApi()` | JSON.stringify(UpdateRisPayload) | — | Content-Type: text/plain；responseType: 'text' |
-| 19 | `/son/deleteRis/:risID/:session` | DELETE | 刪除 RIS | `ris.service.ts` | `deleteRisOnApi()` | risId + session（path params） | — | 真正使用 DELETE（與其他刪除端點不同） |
-| 20 | `/son/getObstacle/:session` | GET | 取得材質列表 | `material.service.ts` | `getMaterials()` | session（path param） | 填入材質選擇 UI | **⚠ 端點名稱為 Obstacle，前端當材質用** |
-| 21 | `/son/getObstacle/:session` | GET | 取得障礙物選項列表 | `obstacle-master.service.ts` | `getObstacles()` | session（path param） | 障礙物材質選擇 | **⚠ 與 material.service.ts 共用同一端點**；有 in-memory cache |
-| 22 | `/son/addObstacle/:session` | POST | 新增材質 | `material.service.ts` | `addMaterial()` | JSON.stringify({ name, chineseName }) | — | Content-Type: text/plain; charset=utf-8 |
-| 23 | `/son/updateObstacle/:session` | POST | 更新材質 | `material.service.ts` | `updateMaterial()` | JSON.stringify({ id, name, chineseName }) | — | — |
-| 24 | `/son/deleteObstacle/:session` | POST | 刪除材質 | `material.service.ts` | `deleteMaterial()` | JSON.stringify({ id, name }) | — | Content-Type: text/plain |
-| 25 | `/son/getPathLossModel/:session` | GET | 取得路損模型列表 | `pathloss-model.service.ts` | `getList()` | session（path param） | 路損選擇 UI；未選則 fallback id = 12 | Promise-based（非 Observable） |
-| 26 | `/son/addPathLossModel/:session` | POST | 新增路損模型 | `pathloss-model.service.ts` | `addPathLossModel()` | JSON.stringify({ name, chineseName, distancePowerLoss, fieldLoss, property }) | 回傳 `{ insertId, msg }` | Content-Type: text/plain; charset=utf-8 |
-| 27 | `/son/updatePathLossModel/:session` | POST | 更新路損模型 | `pathloss-model.service.ts` | `updatePathLossModel()` | JSON.stringify({ id, name, chineseName, distancePowerLoss, fieldLoss, property }) | 回傳 `{ msg }` | Content-Type: text/plain; charset=utf-8 |
-| 28 | `/son/deletePathLossModel/:session` | POST | 刪除路損模型 | `pathloss-model.service.ts` | `deletePathLossModel()` | JSON.stringify({ id, name }) | 回傳 `{ msg }` | Content-Type: text/plain; charset=utf-8 |
-| 29 | `/son/calculatePathLossModel/:session` | POST | 上傳模型檔案並啟動計算 | `pathloss-model.service.ts` | `calculateFromFile()` | FormData（file, name, sha256sum, property） | 回傳 `{ id, msg }` | multipart/form-data |
-| 30 | `/son/pollingPathLossModel/:session` | POST | 輪詢路損計算進度 | `pathloss-model.service.ts` | `pollPathlossModel()` / `waitForPollComplete()` | JSON.stringify([ { id } ]) | 計算完成後更新列表 | 最多 30 次，每次 1 s；Promise-based |
+| 1 | `/api/storeTask` | POST | 儲存任務（模擬前置） | `task-api.service.ts` | `postStoreTask(payload)` | `BaseTaskPayloadBuilder.build()` → `demoPayload` | 解析 `taskid` 供後續使用 | Content-Type: text/plain；body = JSON.stringify |
+| 2 | `/api/simulation` | POST | 觸發模擬計算 | `simulation-api.service.ts` | `postSimulation(payload)` | 同 storeTask 的 `demoPayload` | 確認模擬啟動，進入 progress 輪詢 | Content-Type: text/plain |
+| 3 | `/api/progress/:taskId/:sessionId` | GET | 輪詢模擬進度 | `EditScene.component.ts` | `pollSimulationProgress()` | path params（taskId, sessionId） | progress === 1 時繼續；否則等待 | inline `this.http.get`；最多 40 次，每次 3 s，逾時 10 s |
+| 4 | `/api/completeCalcResult/:taskId/:sessionId` | GET | 取得完整計算結果 | `result-api.service.ts` | `getCompleteCalcResult()` | path params（taskId, sessionId） | `ResultDataService.setResultData()` | 回應體可能數 MB；欄位名稱為後端合約 |
+| 5 | `/api/history/:userId/:session` | GET | 取得歷史任務列表 | `new-project.component.ts` | `loadHistoryProjects()` | `auth.id` + `auth.session`（path params） | 顯示歷史記錄下拉 | **⚠ Need Verification**：inline HTTP call，未封裝成 service |
+| 6 | `/api/getAntenna/:session` | GET | 取得天線列表 | `antenna.service.ts` | `getAntennas()` / `getAntennasAsDto()` | session（path param） | 天線選擇 UI；存入 Signal | — |
+| 7 | `/api/getAntennaRawData/:id/:session` | GET | 取得天線原始 pattern 資料 | `antenna.service.ts` | `getAntennaRawData()` | antennaId + session（path params） | 天線 pattern 圖表顯示 | — |
+| 8 | `/api/uploadAntenna/:session` | POST | 上傳新天線（Excel/CSV） | `antenna.service.ts` | `uploadAntenna()` | FormData（file, name, sha256sum, property, type, band, protocol, port, model, manufacturer） | 回傳新天線 ID | multipart/form-data |
+| 9 | `/api/updateAntenna/:session` | POST | 更新天線資料 | `antenna.service.ts` | `updateAntenna()` | FormData（天線 metadata） | — | — |
+| 10 | `/api/deleteAntenna/:id/:session` | **GET** | 刪除天線 | `antenna.service.ts` | `deleteAntenna()` | antennaId + session（path params） | — | **⚠ 刪除操作使用 GET**（後端合約設計） |
+| 11 | `/api/getRis/:session` | GET | 取得 RIS 列表 | `ris.service.ts` | `loadRisListFromApi()` | session（path param） | 填入 RIS 選擇 UI；同步 in-memory mock DB | catchError 回傳 `of([])` |
+| 12 | `/api/addRis/:session` | POST | 新增 RIS | `ris.service.ts` | `add()` | JSON.stringify(AddRisPayload) | 解析回傳 risID，更新 mock DB | Content-Type: text/plain；responseType: 'text' |
+| 13 | `/api/addRisProfile/:risID/:session` | POST | 新增 RIS Profile | `ris.service.ts` | `addRisProfile()` | FormData（profileName, incHorizontal, incVertical, refHorizontal, refVertical, refCoefficient, sha256sum, file） | — | multipart/form-data；角度欄位以 JSON.stringify 編碼 |
+| 14 | `/api/getRisProfiles/:id/:session` | GET | 取得 RIS 下所有 Profile | `ris.service.ts` | `getRisProfilesOnApi()` | risId + session（path params） | Profile 選擇 UI | — |
+| 15 | `/api/getRisRawData/:rid/:pid/:session` | GET | 取得 RIS profile 原始圖表資料 | `ris.service.ts` | `getRisRawDataOnApi()` | risId + profileId + session（path params） | RIS pattern 圖表顯示 | — |
+| 16 | `/api/updateRisProfile/:rid/:session` | POST | 更新 RIS Profile | `ris.service.ts` | `updateRisProfileOnApi()` | FormData（profileID, profileName, 角度欄位, sha256sum; file optional） | — | — |
+| 17 | `/api/deleteRisProfile/:rid/:pid/:session` | DELETE | 刪除 RIS Profile | `ris.service.ts` | `deleteRisProfileOnApi()` | risId + profileId + session（path params） | — | responseType: 'text' |
+| 18 | `/api/updateRis/:session` | POST | 更新 RIS 資料 | `ris.service.ts` | `updateRisOnApi()` | JSON.stringify(UpdateRisPayload) | — | Content-Type: text/plain；responseType: 'text' |
+| 19 | `/api/deleteRis/:risID/:session` | DELETE | 刪除 RIS | `ris.service.ts` | `deleteRisOnApi()` | risId + session（path params） | — | 真正使用 DELETE（與其他刪除端點不同） |
+| 20 | `/api/getObstacle/:session` | GET | 取得材質列表 | `material.service.ts` | `getMaterials()` | session（path param） | 填入材質選擇 UI | **⚠ 端點名稱為 Obstacle，前端當材質用** |
+| 21 | `/api/getObstacle/:session` | GET | 取得障礙物選項列表 | `obstacle-master.service.ts` | `getObstacles()` | session（path param） | 障礙物材質選擇 | **⚠ 與 material.service.ts 共用同一端點**；有 in-memory cache |
+| 22 | `/api/addObstacle/:session` | POST | 新增材質 | `material.service.ts` | `addMaterial()` | JSON.stringify({ name, chineseName }) | — | Content-Type: text/plain; charset=utf-8 |
+| 23 | `/api/updateObstacle/:session` | POST | 更新材質 | `material.service.ts` | `updateMaterial()` | JSON.stringify({ id, name, chineseName }) | — | — |
+| 24 | `/api/deleteObstacle/:session` | POST | 刪除材質 | `material.service.ts` | `deleteMaterial()` | JSON.stringify({ id, name }) | — | Content-Type: text/plain |
+| 25 | `/api/getPathLossModel/:session` | GET | 取得路損模型列表 | `pathloss-model.service.ts` | `getList()` | session（path param） | 路損選擇 UI；未選則 fallback id = 12 | Promise-based（非 Observable） |
+| 26 | `/api/addPathLossModel/:session` | POST | 新增路損模型 | `pathloss-model.service.ts` | `addPathLossModel()` | JSON.stringify({ name, chineseName, distancePowerLoss, fieldLoss, property }) | 回傳 `{ insertId, msg }` | Content-Type: text/plain; charset=utf-8 |
+| 27 | `/api/updatePathLossModel/:session` | POST | 更新路損模型 | `pathloss-model.service.ts` | `updatePathLossModel()` | JSON.stringify({ id, name, chineseName, distancePowerLoss, fieldLoss, property }) | 回傳 `{ msg }` | Content-Type: text/plain; charset=utf-8 |
+| 28 | `/api/deletePathLossModel/:session` | POST | 刪除路損模型 | `pathloss-model.service.ts` | `deletePathLossModel()` | JSON.stringify({ id, name }) | 回傳 `{ msg }` | Content-Type: text/plain; charset=utf-8 |
+| 29 | `/api/calculatePathLossModel/:session` | POST | 上傳模型檔案並啟動計算 | `pathloss-model.service.ts` | `calculateFromFile()` | FormData（file, name, sha256sum, property） | 回傳 `{ id, msg }` | multipart/form-data |
+| 30 | `/api/pollingPathLossModel/:session` | POST | 輪詢路損計算進度 | `pathloss-model.service.ts` | `pollPathlossModel()` / `waitForPollComplete()` | JSON.stringify([ { id } ]) | 計算完成後更新列表 | 最多 30 次，每次 1 s；Promise-based |
 | 31 | `/api/auth/logout` | POST | 登出 | `logout-api.service.ts` | `logout()` | 無 body | 不使用（錯誤被吞） | **⚠ Stub 實作**；失敗時返回 `{ ok: false, stub: true }`；session token 仍有效 |
 | 32 | `https://nominatim.openstreetmap.org/search` | GET | 地名 / 地址搜尋 | `map-picker.component.ts` | `onSearchSubmit()` | `?format=json&limit=6&addressdetails=1&q=:query`（URL encoded） | lat/lon → 地圖中心定位 | 外部服務；使用 `fetch()`（非 HttpClient）；無 API Key；Rate limit: 1 req/s |
 | 33 | `https://overpass-api.de/api/interpreter`（+ 2 備援） | POST | 取得 OSM 建物邊界資料 | `map-generator.service.ts` | `getOSMData()` | `data=:overpassQL`（application/x-www-form-urlencoded） | 轉為 BabylonJS Mesh | 外部服務；3 站點輪詢；bbox > 0.02 度易 504 |
-| E1 | `/son/progress/:taskId/:sessionId` | GET | 模擬進度（EditScene 直呼） | `EditScene.component.ts` L17487 | `pollSimulationProgress()` | taskId + sessionId（URL encode） | p === 1 → 'completed'；malformed → 'fallback_result' | inline `this.http.get`；10 s timeout per request |
+| E1 | `/api/progress/:taskId/:sessionId` | GET | 模擬進度（EditScene 直呼） | `EditScene.component.ts` L17487 | `pollSimulationProgress()` | taskId + sessionId（URL encode） | p === 1 → 'completed'；malformed → 'fallback_result' | inline `this.http.get`；10 s timeout per request |
 
 ---
 
@@ -57,7 +57,7 @@
 
 #### storeTask
 
-- **Endpoint:** `POST /son/storeTask`
+- **Endpoint:** `POST /api/storeTask`
 - **Method:** `TaskApiService.postStoreTask(payload: BaseTaskPayload)`
   - 呼叫端：`EditScene.component.ts` L18788 `runSimulationApiFlow()`
 - **Trigger:** 使用者點擊「開始計算」→ `onStartCompute()` L3841 → `runSimulationApiFlow()` L17563
@@ -75,7 +75,7 @@
 
 #### simulation
 
-- **Endpoint:** `POST /son/simulation`
+- **Endpoint:** `POST /api/simulation`
 - **Method:** `SimulationApiService.postSimulation(payload: BaseTaskPayload)`
   - 呼叫端：`EditScene.component.ts` L18872
 - **Trigger:** storeTask 成功後立即觸發
@@ -93,7 +93,7 @@
 
 #### progress（輪詢）
 
-- **Endpoint:** `GET /son/progress/:taskId/:sessionId`
+- **Endpoint:** `GET /api/progress/:taskId/:sessionId`
 - **Method:** `EditScene.component.ts` `pollSimulationProgress(taskId, sessionId)` L17480（private，未封裝成 service）
 - **Trigger:** simulation API 回應後立即開始輪詢
 - **Request Parameters:** taskId + sessionId（path params，URL encoded）
@@ -116,7 +116,7 @@
 
 #### completeCalcResult
 
-- **Endpoint:** `GET /son/completeCalcResult/:taskId/:sessionId`
+- **Endpoint:** `GET /api/completeCalcResult/:taskId/:sessionId`
 - **Method:** `ResultApiService.getCompleteCalcResult(taskId, sessionId)` → 呼叫端 `EditScene.component.ts` L18891
 - **Trigger:** progress 返回 `'completed'` 或 `'fallback_result'` 後
 - **Request Parameters:** taskId + sessionId（path params）
@@ -165,7 +165,7 @@
 
 #### get antenna list
 
-- **Endpoint:** `GET /son/getAntenna/:session`
+- **Endpoint:** `GET /api/getAntenna/:session`
 - **Caller:** `AntennaService.getAntennas(sessionOverride?)` / `getAntennasAsDto(sessionOverride?)`
 - **Trigger:** 開啟天線管理 modal 或場景初始化時
 - **Request Parameters:** session（path param）
@@ -180,7 +180,7 @@
 
 #### get antenna raw data
 
-- **Endpoint:** `GET /son/getAntennaRawData/:id/:session`
+- **Endpoint:** `GET /api/getAntennaRawData/:id/:session`
 - **Caller:** `AntennaService.getAntennaRawData(antennaId, sessionOverride?)`
 - **Trigger:** 使用者點擊天線查看 pattern
 - **Request Parameters:** antennaId + session（path params）
@@ -191,17 +191,17 @@
 
 #### upload antenna
 
-- **Endpoint:** `POST /son/uploadAntenna/:session`
+- **Endpoint:** `POST /api/uploadAntenna/:session`
 - **Caller:** `AntennaService.uploadAntenna(session, draft, file, sha256sum)`
 - **Trigger:** 使用者上傳新天線檔案
-- **Request Body:** FormData 欄位：`file`, `name`, `sha256sum`, `property`, `type`, `band`, `protocol`, `port`, `model`, `manufactor`
+- **Request Body:** FormData 欄位：`file`, `name`, `sha256sum`, `property`, `type`, `band`, `protocol`, `port`, `model`, `manufacturer`
 - **Error Handling:** `catchError` → 映射至 `AntennaUploadDomainError` 型別
 
 ---
 
 #### update antenna
 
-- **Endpoint:** `POST /son/updateAntenna/:session`
+- **Endpoint:** `POST /api/updateAntenna/:session`
 - **Caller:** `AntennaService.updateAntenna(draft)`
 - **Request Body:** FormData（天線 metadata）
 
@@ -209,7 +209,7 @@
 
 #### delete antenna
 
-- **Endpoint:** `GET /son/deleteAntenna/:id/:session`
+- **Endpoint:** `GET /api/deleteAntenna/:id/:session`
 - **Caller:** `AntennaService.deleteAntenna(antennaId)`
 - **Request Parameters:** antennaId + session（path params）
 - **⚠ Risk:** 刪除操作使用 HTTP GET；後端合約設計如此，勿改為 DELETE
@@ -232,7 +232,7 @@
 
 #### get RIS list
 
-- **Endpoint:** `GET /son/getRis/:session`
+- **Endpoint:** `GET /api/getRis/:session`
 - **Caller:** `RisService.loadRisListFromApi(sessionOverride?)`
 - **Trigger:** RIS 管理 modal 開啟或初始化
 - **Response Shape:** `RisApi[]`
@@ -243,7 +243,7 @@
 
 #### add RIS
 
-- **Endpoint:** `POST /son/addRis/:session`
+- **Endpoint:** `POST /api/addRis/:session`
 - **Caller:** `RisService.add(payload, sessionOverride?)`
 - **Request Body:** `JSON.stringify(AddRisPayload)`（Content-Type: text/plain）
 - **Response:** responseType: 'text'；解析 risID
@@ -253,7 +253,7 @@
 
 #### add RIS profile
 
-- **Endpoint:** `POST /son/addRisProfile/:risID/:session`
+- **Endpoint:** `POST /api/addRisProfile/:risID/:session`
 - **Caller:** `RisService.addRisProfile(risID, payload, sessionOverride?)`
 - **Request Body:** FormData
   - `profileName`：字串
@@ -269,7 +269,7 @@
 
 #### get RIS profiles
 
-- **Endpoint:** `GET /son/getRisProfiles/:id/:session`
+- **Endpoint:** `GET /api/getRisProfiles/:id/:session`
 - **Caller:** `RisService.getRisProfilesOnApi(risID, sessionOverride?)`
 - **Response Shape:** `RisProfileDto[]`
 
@@ -277,7 +277,7 @@
 
 #### get RIS raw data
 
-- **Endpoint:** `GET /son/getRisRawData/:rid/:pid/:session`
+- **Endpoint:** `GET /api/getRisRawData/:rid/:pid/:session`
 - **Caller:** `RisService.getRisRawDataOnApi(risID, profileID, sessionOverride?)`
 - **Response Shape:** `RisRawDataApi`（正規化後）
 
@@ -285,7 +285,7 @@
 
 #### update RIS profile
 
-- **Endpoint:** `POST /son/updateRisProfile/:rid/:session`
+- **Endpoint:** `POST /api/updateRisProfile/:rid/:session`
 - **Caller:** `RisService.updateRisProfileOnApi(risID, payload, sessionOverride?)`
 - **Request Body:** FormData（必填：profileID, profileName, incHorizontal, incVertical, refHorizontal, refVertical, refCoefficient, sha256sum；選填：file）
 
@@ -293,7 +293,7 @@
 
 #### delete RIS profile
 
-- **Endpoint:** `DELETE /son/deleteRisProfile/:rid/:pid/:session`
+- **Endpoint:** `DELETE /api/deleteRisProfile/:rid/:pid/:session`
 - **Caller:** `RisService.deleteRisProfileOnApi(risID, profileID, sessionOverride?)`
 - **Response:** responseType: 'text'
 
@@ -301,7 +301,7 @@
 
 #### update RIS
 
-- **Endpoint:** `POST /son/updateRis/:session`
+- **Endpoint:** `POST /api/updateRis/:session`
 - **Caller:** `RisService.updateRisOnApi(payload, sessionOverride?)`
 - **Request Body:** `JSON.stringify(UpdateRisPayload)`（Content-Type: text/plain）
 
@@ -309,7 +309,7 @@
 
 #### delete RIS
 
-- **Endpoint:** `DELETE /son/deleteRis/:risID/:session`
+- **Endpoint:** `DELETE /api/deleteRis/:risID/:session`
 - **Caller:** `RisService.deleteRisOnApi(risID, sessionOverride?)`
 - **Response:** responseType: 'text'
 - **Note:** 此端點確實使用 DELETE（其他多數刪除端點用 GET/POST）
@@ -318,7 +318,7 @@
 
 **⚠ EditScene 直呼警告（繞過 RisService）**
 
-`EditScene.component.ts` 約 L10758 / L10769 有 2 處直接 `this.http.get('/son/getRis/...')`，完全繞過 `RisService`。若 RisService URL 或邏輯調整，這兩處不會自動同步。
+`EditScene.component.ts` 約 L10758 / L10769 有 2 處直接 `this.http.get('/api/getRis/...')`，完全繞過 `RisService`。若 RisService URL 或邏輯調整，這兩處不會自動同步。
 
 ---
 
@@ -328,7 +328,7 @@
 
 #### get path loss model list
 
-- **Endpoint:** `GET /son/getPathLossModel/:session`
+- **Endpoint:** `GET /api/getPathLossModel/:session`
 - **Caller:** `PathlossModelService.getList(sessionOverride?): Promise<PathlossApiDto[]>`
 - **Trigger:** 路損模型選擇 UI 開啟
 - **Response Usage:** 下拉選單；**若未選擇則 fallback `pathLossModelId = 12`**
@@ -337,7 +337,7 @@
 
 #### add path loss model
 
-- **Endpoint:** `POST /son/addPathLossModel/:session`
+- **Endpoint:** `POST /api/addPathLossModel/:session`
 - **Caller:** `PathlossModelService.addPathLossModel(draft, sessionOverride?)`
 - **Request Body:** `JSON.stringify({ name, chineseName, distancePowerLoss, fieldLoss, property })`（Content-Type: text/plain; charset=utf-8）
 - **Response:** 解析 JSON 含 `{ insertId, msg }`；**有 JSON 解析 fallback**（text response → try JSON.parse）
@@ -346,7 +346,7 @@
 
 #### update path loss model
 
-- **Endpoint:** `POST /son/updatePathLossModel/:session`
+- **Endpoint:** `POST /api/updatePathLossModel/:session`
 - **Caller:** `PathlossModelService.updatePathLossModel(draft, sessionOverride?)`
 - **Request Body:** `JSON.stringify({ id, name, chineseName, distancePowerLoss, fieldLoss, property })`
 
@@ -354,7 +354,7 @@
 
 #### delete path loss model
 
-- **Endpoint:** `POST /son/deletePathLossModel/:session`
+- **Endpoint:** `POST /api/deletePathLossModel/:session`
 - **Caller:** `PathlossModelService.deletePathLossModel(draft, sessionOverride?)`
 - **Request Body:** `JSON.stringify({ id, name })`
 
@@ -362,7 +362,7 @@
 
 #### calculate path loss model (from file)
 
-- **Endpoint:** `POST /son/calculatePathLossModel/:session`
+- **Endpoint:** `POST /api/calculatePathLossModel/:session`
 - **Caller:** `PathlossModelService.calculateFromFile(session, { file, name, sha256sum, property })`
 - **Request Body:** FormData
 - **Response:** `{ id, msg }`；id 用於 polling
@@ -371,7 +371,7 @@
 
 #### polling path loss model
 
-- **Endpoint:** `POST /son/pollingPathLossModel/:session`
+- **Endpoint:** `POST /api/pollingPathLossModel/:session`
 - **Caller:** `PathlossModelService.pollPathlossModel(session, ids)` / `waitForPollComplete(session, id, opts)`
 - **Request Body:** `JSON.stringify([ { id } ])`（Content-Type: text/plain; charset=utf-8）
 - **Polling Config:** `waitForPollComplete` 最多 30 次，每次 1 s
@@ -418,7 +418,7 @@
 
 #### history tasks
 
-- **Endpoint:** `GET /son/history/:userId/:session`
+- **Endpoint:** `GET /api/history/:userId/:session`
 - **Caller:** `new-project.component.ts` `loadHistoryProjects()` L71（inline `this.http.get()`，未封裝）
 - **Trigger:** NewProject 頁面載入時
 - **Request Parameters:** `auth.id`（userId）+ `auth.session`（path params，URL encoded）
@@ -458,19 +458,19 @@
             │    ⚠ builtPayload → demoPayload 的組裝邏輯散落在 EditScene 中
             │    ⚠ bsList.defaultBs 目前來自 MOCK template
             │
-            ├─ Step 4: POST /son/storeTask (demoPayload)
+            ├─ Step 4: POST /api/storeTask (demoPayload)
             │    └─ 解析回應取 taskid（解析失敗 → 使用 originalTaskId）
             │
-            ├─ Step 5: POST /son/simulation (demoPayload)
+            ├─ Step 5: POST /api/simulation (demoPayload)
             │    └─ 確認 HTTP 200，不解析 body
             │
-            ├─ Step 6: GET /son/progress/:taskId/:sessionId（輪詢）
+            ├─ Step 6: GET /api/progress/:taskId/:sessionId（輪詢）
             │    ├─ 最多 40 次，每 3000 ms，每次 timeout 10 s
             │    ├─ progress === 1 → 'completed' → 繼續
             │    ├─ malformed response → 'fallback_result' → 繼續
             │    └─ 超時 → throw → flow 中止
             │
-            ├─ Step 7: GET /son/completeCalcResult/:taskId/:sessionId
+            ├─ Step 7: GET /api/completeCalcResult/:taskId/:sessionId
             │    └─ 取得完整計算結果
             │
             ├─ Step 8: ResultDataService.setResultData(completeRes)
@@ -493,30 +493,30 @@
 ```
 使用者開啟 RIS 管理 modal
   └─ RisService.loadRisListFromApi()
-       └─ GET /son/getRis/:session
+       └─ GET /api/getRis/:session
             ├─ 成功 → 更新 UI 列表 + mockApiList
             └─ 失敗 → catchError → of([])（靜默）
 
 新增 RIS
   └─ RisService.add(payload)
-       └─ POST /son/addRis/:session（text/plain）
+       └─ POST /api/addRis/:session（text/plain）
             └─ 解析 risID → 更新 mockApiList
 
 新增 Profile
   └─ RisService.addRisProfile(risID, payload)
-       └─ POST /son/addRisProfile/:risID/:session（FormData）
+       └─ POST /api/addRisProfile/:risID/:session（FormData）
 
 更新 RIS
   └─ RisService.updateRisOnApi(payload)
-       └─ POST /son/updateRis/:session（text/plain）
+       └─ POST /api/updateRis/:session（text/plain）
 
 刪除 RIS
   └─ RisService.deleteRisOnApi(risID)
-       └─ DELETE /son/deleteRis/:risID/:session
+       └─ DELETE /api/deleteRis/:risID/:session
 
 刪除 Profile
   └─ RisService.deleteRisProfileOnApi(risID, profileID)
-       └─ DELETE /son/deleteRisProfile/:rid/:pid/:session
+       └─ DELETE /api/deleteRisProfile/:rid/:pid/:session
 ```
 
 ---
@@ -526,20 +526,20 @@
 ```
 使用者開啟天線管理 modal
   └─ AntennaService.getAntennas()
-       └─ GET /son/getAntenna/:session → 更新 Signal
+       └─ GET /api/getAntenna/:session → 更新 Signal
 
 上傳天線
   └─ AntennaService.uploadAntenna(session, draft, file, sha256sum)
-       └─ POST /son/uploadAntenna/:session（FormData）
+       └─ POST /api/uploadAntenna/:session（FormData）
             └─ catchError → AntennaUploadDomainError
 
 更新天線
   └─ AntennaService.updateAntenna(draft)
-       └─ POST /son/updateAntenna/:session（FormData）
+       └─ POST /api/updateAntenna/:session（FormData）
 
 刪除天線
   └─ AntennaService.deleteAntenna(antennaId)
-       └─ GET /son/deleteAntenna/:id/:session（⚠ 用 GET 非 DELETE）
+       └─ GET /api/deleteAntenna/:id/:session（⚠ 用 GET 非 DELETE）
 
 下載天線範本
   └─ antenna-pattern-xlsx.service.ts
@@ -553,17 +553,17 @@
 ```
 路損模型管理 modal 開啟
   └─ PathlossModelService.getList()
-       └─ GET /son/getPathLossModel/:session（Promise）
+       └─ GET /api/getPathLossModel/:session（Promise）
             └─ 填入下拉清單；未選擇 → pathLossModelId = 12
 
 上傳並計算
   └─ PathlossModelService.calculateFromFile(session, args)
-       └─ POST /son/calculatePathLossModel/:session（FormData）
+       └─ POST /api/calculatePathLossModel/:session（FormData）
             └─ 取得計算 id
 
 輪詢計算進度
   └─ PathlossModelService.waitForPollComplete(session, id)
-       └─ POST /son/pollingPathLossModel/:session（最多 30 次，每 1 s）
+       └─ POST /api/pollingPathLossModel/:session（最多 30 次，每 1 s）
             └─ 完成後重新載入列表
 ```
 
@@ -641,7 +641,7 @@
 | `protocol` | `AntennaUpsertDraft.protocol` | — |
 | `port` | `AntennaUpsertDraft.port` | — |
 | `model` | `AntennaUpsertDraft.model` | — |
-| `manufactor` | `AntennaUpsertDraft.manufactor` | — |
+| `manufacturer` | `AntennaUpsertDraft.manufacturer` | — |
 
 ---
 
@@ -712,13 +712,13 @@
 | Session（新增任務） | `new-project.component.ts` L71 | 從 `auth.id` + `auth.session` 組 URL | **⚠ Need Verification**：`auth.id` 值來源未確認 |
 | localStorage | `ris.service.ts` L87 | `localStorage.getItem('son_session')` 為第三優先 | 非主要路徑，但可能影響 session 取得 |
 | `window.__sonSession` | `ris.service.ts` L83 | 全域變數（第二優先） | 非正式 API，僅供緊急 override 使用 |
-| apiBase（Antenna） | `antenna.service.ts` | `/son` | — |
+| apiBase（Antenna） | `antenna.service.ts` | `/api` | — |
 | apiBase（RIS） | `ris.service.ts` | `''`（空字串，proxy 接管） | — |
-| apiBase（Material） | `material.service.ts` | `/son` | — |
+| apiBase（Material） | `material.service.ts` | `/api` | — |
 | apiBase（Pathloss） | `pathloss-model.service.ts` | `''`（空字串） | — |
 | apiBase（Result） | `result-api.service.ts` | `''`（空字串） | — |
 | environment.apiUrl | `environment.ts` | `'http://localhost:3000'` | **⚠ 目前未被任何 service 使用；實際路徑由 proxy 決定** |
-| Proxy 設定 | `proxy.conf.json` | `/son/*` → `http://211.20.94.215:3000` | IP hardcoded；環境切換須修改此檔 |
+| Proxy 設定 | `proxy.conf.json` | `/api/*` → `http://211.20.94.215:3000` | IP hardcoded；環境切換須修改此檔 |
 | 外部 URL（Overpass） | `map-generator.service.ts` L40-43 | 3 個 URL hardcoded in array | 公開服務；無認證 |
 | 外部 URL（Nominatim） | `map-picker.component.ts` L1049 | URL hardcoded in fetch call | 公開服務；無認證 |
 
@@ -771,19 +771,19 @@
 
 | Item | Related API | File | Why Need Verification |
 |------|-------------|------|----------------------|
-| history API response 型別 | `GET /son/history/:userId/:session` | `new-project.component.ts` | 無型別標注，`HistoryGroupItem` 結構不確定 |
-| `auth.id` 值來源 | `GET /son/history/...` | `new-project.component.ts` | `auth.id` 從 AuthService 取得，AuthService 目前值為何？ |
+| history API response 型別 | `GET /api/history/:userId/:session` | `new-project.component.ts` | 無型別標注，`HistoryGroupItem` 結構不確定 |
+| `auth.id` 值來源 | `GET /api/history/...` | `new-project.component.ts` | `auth.id` 從 AuthService 取得，AuthService 目前值為何？ |
 | Antenna mock DB 實際用途 | `getAntenna` | `antenna.service.ts` | `MOCK_ANTENNAS` BehaviorSubject 是否被 catchError 使用？ |
-| `addRis` 錯誤處理 | `POST /son/addRis` | `ris.service.ts` | 無 catchError，錯誤是否有 UI 反饋？ |
-| Antenna `deleteAntenna` 錯誤處理 | `GET /son/deleteAntenna` | `antenna.service.ts` | 是否有 UI 反饋？ |
+| `addRis` 錯誤處理 | `POST /api/addRis` | `ris.service.ts` | 無 catchError，錯誤是否有 UI 反饋？ |
+| Antenna `deleteAntenna` 錯誤處理 | `GET /api/deleteAntenna` | `antenna.service.ts` | 是否有 UI 反饋？ |
 | `subfieldList` 實際來源 | `storeTask` payload | `base-task-payload.builder.ts` L502 | 是否從 FieldDomainStoreService observationAreas 填入，或仍為 mock？ |
 | `field`（radio section）實際來源 | `storeTask` payload | `base-task-payload.builder.ts` L500 | `defaults.field` 從何填入？是否為 mock？ |
 | `RESULT_MVP_MOCK` 結構 | `completeCalcResult` 後 | `EditScene.component.ts` | MVP 面板哪些欄位？何時換為真實資料？ |
 | Overpass 失敗時 UI 反饋 | Overpass API | `map-generator.service.ts` | 全部失敗時使用者是否看到錯誤訊息？ |
-| `pollingPathLossModel` response 結構 | `POST /son/pollingPathLossModel` | `pathloss-model.service.ts` | 完成判斷條件為何？ |
-| EditScene L10758/L10769 直呼 RIS | `GET /son/getRis` | `EditScene.component.ts` | 這兩處呼叫的完整上下文與觸發時機？ |
+| `pollingPathLossModel` response 結構 | `POST /api/pollingPathLossModel` | `pathloss-model.service.ts` | 完成判斷條件為何？ |
+| EditScene L10758/L10769 直呼 RIS | `GET /api/getRis` | `EditScene.component.ts` | 這兩處呼叫的完整上下文與觸發時機？ |
 | `deleteObstacle` / `deleteRisProfile` 相比其他刪除差異 | 各刪除端點 | 各 service | 為何部分用 POST / DELETE，部分用 GET？後端合約是否一致？ |
-| progress `extractProgressValue()` 邏輯 | `GET /son/progress` | `EditScene.component.ts` | 如何判斷 progress === 1？回應格式為何？ |
+| progress `extractProgressValue()` 邏輯 | `GET /api/progress` | `EditScene.component.ts` | 如何判斷 progress === 1？回應格式為何？ |
 
 ---
 
@@ -810,6 +810,6 @@
 
 - [ ] **Overpass 外部服務改為可設定**：`map-generator.service.ts` 的 3 個 URL hardcoded；考慮移至 environment 設定
 - [ ] **environment.ts apiUrl 未使用**：`environment.ts` 的 `apiUrl` 目前未被任何 service 使用，與 proxy 設定不一致，建議統一
-- [ ] **material.service.ts 與 obstacle 端點共用**：`/son/*Obstacle` 端點同時服務材質與障礙物功能，後端若拆分需前端同步修改兩處
+- [ ] **material.service.ts 與 obstacle 端點共用**：`/api/*Obstacle` 端點同時服務材質與障礙物功能，後端若拆分需前端同步修改兩處
 - [ ] **Nominatim rate limit**：地圖搜尋無 debounce；高頻使用可能觸發 rate limit；考慮加入 debounce 或錯誤提示
 - [ ] **EditScene.component.ts 模組拆分**：648KB 單體元件包含所有 API 呼叫邏輯，建議逐步拆分為獨立 service

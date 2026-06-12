@@ -32,6 +32,9 @@
         <button class="retry-btn secondary" type="button" (click)="retryStartCompute()">
           再試一次
         </button>
+        <button class="retry-btn secondary" type="button" (click)="cancelStartCompute()">
+          取消
+        </button>
       </div>
     </div>
   </div>
@@ -68,7 +71,7 @@
 
           <div class="antenna-label-title">{{ vm.title }}</div>
           <div class="antenna-label-divider"></div>
-          <div class="antenna-label-sub">基地台編號：{{ vm.antennaNo }}</div>
+          <div class="antenna-label-sub">基站編號：{{ vm.antennaNo }}</div>
         </div>
       </ng-container>
     </div>
@@ -101,7 +104,7 @@
             <label>大小 (全比例)</label>
             <input 
               type="number" 
-              [value]="selectedMesh?.scaling.x || 1"
+              [value]="getUniformScaleForProperties()"
               step="0.1"
               min="0.1"
               (input)="updateMeshTransform('scale', toNum($event.target.value), undefined, undefined)"
@@ -150,7 +153,7 @@
             <label>高度 (Y)</label>
             <input 
               type="number" 
-              [value]="selectedMesh?.position.y || 0"
+              [value]="getPropertiesPositionY()"
               step="0.5"
               min="0"
               (input)="updateMeshTransform('height', toNum($event.target.value), undefined, undefined)"
@@ -224,6 +227,10 @@
               [location]="location"
               (backToEditMode)="onBackToEditMode()"
               [isSimulationDone]="isSimulationDone"
+              [resultProtocol]="resultProtocol"
+              [resultProtocolOptions]="resultProtocolOptions"
+              (resultProtocolChange)="onResultProtocolChange($event)"
+              [externalDynamicRange]="bannerDynamicRange"
               [sliceHeight]="sliceHeight"
               [sliceHeightOptions]="sliceHeightOptions"
               (sliceHeightChange)="onSliceHeightChange($event)"
@@ -236,7 +243,8 @@
               [hasObserveZones]="hasObserveZones"
               [hasCustomRegions]="hasCustomRegions"
               [hasObstacles]="hasObstacles"
-              (saveClick)="openSaveConfirm('banner')">
+              (saveClick)="openSaveConfirm('banner')"
+              (saveResultClick)="storeResultAfterConfirm()">
             </app-banner>
             <!-- Stage B 中上方：專案工具列 -->
             <div class="stage-b-project-toolbar" *ngIf="resultService.viewMode() === 'edit'">
@@ -257,14 +265,17 @@
                 type="button"
                 (click)="onStartCompute()"
                 [disabled]="!canStartCompute()"
-                [title]="!canStartCompute() ? '請先放置至少 1 個基地台' : ''">
+                [title]="!canStartCompute() ? '請先放置至少 1 個基站' : ''">
                 開始運算
               </button>
 
               <button
                 class="toolbar-btn"
                 type="button"
-                aria-label="運算結果">
+                aria-label="運算結果"
+                (click)="onOpenStoredResult()"
+                [disabled]="!canOpenStoredResult()"
+                [title]="historyResultAvailable ? '查看已儲存的運算結果' : '此專案尚未儲存運算結果'">
                 運算結果
               </button>
             </div>
@@ -1046,7 +1057,10 @@
 
               <app-edit-file-panel
                 *ngIf="rightPanelType === 'file'"
-                (saveClick)="openSaveConfirm('edit-file', $event)">
+                [exportBusy]="isExportingGlb"
+                [lastExportedGlbFileName]="lastExportedGlbFileName"
+                (saveClick)="openSaveConfirm('edit-file', $event)"
+                (exportGlbClick)="exportSceneAsGlb()">
               </app-edit-file-panel>
 
               <app-edit-task-panel
@@ -1062,7 +1076,8 @@
                 (settingsActionConsumed)="onFieldPanelSettingsActionConsumed()"
                 (zonePathLossClick)="openZonePathLoss($event)"
                 (fieldCardSelect)="onFieldCardSelect($event)"
-                (sectionCollapsed)="onSectionCollapsed($event)">
+                (sectionCollapsed)="onSectionCollapsed($event)"
+                (networkTypeChange)="onFieldNetworkTypeChange($event)">
               </app-edit-field-panel>
 
             </div>
@@ -1081,6 +1096,7 @@
           [showObserveAnalysisTab]="showObserveAnalysisTab"
           [analysisSubfields]="analysisSubfields"
           [executionMode]="goalMode"
+          [resultProtocol]="resultProtocol"
           (panelChange)="handleRightPanelChange($event)"
           (saveProject)="onRightSidebarSaveProject()"
           (exportProject)="onRightSidebarExportProject()"
@@ -1137,23 +1153,23 @@
 <div #plotlyHost class="plotly-host" aria-hidden="true"></div>
 
 <!-- 熱力圖 Tooltip -->
-<div *ngIf="tooltipVisible"
+<div *ngIf="heatmapTooltip().visible"
   class="heatmap-tooltip"
-  [style.left.px]="tooltipPosition.x + 10"
-  [style.top.px]="tooltipPosition.y + 10">
+  [style.left.px]="heatmapTooltip().screenX"
+  [style.top.px]="heatmapTooltip().screenY">
   <div class="tooltip-title">單點資訊</div>
   <div class="tooltip-content">
     <div class="tooltip-row">
       <span class="label">x,y座標:</span>
-      <span class="value">{{ tooltipData.positionX.toFixed(1) }}, {{ tooltipData.positionZ.toFixed(1) }}</span>
+      <span class="value">{{ heatmapTooltip().positionX | number:'1.1-1' }}, {{ heatmapTooltip().positionZ | number:'1.1-1' }}</span>
     </div>
     <div class="tooltip-row">
-      <span class="label">{{ tooltipData?.valueLabel }}{{ tooltipData?.unit ? '(' + tooltipData.unit + ')' : '' }}：</span>
-      <span class="value">{{ tooltipData.value.toFixed(1) }} {{ tooltipData.unit }}</span>
+      <span class="label">{{ heatmapTooltip().valueLabel }}{{ heatmapTooltip().unit ? '(' + heatmapTooltip().unit + ')' : '' }}：</span>
+      <span class="value">{{ heatmapTooltip().value | number:'1.2-4' }} {{ heatmapTooltip().unit }}</span>
     </div>
-    <div class="tooltip-row" *ngIf="tooltipData?.connectionTarget">
+    <div class="tooltip-row" *ngIf="heatmapTooltip().connectionTarget">
       <span class="label">連線對象：</span>
-      <span class="value">{{ tooltipData.connectionTarget }}</span>
+      <span class="value">{{ heatmapTooltip().connectionTarget }}</span>
     </div>
   </div>
 </div>

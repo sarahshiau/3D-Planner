@@ -6,26 +6,31 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { AlertService } from 'src/app/services/alert.service';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { take } from 'rxjs/operators';
 import { ResultDataService } from 'src/app/services/result-data.service';
 import { AuthService } from 'src/app/services/auth.service';
+import { TaskApiService } from 'src/app/services/task-api.service';
 import { FieldSizeMeters, GlbBoundsService } from 'src/app/services/glb-bounds.service';
 import { environment } from 'src/environments/environment';
+import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 
 type ProjectSourceType = 'gis' | 'glb';
 type HistoryTaskItem = {
-  groupId: number;
+  taskId: string;
   taskName: string;
   protocol: string;
   createTime: string;
 };
 type HistoryGroupItem = {
   groupId: number;
+  taskId: string;
   taskName: string;
   protocol: string;
   createTime: string;
   groupTask: HistoryTaskItem[];
 };
 type NetworkOption = { value: '5G' | 'WiFi' | '5G+WiFi'; label: string };
+type BandOption = { value: string; label: string };
 
 @Component({
   selector: 'app-new-project',
@@ -38,6 +43,7 @@ export class NewProjectComponent implements OnInit {
 
   projects: HistoryGroupItem[] = [];
   expandedGroupIds = new Set<number>();
+  deleting = false;
 
   showCreateModal = false;   // 視窗1
   showGisPicker = false;     // 視窗2（MapPicker）
@@ -48,6 +54,7 @@ export class NewProjectComponent implements OnInit {
     fieldSize: { length: 10, width: 10, height: 3 },
     networkType: '5G',
     band: 'n78',
+    wifiBand: '2.4GHz',
   };
 
   sourceType: ProjectSourceType = 'gis';
@@ -59,6 +66,7 @@ export class NewProjectComponent implements OnInit {
   glbDefaultFieldSize: FieldSizeMeters | null = null;
 
   projectName = '未命名專案';
+  existingTaskNames: string[] = [];
 
   // -------------------- GIS Map Picker Modal (Phase 1 skeleton) --------------------
   constructor(
@@ -69,7 +77,8 @@ export class NewProjectComponent implements OnInit {
     private http: HttpClient,
     private resultData: ResultDataService,
     public auth: AuthService,
-    private glbBounds: GlbBoundsService
+    private glbBounds: GlbBoundsService,
+    private taskApi: TaskApiService
   ) {}
 
   ngOnInit(): void {
@@ -79,6 +88,63 @@ export class NewProjectComponent implements OnInit {
 
   trackByNetworkOption(_index: number, option: NetworkOption): string {
     return option.value;
+  }
+
+  trackByBandOption(_index: number, option: BandOption): string {
+    return option.value;
+  }
+
+  fiveGBandOptions: BandOption[] = [
+    { value: 'n78', label: 'n78' },
+    { value: 'n79', label: 'n79' },
+    { value: 'n257', label: 'n257' },
+    { value: 'n258', label: 'n258' },
+  ];
+
+  mixedFiveGBandOptions: BandOption[] = [
+    { value: 'n78', label: 'n78' },
+    { value: 'n79', label: 'n79' },
+  ];
+
+  wifiBandOptions: BandOption[] = [
+    { value: '2.4GHz', label: '2.4GHz' },
+    { value: '5GHz', label: '5GHz' },
+    { value: '6GHz', label: '6GHz' },
+    { value: '900MHz', label: '900MHz' },
+  ];
+
+  get showFiveGBandField(): boolean {
+    return this.draftForm.networkType === '5G' || this.draftForm.networkType === '5G+WiFi';
+  }
+
+  get showWifiBandField(): boolean {
+    return this.draftForm.networkType === 'WiFi' || this.draftForm.networkType === '5G+WiFi';
+  }
+
+  get currentFiveGBandOptions(): BandOption[] {
+    return this.draftForm.networkType === '5G+WiFi'
+      ? this.mixedFiveGBandOptions
+      : this.fiveGBandOptions;
+  }
+
+  get isProjectNameEmpty(): boolean {
+    return !String(this.draftForm.projectName ?? '').trim();
+  }
+
+  get isProjectNameDuplicate(): boolean {
+    if (this.isProjectNameEmpty) {
+      return false;
+    }
+    return isDuplicateTaskName(this.draftForm.projectName, this.existingTaskNames);
+  }
+
+  get canConfirmCreate(): boolean {
+    return !this.isProjectNameEmpty && !this.isProjectNameDuplicate;
+  }
+
+  onNetworkTypeChange(networkType: NetworkOption['value']): void {
+    this.draftForm.networkType = networkType;
+    this.ensureValidBandsForNetwork();
   }
 
   private refreshNetworkOptions(): void {
@@ -94,7 +160,7 @@ export class NewProjectComponent implements OnInit {
     const auth = this.resolveHistoryAuth();
 
     try {
-      const url = `${environment.apiUrl}/son/history/${encodeURIComponent(auth.id)}/${encodeURIComponent(auth.session)}`;
+      const url = `${environment.apiUrl}/api/history/${auth.id}/${auth.session}`;
       console.log('[NewProject] load history', { url, id: auth.id, session: auth.session });
       const res = await firstValueFrom(this.http.get<any>(url));
       const rawHistory = Array.isArray(res?.history) ? res.history : [];
@@ -126,25 +192,26 @@ export class NewProjectComponent implements OnInit {
   private mapHistoryGroupItem(raw: any, fallbackIndex: number): HistoryGroupItem {
     const normalizedGroupId = this.normalizeGroupId(raw?.groupId, fallbackIndex);
     const childrenRaw = Array.isArray(raw?.groupTask) ? raw.groupTask : [];
-    const groupTask = childrenRaw.map((task: any, childIndex: number) =>
-      this.mapHistoryTaskItem(task, normalizedGroupId, childIndex)
+    const parentProtocol = String(raw?.protocol ?? '');
+    const groupTask = childrenRaw.map((task: any) =>
+      this.mapHistoryTaskItem(task, parentProtocol)
     );
 
     return {
       groupId: normalizedGroupId,
+      taskId: String(raw?.taskId ?? ''),
       taskName: String(raw?.taskName ?? ''),
-      protocol: String(raw?.protocol ?? ''),
+      protocol: parentProtocol,
       createTime: String(raw?.createTime ?? ''),
       groupTask,
     };
   }
 
-  private mapHistoryTaskItem(raw: any, parentGroupId: number, fallbackIndex: number): HistoryTaskItem {
-    const normalizedGroupId = this.normalizeGroupId(raw?.groupId, parentGroupId * 1000 + fallbackIndex);
+  private mapHistoryTaskItem(raw: any, parentProtocol: string): HistoryTaskItem {
     return {
-      groupId: normalizedGroupId,
+      taskId: String(raw?.taskId ?? ''),
       taskName: String(raw?.taskName ?? ''),
-      protocol: String(raw?.protocol ?? ''),
+      protocol: String(raw?.protocol ?? parentProtocol ?? ''),
       createTime: String(raw?.createTime ?? ''),
     };
   }
@@ -170,12 +237,211 @@ export class NewProjectComponent implements OnInit {
     return Array.isArray(row.groupTask) && row.groupTask.length > 0;
   }
 
+  onEditHistoryTask(row: Pick<HistoryTaskItem, 'taskId' | 'taskName'>): void {
+    const taskId = String(row?.taskId ?? '').trim();
+    if (!taskId) {
+      this.alertService.error('編輯失敗：找不到 taskId');
+      return;
+    }
+
+    const id = this.auth.getUserId();
+    const sessionId = this.auth.getSessionInfo();
+
+    this.taskApi
+      .getHistoryDetail(id, sessionId, taskId)
+      .pipe(take(1))
+      .subscribe({
+        next: (detail) => {
+          const input = detail?.input ?? {};
+          const map = input?.map ?? {};
+          const mapSource = map?.mapSource ?? {};
+          const bbox = mapSource?.gis?.bbox ?? {};
+          const minLat = Number(bbox?.minLat);
+          const minLon = Number(bbox?.minLon);
+          const maxLat = Number(bbox?.maxLat);
+          const maxLon = Number(bbox?.maxLon);
+          const hasValidBbox =
+            Number.isFinite(minLat) &&
+            Number.isFinite(minLon) &&
+            Number.isFinite(maxLat) &&
+            Number.isFinite(maxLon);
+
+          if (!hasValidBbox) {
+            this.alertService.error('編輯失敗：此專案缺少 GIS 範圍資料，無法重建場域。');
+            return;
+          }
+
+          const floorInfo0 = Array.isArray(map?.floorInfo) ? map.floorInfo[0] : null;
+          const floorHeight = Number(floorInfo0?.floorHeight);
+          const height = Number.isFinite(floorHeight) && floorHeight > 0 ? floorHeight : 3.5;
+          const protocol = String(map?.protocol ?? row?.taskName ?? '');
+          const networkType = this.normalizeHistoryNetworkType(protocol);
+          const resolution = Number(map?.resolution);
+          const cutHeights = Array.isArray(map?.height?.[0]?.sliceHeight) ? map.height[0].sliceHeight : [1.05];
+          const safeCutHeights = cutHeights
+            .map((v: any) => Number(v))
+            .filter((v: number) => Number.isFinite(v) && v > 0)
+            .slice(0, 3);
+
+          const projectName = String(detail?.taskName ?? row?.taskName ?? '未命名專案');
+          this.draft.setProjectName(projectName);
+          this.draft.setProjectMeta({
+            projectName,
+            fieldMapSource: mapSource?.type === 'glb' ? 'glb' : 'gis',
+            networkType,
+            band: this.resolveHistoryBand(input, networkType),
+            wifiBand: this.resolveHistoryWifiBand(input, networkType),
+            fieldSize: {
+              length: Number(map?.length ?? 0) || 0,
+              width: Number(map?.width ?? 0) || 0,
+              height,
+            },
+            heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
+            cutHeights: safeCutHeights.map((v: number) => String(v)),
+          });
+
+          this.draft.setHistoryDetailDraft(detail);
+          this.draft.setCommittedMap({
+            provider: 'osm',
+            zoom: 17,
+            committedAtISO: new Date().toISOString(),
+            bbox: {
+              south: minLat,
+              west: minLon,
+              north: maxLat,
+              east: maxLon,
+            },
+          });
+
+          this.resultData.resetToEdit();
+          this.router.navigate(['/editscene']);
+        },
+        error: (err) => {
+          console.error('[NewProject] getHistoryDetail failed', err);
+          const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
+          this.alertService.error(msg ? `編輯失敗：${msg}` : '編輯失敗，請稍後再試。');
+        },
+      });
+  }
+
+  private normalizeHistoryNetworkType(protocol: string): '5G' | 'WiFi' | '5G+WiFi' {
+    const text = String(protocol ?? '').toLowerCase();
+    const has5g = text.includes('5g');
+    const hasWifi = text.includes('wi-fi') || text.includes('wifi');
+    if (has5g && hasWifi) return '5G+WiFi';
+    if (hasWifi) return 'WiFi';
+    return '5G';
+  }
+
+  private resolveHistoryBand(input: any, networkType: '5G' | 'WiFi' | '5G+WiFi'): string {
+    if (networkType === 'WiFi') return '';
+    const defaultBs0 = input?.bsList?.defaultBs?.[0];
+    const band = String(defaultBs0?.params?.band ?? '').trim();
+    return band || 'n78';
+  }
+
+  private resolveHistoryWifiBand(input: any, networkType: '5G' | 'WiFi' | '5G+WiFi'): string {
+    if (networkType === '5G') return '';
+    const defaultAp0 = input?.apList?.defaultAp?.[0];
+    const wifiBand = String(defaultAp0?.params?.band ?? input?.wifiBand ?? '').trim();
+    return wifiBand || '2.4GHz';
+  }
+
+  onDeleteGroupClick(row: HistoryGroupItem): void {
+    if (!this.auth.canAddDelete() || this.deleting) {
+      return;
+    }
+
+    const groupId = row.groupId;
+    const label = row.taskName || `群組 ${groupId}`;
+    const message = this.hasChildren(row)
+      ? `確定要刪除專案「${label}」及其所有版本嗎？此操作無法復原。`
+      : `確定要刪除專案「${label}」嗎？此操作無法復原。`;
+
+    this.alertService.question(message).subscribe((ok) => {
+      if (!ok) return;
+
+      this.deleting = true;
+      const sessionId = this.auth.getSessionInfo();
+      this.taskApi
+        .deleteTaskGroup(groupId, sessionId)
+        .pipe(take(1))
+        .subscribe({
+          next: (res) => {
+            const count = res?.deletedCount;
+            const suffix =
+              typeof count === 'number' && count > 0 ? `（共 ${count} 筆）` : '';
+            this.alertService.success(`刪除成功${suffix}`);
+            this.expandedGroupIds.delete(groupId);
+            void this.loadHistoryProjects();
+          },
+          error: (err) => {
+            console.error('[NewProject] deleteTaskGroup failed', err);
+            this.alertService.error(this.resolveDeleteErrorMessage(err));
+          },
+          complete: () => {
+            this.deleting = false;
+          },
+        });
+    });
+  }
+
+  onDeleteTaskClick(row: HistoryTaskItem): void {
+    if (!this.auth.canAddDelete() || this.deleting) {
+      return;
+    }
+
+    const taskId = String(row.taskId ?? '').trim();
+    if (!taskId) {
+      this.alertService.error('刪除失敗：找不到 taskId');
+      return;
+    }
+
+    const label = row.taskName || taskId;
+    this.alertService
+      .question(`確定要刪除版本「${label}」嗎？此操作無法復原。`)
+      .subscribe((ok) => {
+        if (!ok) return;
+
+        this.deleting = true;
+        const sessionId = this.auth.getSessionInfo();
+        this.taskApi
+          .deleteTask(taskId, sessionId)
+          .pipe(take(1))
+          .subscribe({
+            next: () => {
+              this.alertService.success('刪除成功');
+              void this.loadHistoryProjects();
+            },
+            error: (err) => {
+              console.error('[NewProject] deleteTask failed', err);
+              this.alertService.error(this.resolveDeleteErrorMessage(err));
+            },
+            complete: () => {
+              this.deleting = false;
+            },
+          });
+      });
+  }
+
+  private resolveDeleteErrorMessage(err: any): string {
+    const status = Number(err?.status);
+    const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
+
+    if (status === 401) return '刪除失敗：尚未登入或 session 已失效，請重新登入。';
+    if (status === 404) return msg || '刪除失敗：找不到指定的專案或版本。';
+    if (status === 400) return msg || '刪除失敗：參數格式不正確。';
+    if (msg) return `刪除失敗：${msg}`;
+    return '刪除失敗，請稍後再試。';
+  }
+
   onOpenCreateModal(): void {
     if (!this.auth.canAddDelete()) {
       return;
     }
     this.ensureAllowedNetworkType();
     this.showCreateModal = true;
+    void this.loadExistingTaskNames();
   }
 
   onCloseCreateModal(): void {
@@ -211,19 +477,26 @@ export class NewProjectComponent implements OnInit {
 
   onCreateConfirm(): void {
     this.ensureAllowedNetworkType();
+    this.ensureValidBandsForNetwork();
     if (!this.draftForm.networkType) {
       this.alertService.info('目前帳號沒有可新增的網路種類權限');
       return;
     }
+    if (!this.canConfirmCreate) {
+      return;
+    }
 
     // 這裡是視窗1按下「確認」
+    const projectName = String(this.draftForm.projectName ?? '').trim();
     const meta = {
       ...this.draftForm,
+      projectName,
+      band: this.showFiveGBandField ? this.draftForm.band : '',
+      wifiBand: this.showWifiBandField ? this.draftForm.wifiBand : '',
       createdAtISO: new Date().toISOString(),
     };
 
     // 保存專案名稱到 Service
-    const projectName = meta.projectName || '工業技術研究院 中興院區';
     this.draft.setProjectName(projectName);
 
     // ✅ GLB 測試分支：直接跳轉到 GLBmap
@@ -337,6 +610,33 @@ export class NewProjectComponent implements OnInit {
     const currentAllowed = options.some((option) => option.value === this.draftForm.networkType);
     if (!currentAllowed) {
       this.draftForm.networkType = options[0]?.value ?? '';
+    }
+    this.ensureValidBandsForNetwork();
+  }
+
+  private async loadExistingTaskNames(): Promise<void> {
+    const auth = this.resolveHistoryAuth();
+    try {
+      const res = await firstValueFrom(
+        this.taskApi.getTaskNameGroupList(auth.id, auth.session)
+      );
+      this.existingTaskNames = (res?.taskNameGroupList ?? [])
+        .map((item) => String(item.taskName ?? '').trim())
+        .filter(Boolean);
+    } catch (err) {
+      console.error('[NewProject] load taskNameGroupList failed', err);
+      this.existingTaskNames = [];
+    }
+  }
+
+  private ensureValidBandsForNetwork(): void {
+    const fiveGOptions = this.currentFiveGBandOptions;
+    if (this.showFiveGBandField && !fiveGOptions.some((option) => option.value === this.draftForm.band)) {
+      this.draftForm.band = fiveGOptions[0]?.value ?? 'n78';
+    }
+
+    if (this.showWifiBandField && !this.wifiBandOptions.some((option) => option.value === this.draftForm.wifiBand)) {
+      this.draftForm.wifiBand = this.wifiBandOptions[0]?.value ?? '2.4GHz';
     }
   }
 

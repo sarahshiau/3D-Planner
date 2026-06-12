@@ -92,7 +92,8 @@ export class ObjectSettingsModalComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if ((changes['visible'] || changes['row']) && this.visible && this.row) {
-      this.isBuildingMode = this.isBuildingObstacle(this.row);
+      // OSM / 建築物與手動障礙物使用同一套完整參數表單
+      this.isBuildingMode = false;
       console.log('[BuildingConsume][ModalInput]', {
         rowId: this.row.id,
         rowIsBuildingObstacle: this.row.isBuildingObstacle === true,
@@ -106,9 +107,7 @@ export class ObjectSettingsModalComponent implements OnChanges {
         isBuildingMode: this.isBuildingMode,
       });
       this.patchFormFromRow(this.row);
-      if (!this.isBuildingMode) {
-        this.loadMaterialOptions();
-      }
+      this.loadMaterialOptions();
     }
   }
 
@@ -195,7 +194,7 @@ export class ObjectSettingsModalComponent implements OnChanges {
 
     if (obstacle) {
       this.selectedMaterialDecay = obstacle.decayCoefficient;
-      this.selectedMaterialName = obstacle.chineseName || obstacle.name || '';
+      this.selectedMaterialName = obstacle.name || '';
       return;
     }
 
@@ -293,11 +292,10 @@ export class ObjectSettingsModalComponent implements OnChanges {
           id: o.id,
           value: o.id,
           name: o.name,
-          label: o.chineseName || o.name,
+          label: o.name,
           decayCoefficient: o.decayCoefficient,
           decay: o.decayCoefficient,
           property: o.property,
-          chineseName: o.chineseName,
         })) as any;
 
         this.loadingMaterials = false;

@@ -8,7 +8,6 @@ import { environment } from 'src/environments/environment';
 export interface ObstacleOption {
   id: number;
   name: string;
-  chineseName: string;
   decayCoefficient: number;
   property: string;
 }
@@ -31,7 +30,7 @@ export class ObstacleMasterService {
     }
 
     const sessionToken = this.authService.getSessionInfo();
-    const url = `${environment.apiUrl}/son/getObstacle/${sessionToken}`;
+    const url = `${environment.apiUrl}/api/getObstacle/${sessionToken}`;
 
     return this.http.get<any>(url).pipe(
       map((resp) => this.normalizeObstacleResponse(resp)),
@@ -95,7 +94,6 @@ export class ObstacleMasterService {
       return {
         id: Number.isFinite(id) ? id : 0,
         name: String(item?.name ?? ''),
-        chineseName: String(item?.chineseName ?? item?.chinese_name ?? ''),
         decayCoefficient: Number.isFinite(decayCoefficient) ? decayCoefficient : 0,
         property: String(item?.property ?? ''),
       } satisfies ObstacleOption;

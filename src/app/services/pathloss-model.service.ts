@@ -9,18 +9,16 @@ export type PathlossProperty = 'default' | 'customized';
 export interface PathlossApiDto {
   id: number;
   name: string;
-  chineseName: string;
   distancePowerLoss: number;
-  fieldLoss: number;
+  floorPenetrationLoss: number;
   property: PathlossProperty;
 }
 
 export interface PathlossUpsertDraft {
   id?: number;
   name: string;
-  chineseName: string;
   distancePowerLoss: number;
-  fieldLoss: number;
+  floorPenetrationLoss: number;
   property?: PathlossProperty;
 }
 
@@ -36,9 +34,8 @@ export interface PathlossDeleteDraft {
 export interface PathlossRow {
   id: number;
   name: string;
-  chineseName: string;
   distancePowerLoss: number;
-  fieldLoss: number;
+  floorPenetrationLoss: number;
   property: PathlossProperty;
   formula: string;
   __uiKey: string;
@@ -47,7 +44,7 @@ export interface PathlossRow {
 
 @Injectable({ providedIn: 'root' })
 export class PathLossModelService {
-  private readonly baseUrl = `${environment.apiUrl}/son`;
+  private readonly baseUrl = `${environment.apiUrl}/api`;
 
   constructor(private http: HttpClient, private auth: AuthService) {}
 
@@ -77,13 +74,18 @@ export class PathLossModelService {
     const candidate = {
       id: raw.id ?? raw.ID ?? raw.pathlossID ?? raw.pathLossModelID ?? raw.pathLossModelId,
       name: raw.name ?? raw.Name ?? raw.modelName,
-      chineseName: raw.chineseName ?? raw.ChineseName ?? raw.chinesename ?? raw.zhName,
       distancePowerLoss:
         raw.distancePowerLoss ??
         raw.DistancePowerLoss ??
         raw.distance_power_loss ??
         raw.pathLossExponent,
-      fieldLoss: raw.fieldLoss ?? raw.FieldLoss ?? raw.field_loss ?? raw.shadowLoss,
+      floorPenetrationLoss:
+        raw.floorPenetrationLoss ??
+        raw.FloorPenetrationLoss ??
+        raw.fieldLoss ??
+        raw.FieldLoss ??
+        raw.field_loss ??
+        raw.shadowLoss,
       property,
     };
 
@@ -96,14 +98,13 @@ export class PathLossModelService {
 
     const id = Number(dto.id ?? 0);
     const distancePowerLoss = Number(dto.distancePowerLoss ?? 0);
-    const fieldLoss = Number(dto.fieldLoss ?? 0);
+    const floorPenetrationLoss = Number(dto.floorPenetrationLoss ?? 0);
 
     return {
       id: Number.isFinite(id) ? id : 0,
       name: String(dto.name ?? '-'),
-      chineseName: String(dto.chineseName ?? '-'),
       distancePowerLoss: Number.isFinite(distancePowerLoss) ? distancePowerLoss : 0,
-      fieldLoss: Number.isFinite(fieldLoss) ? fieldLoss : 0,
+      floorPenetrationLoss: Number.isFinite(floorPenetrationLoss) ? floorPenetrationLoss : 0,
       property,
     };
   }
@@ -112,11 +113,10 @@ export class PathLossModelService {
     return {
       id: dto.id,
       name: dto.name,
-      chineseName: dto.chineseName,
       distancePowerLoss: dto.distancePowerLoss,
-      fieldLoss: dto.fieldLoss,
+      floorPenetrationLoss: dto.floorPenetrationLoss,
       property: dto.property,
-      formula: `Ltotal = 20 log10 f + ${dto.distancePowerLoss} log10 d + ${dto.fieldLoss} - 28`,
+      formula: `Ltotal = 20 log10 f + ${dto.distancePowerLoss} log10 d + ${dto.floorPenetrationLoss} - 28`,
       __uiKey: `pathloss_${dto.id}`,
       __uiStatus: 'idle',
     };
@@ -125,7 +125,6 @@ export class PathLossModelService {
   private safeParseJsonText(text: unknown): any | null {
     if (typeof text !== 'string') return null;
     const trimmed = text.trim();
-    // Only try to parse if it looks like JSON (starts with { or [)
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
       return null;
     }
@@ -134,10 +133,6 @@ export class PathLossModelService {
     } catch {
       return null;
     }
-  }
-
-  private buildTextPlainJsonHeaders(): HttpHeaders {
-    return new HttpHeaders({ 'Content-Type': 'text/plain; charset=utf-8' });
   }
 
   private buildError(action: string, err: any): Error {
@@ -162,7 +157,7 @@ export class PathLossModelService {
   }
 
   async getList(sessionOverride?: string): Promise<PathlossApiDto[]> {
-    const session = encodeURIComponent(sessionOverride ?? this.getSession());
+    const session = sessionOverride ?? this.getSession();
     const url = `${this.baseUrl}/getPathLossModel/${session}`;
 
     try {
@@ -185,25 +180,23 @@ export class PathLossModelService {
     draft: PathlossUpsertDraft,
     sessionOverride?: string
   ): Promise<{ insertId: number; msg: string }> {
-    const session = encodeURIComponent(sessionOverride ?? this.getSession());
+    const session = sessionOverride ?? this.getSession();
     const url = `${this.baseUrl}/addPathLossModel/${session}`;
     const normalized = this.normalizeDto({ ...draft, property: draft.property ?? 'customized' });
 
     const payload = {
       name: normalized.name,
-      chineseName: normalized.chineseName,
       distancePowerLoss: normalized.distancePowerLoss,
-      fieldLoss: normalized.fieldLoss,
+      floorPenetrationLoss: normalized.floorPenetrationLoss,
       property: normalized.property,
     };
     const body = JSON.stringify(payload);
-    const headers = new HttpHeaders({ 'Content-Type': 'text/plain; charset=utf-8' });
+    const headers = new HttpHeaders({ 'Content-Type': 'application/json' });
 
     try {
       const res = await firstValueFrom(
-        this.http.post(url, body, { headers, responseType: 'text' as const }) as any
+        this.http.post(url, body, { headers }) as any
       );
-      // Try to parse as JSON, fallback to plain text
       const parsed = this.safeParseJsonText(res);
       return {
         insertId: parsed?.insertId ?? 0,
@@ -218,26 +211,23 @@ export class PathLossModelService {
     draft: PathlossUpsertDraft,
     sessionOverride?: string
   ): Promise<{ msg: string }> {
-    const session = encodeURIComponent(sessionOverride ?? this.getSession());
+    const session = sessionOverride ?? this.getSession();
     const url = `${this.baseUrl}/updatePathLossModel/${session}`;
     const normalized = this.normalizeDto({ ...draft, property: draft.property ?? 'customized' });
 
     const payload = {
       id: Number(draft.id ?? 0),
       name: normalized.name,
-      chineseName: normalized.chineseName,
       distancePowerLoss: normalized.distancePowerLoss,
-      fieldLoss: normalized.fieldLoss,
-      property: normalized.property,
+      floorPenetrationLoss: normalized.floorPenetrationLoss,
     };
     const body = JSON.stringify(payload);
-    const headers = new HttpHeaders({ 'Content-Type': 'text/plain; charset=utf-8' });
+    const headers = new HttpHeaders({ 'Content-Type': 'application/json' });
 
     try {
       const res = await firstValueFrom(
-        this.http.post(url, body, { headers, responseType: 'text' as const }) as any
+        this.http.put(url, body, { headers, responseType: 'text' as const }) as any
       );
-      // Try to parse as JSON, fallback to plain text
       const parsed = this.safeParseJsonText(res);
       return {
         msg: parsed?.msg ?? String(res ?? 'OK'),
@@ -251,24 +241,13 @@ export class PathLossModelService {
     draft: PathlossDeleteDraft,
     sessionOverride?: string
   ): Promise<{ msg: string }> {
-    const session = encodeURIComponent(sessionOverride ?? this.getSession());
-    const url = `${this.baseUrl}/deletePathLossModel/${session}`;
-
-    const payload = {
-      id: Number(draft.id ?? 0),
-      name: String(draft.name ?? ''),
-    };
-    const body = JSON.stringify(payload);
-    const headers = new HttpHeaders({ 'Content-Type': 'text/plain; charset=utf-8' });
+    const sessionId = sessionOverride ?? this.getSession();
+    const url = `${this.baseUrl}/deletePathLossModel/${draft.id}/${sessionId}`;
 
     try {
-      const res = await firstValueFrom(
-        this.http.post(url, body, { headers, responseType: 'text' as const }) as any
-      );
-      // Try to parse as JSON, fallback to plain text
-      const parsed = this.safeParseJsonText(res);
+      const res = await firstValueFrom(this.http.delete(url));
       return {
-        msg: parsed?.msg ?? String(res ?? 'OK'),
+        msg: String(res ?? 'OK'),
       };
     } catch (err) {
       throw this.buildError('deletePathLossModel', err);
@@ -295,8 +274,8 @@ export class PathLossModelService {
     session: string,
     args: { file: File; name: string; sha256sum: string; property: 'customized' }
   ): Promise<{ id: number; msg: string }> {
-    const sessionEncoded = encodeURIComponent(session || this.getSession());
-    const url = `${this.baseUrl}/calculatePathLossModel/${sessionEncoded}`;
+    const sessionId = session || this.getSession();
+    const url = `${this.baseUrl}/calculatePathLossModel/${sessionId}`;
 
     const formData = new FormData();
     formData.append('file', args.file);
@@ -315,67 +294,15 @@ export class PathLossModelService {
     }
   }
 
-  async pollPathlossModel(session: string, ids: number[]): Promise<any[]> {
-    const sessionEncoded = encodeURIComponent(session || this.getSession());
-    const url = `${this.baseUrl}/pollingPathLossModel/${sessionEncoded}`;
-
-    const idsArray = ids.map(id => ({ id }));
-    const bodyText = JSON.stringify(idsArray);
-    const headers = this.buildTextPlainJsonHeaders();
-
-    try {
-      const res = await firstValueFrom(
-        this.http.post(url, bodyText, { headers, responseType: 'text' as const }) as any
-      );
-      // Try to parse as JSON, fallback to empty array
-      const parsed = this.safeParseJsonText(res);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (err) {
-      throw this.buildError('pollPathlossModel', err);
-    }
-  }
-
-  async waitForPollComplete(
+  async getCalculatedModelAfterDelay(
     session: string,
     id: number,
-    opts?: { maxAttempts?: number; intervalMs?: number }
-  ): Promise<any> {
-    const maxAttempts = opts?.maxAttempts ?? 30;
-    const intervalMs = opts?.intervalMs ?? 1000;
+    opts?: { delayMs?: number }
+  ): Promise<PathlossApiDto | null> {
+    const delayMs = opts?.delayMs ?? 2000;
+    await new Promise(resolve => setTimeout(resolve, delayMs));
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        const pollResult = await this.pollPathlossModel(session, [id]);
-        if (Array.isArray(pollResult) && pollResult.length > 0) {
-          const item = pollResult[0];
-          // Check status: 200 = success, 503 = processing, others = error
-          if (item?.status === 200) {
-            return item; // Success: return item with distancePowerLoss/fieldLoss
-          } else if (item?.status === 503) {
-            // Still processing, wait and retry
-            if (attempt < maxAttempts - 1) {
-              await new Promise(resolve => setTimeout(resolve, intervalMs));
-            }
-            continue;
-          } else {
-            // Other status codes (500, etc.) = error
-            throw new Error(
-              `Polling failed with status ${item?.status}: ${item?.msg || 'Unknown error'}`
-            );
-          }
-        }
-      } catch (err) {
-        // If polling call itself fails, retry
-        console.warn(`[PathLossModelService] waitForPollComplete attempt ${attempt + 1} failed`, err);
-        if (attempt < maxAttempts - 1) {
-          await new Promise(resolve => setTimeout(resolve, intervalMs));
-        }
-      }
-    }
-
-    // Timeout: return null or throw
-    throw new Error(
-      `Polling timeout after ${maxAttempts} attempts. Please refresh the list manually.`
-    );
+    const list = await this.getList(session);
+    return list.find(item => item.id === id) ?? null;
   }
 }

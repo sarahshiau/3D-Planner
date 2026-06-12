@@ -11,10 +11,21 @@ import type {
 export function subfieldMetricsHaveAny(vm: SubfieldAnalysisVm): boolean {
   return [
     vm.coverage,
+    vm.coverageSignalStrength,
+    vm.coverageSignalQuality,
     vm.avgSinr,
     vm.avgRsrp,
     vm.avgDlThroughput,
     vm.avgUlThroughput,
+    ...(vm.slices ?? []).flatMap((slice) => [
+      slice.coverage,
+      slice.coverageSignalStrength,
+      slice.coverageSignalQuality,
+      slice.avgSinr,
+      slice.avgRsrp,
+      slice.avgDlThroughput,
+      slice.avgUlThroughput,
+    ]),
   ].some((v) => v != null && Number.isFinite(Number(v)));
 }
 

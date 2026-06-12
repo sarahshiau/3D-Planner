@@ -35,7 +35,13 @@ export class MapPreviewService {
     private mapGen: MapGeneratorService
   ) {}
 
-  async generate(scene: Scene, bounds: L.LatLngBounds, zoom = 18): Promise<GeneratedSceneAssets> {
+  async generate(
+    scene: Scene,
+    bounds: L.LatLngBounds,
+    zoom = 18,
+    options?: { includeBuildings?: boolean }
+  ): Promise<GeneratedSceneAssets> {
+    const includeBuildings = options?.includeBuildings !== false;
     console.log('[CHK][Scene@MapPreview.generate]', {
       sceneRef: scene,
     });
@@ -138,20 +144,19 @@ export class MapPreviewService {
       console.warn('[DBG][MapPreview][BBoxGround] failed to log bbox/ground info', e);
     }
 
-    // Buildings
+    // Buildings (optional — history restore uses obstacleList instead of OSM footprints)
     const buildingsRoot = new TransformNode('mapPreviewBuildingsRoot', scene);
     buildingsRoot.setParent(root);
 
-    // [PreviewFlow v1 cancel-fix]
-    const osm = await this.mapGen.getOSMData(bbox);
-    // [PreviewFlow v1 cancel-fix]
-    const meshes = this.mapGen.generateBuildings(scene, osm, bbox);
-    // [PreviewFlow v1 cancel-fix]
-    if (!Array.isArray(meshes)) {
-      throw new Error('Building generation failed: invalid mesh result');
-    }
-    for (const m of meshes as AbstractMesh[]) {
-      m.setParent(buildingsRoot);
+    if (includeBuildings) {
+      const osm = await this.mapGen.getOSMData(bbox);
+      const meshes = this.mapGen.generateBuildings(scene, osm, bbox);
+      if (!Array.isArray(meshes)) {
+        throw new Error('Building generation failed: invalid mesh result');
+      }
+      for (const m of meshes as AbstractMesh[]) {
+        m.setParent(buildingsRoot);
+      }
     }
 
     return { root, ground, buildingsRoot, bbox, zoom: previewZoom, texture: bboxTex };

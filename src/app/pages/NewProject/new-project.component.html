@@ -36,10 +36,16 @@
         <div class="col type">{{ p.protocol }}</div>
         <div class="col time">{{ p.createTime }}</div>
         <div class="col act">
-          <button class="icon-btn edit-btn" title="編輯">✎</button>
+          <button class="icon-btn edit-btn" title="編輯" (click)="onEditHistoryTask(p)">✎</button>
         </div>
         <div class="col act" *ngIf="auth.canAddDelete()">
-          <button class="icon-btn delete-btn" title="刪除">🗑</button>
+          <button
+            class="icon-btn delete-btn"
+            title="刪除專案群組"
+            [disabled]="deleting"
+            (click)="onDeleteGroupClick(p)">
+            🗑
+          </button>
         </div>
       </div>
 
@@ -49,10 +55,16 @@
           <div class="col type">{{ child.protocol }}</div>
           <div class="col time">{{ child.createTime }}</div>
           <div class="col act">
-            <button class="icon-btn edit-btn" title="編輯">✎</button>
+            <button class="icon-btn edit-btn" title="編輯" (click)="onEditHistoryTask(child)">✎</button>
           </div>
           <div class="col act" *ngIf="auth.canAddDelete()">
-            <button class="icon-btn delete-btn" title="刪除">🗑</button>
+            <button
+              class="icon-btn delete-btn"
+              title="刪除此版本"
+              [disabled]="deleting"
+              (click)="onDeleteTaskClick(child)">
+              🗑
+            </button>
           </div>
         </div>
       </div>
@@ -70,6 +82,8 @@
         <div class="row">
           <div class="label">專案名稱</div>
           <input class="input" [(ngModel)]="draftForm.projectName" placeholder="輸入名稱" />
+          <div class="name-error" *ngIf="isProjectNameEmpty">專案名稱不可為空白</div>
+          <div class="name-error" *ngIf="!isProjectNameEmpty && isProjectNameDuplicate">專案名稱重複</div>
         </div>
 
         <div class="form-section">
@@ -77,19 +91,34 @@
             <div class="label">網路種類</div>
             <div class="radio-row">
               <label class="radio" *ngFor="let option of networkOptions; trackBy: trackByNetworkOption">
-                <input type="radio" name="networkType" [(ngModel)]="draftForm.networkType" [value]="option.value" />
+                <input
+                  type="radio"
+                  name="networkType"
+                  [ngModel]="draftForm.networkType"
+                  [value]="option.value"
+                  (ngModelChange)="onNetworkTypeChange($event)" />
                 <span>{{ option.label }}</span>
               </label>
             </div>
           </div>
 
-          <div class="row">
-            <div class="label">頻段</div>
+          <div class="row" *ngIf="showFiveGBandField">
+            <div class="label">{{ draftForm.networkType === '5G+WiFi' ? '5G頻段' : '頻段' }}</div>
             <div class="radio-row">
-              <label class="radio"><input type="radio" name="band" [(ngModel)]="draftForm.band" value="n78" /><span>n78</span></label>
-              <label class="radio"><input type="radio" name="band" [(ngModel)]="draftForm.band" value="n79" /><span>n79</span></label>
-              <label class="radio"><input type="radio" name="band" [(ngModel)]="draftForm.band" value="n257" /><span>n257</span></label>
-              <label class="radio"><input type="radio" name="band" [(ngModel)]="draftForm.band" value="n258" /><span>n258</span></label>
+              <label class="radio" *ngFor="let option of currentFiveGBandOptions; trackBy: trackByBandOption">
+                <input type="radio" name="band" [(ngModel)]="draftForm.band" [value]="option.value" />
+                <span>{{ option.label }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="row" *ngIf="showWifiBandField">
+            <div class="label">{{ draftForm.networkType === '5G+WiFi' ? 'Wi-Fi頻段' : '頻段' }}</div>
+            <div class="radio-row">
+              <label class="radio" *ngFor="let option of wifiBandOptions; trackBy: trackByBandOption">
+                <input type="radio" name="wifiBand" [(ngModel)]="draftForm.wifiBand" [value]="option.value" />
+                <span>{{ option.label }}</span>
+              </label>
             </div>
           </div>
         </div>
@@ -163,7 +192,12 @@
 
       <div class="modal-footer" (click)="$event.stopPropagation()">
         <button class="secondary" (click)="onCloseCreateModal()">取消</button>
-        <button class="primary" (click)="onCreateConfirm(); $event.stopPropagation()">確認</button>
+        <button
+          class="primary"
+          [disabled]="!canConfirmCreate"
+          (click)="onCreateConfirm(); $event.stopPropagation()">
+          確認
+        </button>
       </div>
     </div>
   </div>

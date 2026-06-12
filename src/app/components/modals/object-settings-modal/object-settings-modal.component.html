@@ -96,7 +96,7 @@
             >
               <option [ngValue]="null">未選擇</option>
               <option *ngFor="let opt of materialOptions" [ngValue]="opt.id">
-                {{ opt.chineseName || opt.name }}
+                {{ opt.name }}
               </option>
             </select>
           </div>

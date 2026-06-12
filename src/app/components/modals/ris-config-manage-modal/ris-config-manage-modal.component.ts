@@ -115,7 +115,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
 
           const list = Array.isArray(profiles) ? profiles : [];
           this.rows = list.map((p: any) => ({
-            profileID: Number(p.profileID),
+            profileID: Number(p.profileID ?? p.profileId ?? 0),
             name: String(p.profileName ?? ''),
             incAzRange: Array.isArray(p.incHorizontal) ? `${p.incHorizontal[0]}~${p.incHorizontal[1]}` : String(p.incHorizontal ?? ''),
             incElRange: Array.isArray(p.incVertical) ? `${p.incVertical[0]}~${p.incVertical[1]}` : String(p.incVertical ?? ''),

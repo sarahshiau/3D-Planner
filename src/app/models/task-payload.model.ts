@@ -69,7 +69,10 @@ export interface BuilderBasicFieldInput {
   width?: number;
   height?: number;
   networkType?: string;
+  /** storeTask `field.defaultPathLossModel`（5g / wifi PathLossModel ID，未啟用為 -1） */
+  defaultPathLossModel?: { '5g': number; wifi: number };
   band?: string;
+  wifiBand?: string;
   heatmapGrid?: string;
   /** Parsed from heatmapGrid e.g. 1x1 → 1 (meters) */
   heatmapGridMeters?: number;
@@ -439,13 +442,13 @@ export interface FieldDomainSnapshot {
   subfields?: SubfieldRow[];
 }
 
-/** API item under `field.regionalDivision` (simulation / storeTask). */
+/** API item under `field.regionalDivision` (v2 storeTask / simulation). */
 export interface TaskPayloadRegionalDivisionPathLossModel {
-  ID: number;
+  id: number;
 }
 
 export interface TaskPayloadRegionalDivisionShape {
-  ID: number;
+  id: number;
   vertices: [number, number][];
   radius: number;
   rotateAngle: number;
@@ -453,18 +456,20 @@ export interface TaskPayloadRegionalDivisionShape {
 }
 
 export interface TaskPayloadRegionalDivisionItem {
-  regionID: number;
+  regionId: number;
+  floorId: number;
   color: string;
   pathLossModel: TaskPayloadRegionalDivisionPathLossModel;
   shape: TaskPayloadRegionalDivisionShape;
 }
 
-/** Shape block under `subfieldList[].shape` (same numeric layout as regional division shape). */
+/** Shape block under `field.subfieldList[].shape`. */
 export type TaskPayloadSubfieldShape = TaskPayloadRegionalDivisionShape;
 
-/** API item in root `subfieldList` (observation / analysis area). */
+/** API item in `field.subfieldList` (observation / analysis area). */
 export interface TaskPayloadSubfieldItem {
-  subfieldID: number;
+  subfieldId: number;
+  floorId: number;
   shape: TaskPayloadSubfieldShape;
 }
 

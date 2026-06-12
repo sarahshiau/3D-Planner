@@ -288,7 +288,7 @@ const existingBsRow = this.fieldDomainStore.addExistingBs({
 });
 ```
 - **建议值**：
-  - `name`: `'基地台 ' + seq`
+  - `name`: `'基站 ' + seq`
   - `shape`: `'antenna'`
 
 ---
@@ -311,7 +311,7 @@ const existingBsRow = this.fieldDomainStore.addExistingBs({
 });
 ```
 - **建议值**：
-  - `name`: `'基地台(DAS) ' + seq`
+  - `name`: `'基站(DAS) ' + seq`
   - `shape`: `'antenna'` 或 `'das_antenna'`
 
 ---
@@ -447,7 +447,7 @@ const ueRow = this.fieldDomainStore.addUe({
 ### 1. name 字段（全部缺失 100%）
 所有调用都没有传递 `name` 字段。建议添加：
 - addObstacle/addZone/addObserve: 使用自动生成的 seq 组合名称
-- addExistingBs/addIntelligentPanel: 基地台/RIS 反射面板编号
+- addExistingBs/addIntelligentPanel: 基站/RIS 反射面板编号
 - addUe: 行动终端编号
 - addCandidateBs/addCandidateRis: 可放置位置编号
 

@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { AlertService } from 'src/app/services/alert.service';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 
 export type PathlossAddMode = 'manual' | 'import';
 
@@ -12,9 +13,8 @@ export interface PathlossManualPayload extends PathlossAddPayload {
   mode: 'manual';
   draft: {
     name: string;
-    chineseName: string;
     distancePowerLoss: number;
-    fieldLoss: number;
+    floorPenetrationLoss: number;
     property: 'customized';
   };
 }
@@ -57,7 +57,7 @@ export class PathlossModelAddModalComponent implements OnInit {
       mode: ['manual', [Validators.required]],
       name: ['', [Validators.required]],
       distancePowerLoss: [0.1, [Validators.required]],
-      fieldLoss: [0.1, [Validators.required]],
+      floorPenetrationLoss: [0.1, [Validators.required]],
     });
 
     this.form.get('mode')!.valueChanges.subscribe((mode) => {
@@ -80,7 +80,7 @@ export class PathlossModelAddModalComponent implements OnInit {
 
   private applyModeFormState(mode: 'manual' | 'import'): void {
     const nCtrl = this.form.get('distancePowerLoss')!;
-    const lfCtrl = this.form.get('fieldLoss')!;
+    const lfCtrl = this.form.get('floorPenetrationLoss')!;
 
     if (mode === 'manual') {
       nCtrl.enable({ emitEvent: false });
@@ -123,10 +123,7 @@ export class PathlossModelAddModalComponent implements OnInit {
   }
 
   private async computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    return hashHex;
+    return sha256HexFromArrayBuffer(buffer);
   }
 
   private getCellText(sheet: any, addr: string): string {
@@ -209,9 +206,8 @@ export class PathlossModelAddModalComponent implements OnInit {
         mode: 'manual',
         draft: {
           name,
-          chineseName: name,
           distancePowerLoss: Number(formValue.distancePowerLoss || 0),
-          fieldLoss: Number(formValue.fieldLoss || 0),
+          floorPenetrationLoss: Number(formValue.floorPenetrationLoss || 0),
           property: 'customized',
         },
       };

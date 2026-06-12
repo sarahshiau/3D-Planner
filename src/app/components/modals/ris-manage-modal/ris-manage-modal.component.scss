@@ -136,7 +136,8 @@
 .table-wrap {
   position: relative;
   padding: 10px 16px 12px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   flex: 1;
 }
 

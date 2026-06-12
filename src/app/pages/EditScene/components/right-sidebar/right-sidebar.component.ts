@@ -16,8 +16,12 @@ import { ResultPanelVm } from '../../../../models/result-panel.model';
 import { buildResultPanelVm } from '../../../../builders/result-panel.builder';
 import { DEFAULT_EVALUATION_FUNC } from 'src/app/mocks/task-payload.mock';
 import { SubfieldRow } from 'src/app/models/field-domain.model';
-import type { ObservationAreaCountsVm, SubfieldAnalysisVm } from 'src/app/models/subfield-analysis.vm';
+import type { ObservationAreaCountsVm, SubfieldAnalysisSliceVm, SubfieldAnalysisVm } from 'src/app/models/subfield-analysis.vm';
 import { buildSubfieldAnalysisVms } from 'src/app/builders/subfield-analysis.builder';
+import {
+  resolveResultOutputKey,
+  type ResultProtocolKey,
+} from 'src/app/utils/result-payload.util';
 import {
   buildObservationAreaCounts,
   finalizeSubfieldAnalysisVm,
@@ -69,7 +73,7 @@ type SubfieldObservationCardVm = {
   items: AnalysisInfoItem[];
 };
 
-/** 基站分析 tab：場域總和 + 各基地台卡片（舊系表格血統） */
+/** 基站分析 tab：場域總和 + 各基站卡片（舊系表格血統） */
 type BsAnalysisCardVm = {
   title: string;
   accent: boolean;
@@ -183,6 +187,7 @@ interface StatsChartTextConfig {
 type SettingInfoItemVm = {
   label: string;
   value: string;
+  multiline?: boolean;
 };
 
 type SettingSummaryVm = {
@@ -190,14 +195,18 @@ type SettingSummaryVm = {
   items: SettingInfoItemVm[];
 };
 
-type SettingPathLossVm = {
-  title: string;
-  modelId: number | null;
+type SettingPathLossEntryVm = {
+  protocolLabel: string;
   modelName: string;
   formulaText: string;
 };
 
-type SettingCostVm = {
+type SettingPathLossSectionVm = {
+  title: string;
+  entries: SettingPathLossEntryVm[];
+};
+
+type SettingBsApVm = {
   title: string;
   items: SettingInfoItemVm[];
 };
@@ -216,6 +225,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   /** Phase 4-1: store subfields — single source for observation-area cards. */
   @Input() analysisSubfields: SubfieldRow[] = [];
   @Input() executionMode: 'planning' | 'simulation' | null = null;
+  @Input() resultProtocol: ResultProtocolKey = '5G';
   @Output() panelChange = new EventEmitter<RightPanelType>();
   // ===== [RESULT:A-FEATURE] save/export triggers =====
   @Output() saveProject = new EventEmitter<void>();
@@ -237,6 +247,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   activeResult = signal<ResultNavId | null>(null);
   private readonly DEBUG_RIGHT_SIDEBAR = false;
   private readonly executionModeSignal = signal<'planning' | 'simulation' | null>(null);
+  readonly resultProtocolSignal = signal<ResultProtocolKey>('5G');
   readonly isSimulationMode = computed(() => this.executionModeSignal() === 'simulation');
   readonly isSimulationModeEffective = computed(() => {
     const fromExecutionMode = this.executionModeSignal() === 'simulation';
@@ -380,11 +391,23 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   readonly object5gOutput = computed<any>(() => {
     const raw = this.objectRawResult();
-    return raw?.['5GOutput'] ?? null;
+    const protocol = this.resultProtocolSignal();
+    const outputKey = resolveResultOutputKey(protocol);
+    return raw?.[outputKey] ?? raw?.output?.[protocol] ?? null;
   });
 
   readonly objectInputDefaultBs = computed<any[]>(() => {
     return this.objectInput()?.bsList?.defaultBs ?? [];
+  });
+
+  readonly objectInputDefaultAp = computed<any[]>(() => {
+    return this.objectInput()?.apList?.defaultAp ?? [];
+  });
+
+  readonly objectInputBsByProtocol = computed<any[]>(() => {
+    return this.resultProtocolSignal() === 'Wi-Fi'
+      ? this.objectInputDefaultAp()
+      : this.objectInputDefaultBs();
   });
 
   readonly objectChosenDefaultBs = computed<any[]>(() => {
@@ -455,6 +478,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   readonly pathLossModelListSignal = signal<any[]>([]);
+  readonly risProfileByKey = signal<Record<string, any>>({});
 
   constructor(public readonly resultService: ResultDataService) {
     effect(() => {
@@ -468,17 +492,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
     effect(() => {
       const input = this.settingInput();
-      const session = input?.sessionid;
-      const modelId = input?.pathLossModelId;
-
-      if (!session || !modelId) return;
+      const session = input?.sessionId ?? input?.sessionid;
+      if (!session) return;
 
       if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[PathLoss] fetching model list', { sessionExists: !!session, modelId });
+        console.log('[PathLoss] fetching model list', { sessionExists: !!session });
       }
 
       this.http
-        .get(`${environment.apiUrl}/son/getPathLossModel/${session}`)
+        .get(`${environment.apiUrl}/api/getPathLossModel/${session}`)
         .subscribe({
           next: (res: any) => {
             if (this.DEBUG_RIGHT_SIDEBAR) { console.log('[PathLoss] list result:', res); }
@@ -490,6 +512,42 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
             this.pathLossModelListSignal.set([]);
           },
         });
+    });
+
+    effect(() => {
+      const rows = this.objectInputDefaultRis();
+      const session =
+        this.settingInput()?.sessionId ??
+        this.settingInput()?.sessionid ??
+        this.objectInput()?.sessionId ??
+        this.objectInput()?.sessionid;
+      if (!rows.length || !session) return;
+
+      for (const row of rows) {
+        const risId = this.asFiniteNumber(
+          row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id
+        );
+        const profileId = this.asFiniteNumber(row?.profileId ?? row?.profileID);
+        if (risId === null || profileId === null || risId <= 0 || profileId <= 0) continue;
+
+        const key = this.risProfileCacheKey(risId, profileId);
+        if (this.risProfileByKey()[key]) continue;
+
+        this.risService.getRisProfilesOnApi(risId, session).subscribe({
+          next: (profiles) => {
+            const found =
+              profiles.find(
+                (p) =>
+                  Number(p.profileId ?? p.profileID) === profileId
+              ) ?? null;
+            if (!found) return;
+            this.risProfileByKey.update((cache) => ({ ...cache, [key]: found }));
+          },
+          error: () => {
+            // profile lookup is best-effort for result object panel
+          },
+        });
+      }
     });
 
     effect(() => {
@@ -653,11 +711,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   ngOnInit(): void {
     this.analysisSubfieldsSignal.set(this.analysisSubfields ?? []);
+    this.resultProtocolSignal.set(this.resultProtocol);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['executionMode']) {
       this.executionModeSignal.set(this.executionMode);
+    }
+    if (changes['resultProtocol']) {
+      this.resultProtocolSignal.set(this.resultProtocol);
     }
     if (changes['analysisSubfields']) {
       this.analysisSubfieldsSignal.set(this.analysisSubfields ?? []);
@@ -699,7 +761,14 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   get resultOutput(): any {
     const result = this.resultService.result?.() as any;
     if (!result) return null;
-    return result?.output ?? result?.['5GOutput'] ?? null;
+    const protocol = this.resultProtocolSignal();
+    const outputKey = resolveResultOutputKey(protocol);
+    return (
+      result?.[outputKey] ??
+      result?.output?.[protocol] ??
+      result?.output ??
+      null
+    );
   }
 
   // DEBUG MODE:
@@ -726,7 +795,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   /** API-only: subfieldStatistics for observe analysis */
   private get observeAnalysisApiSource(): any {
     const out = this.resultOutput;
-    return out?.subfieldStatistics ?? null;
+    return out?.subfieldStatisticsAnalysis ?? out?.subfieldStatistics ?? null;
   }
 
   private formatPct(value: number | null | undefined): string {
@@ -745,6 +814,115 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return `${Number(value).toFixed(2)} Mbps`;
   }
 
+  private formatMeters(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value)) return '—';
+    return `${Number(value).toFixed(2)} 公尺`;
+  }
+
+  private formatLatencyMs(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value)) return '—';
+    return `${Number(value).toFixed(2)} ms`;
+  }
+
+  private formatAngleRange(range: unknown): string {
+    if (!Array.isArray(range) || range.length < 2) return '—';
+    const a = this.asFiniteNumber(range[0]);
+    const b = this.asFiniteNumber(range[1]);
+    if (a === null || b === null) return '—';
+    return `${a} ~ ${b}`;
+  }
+
+  private risProfileCacheKey(risId: number, profileId: number): string {
+    return `${risId}:${profileId}`;
+  }
+
+  private enrichRisRowForDisplay(row: any): any {
+    const risId = this.asFiniteNumber(
+      row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id
+    );
+    const profileId = this.asFiniteNumber(row?.profileId ?? row?.profileID);
+    const model = risId != null ? this.getRisModelForId(risId) : null;
+    const profileKey =
+      risId != null && profileId != null
+        ? this.risProfileCacheKey(risId, profileId)
+        : null;
+    const profile = profileKey ? this.risProfileByKey()[profileKey] : null;
+
+    return {
+      ...(row ?? {}),
+      ...(model ? { ris: model } : {}),
+      ...(profile ? { profile } : {}),
+    };
+  }
+
+  private resolveRisPositionParts(row: any): { x: string; y: string; z: string } {
+    const pos = row?.position ?? row?.coordinate;
+    if (Array.isArray(pos) && pos.length >= 3) {
+      return {
+        x: this.safeText(pos[0]),
+        y: this.safeText(pos[1]),
+        z: this.safeText(pos[2]),
+      };
+    }
+    return {
+      x: this.safeText(row?.x),
+      y: this.safeText(row?.y),
+      z: this.safeText(row?.z),
+    };
+  }
+
+  private resolveRisProfileSpec(row: any): any | null {
+    if (row?.profile && typeof row.profile === 'object') return row.profile;
+    const risId = this.asFiniteNumber(
+      row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id
+    );
+    const profileId = this.asFiniteNumber(row?.profileId ?? row?.profileID);
+    if (risId === null || profileId === null) return null;
+    return this.risProfileByKey()[this.risProfileCacheKey(risId, profileId)] ?? null;
+  }
+
+  private buildUePerformanceItems(
+    row: any,
+    protocol: ResultProtocolKey,
+    includeFloorLabel = true
+  ): AnalysisInfoItem[] {
+    const quality =
+      protocol === 'Wi-Fi'
+        ? (row?.averageSnr ?? row?.averageSinr)
+        : (row?.averageSinr ?? row?.averageSnr);
+    const strength =
+      protocol === 'Wi-Fi'
+        ? (row?.averageRssi ?? row?.averageRsrp)
+        : (row?.averageRsrp ?? row?.averageRssi);
+
+    const items: AnalysisInfoItem[] = [];
+    if (includeFloorLabel) {
+      items.push({
+        label: '樓層',
+        value: this.safeText(row?.floorName ?? row?.floorId),
+      });
+    }
+    items.push(
+      {
+        label: '行動終端覆蓋率',
+        value: this.formatPct(this.asFiniteNumber(row?.coverage)),
+      },
+      {
+        label: '行動終端平均訊號品質',
+        value: this.formatDb(this.asFiniteNumber(quality), 'dB'),
+      },
+      {
+        label: '行動終端平均訊號強度',
+        value: this.formatDb(this.asFiniteNumber(strength), 'dBm'),
+      },
+      {
+        label: '行動終端平均延遲',
+        value: this.formatLatencyMs(this.asFiniteNumber(row?.avgLatency)),
+      }
+    );
+    return items;
+  }
+
   get resultPanelVm(): ResultPanelVm {
     const result = this.resultService.result?.() as any;
     const evaluationFunc =
@@ -759,7 +937,24 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   readonly settingInput = computed<any>(() => {
-    return this.objectInput();
+    const raw = this.objectRawResult();
+    const input = this.objectInput();
+    if (!raw && !input) return null;
+
+    const sessionId =
+      raw?.sessionId ??
+      raw?.sessionid ??
+      input?.sessionId ??
+      input?.sessionid ??
+      null;
+
+    return {
+      ...(input ?? {}),
+      taskName: raw?.taskName ?? input?.taskName ?? input?.task_name ?? null,
+      createTime: raw?.createTime ?? input?.createTime ?? input?.createdAt ?? null,
+      sessionId,
+      sessionid: sessionId,
+    };
   });
 
   readonly settingOutput = computed<any>(() => {
@@ -767,24 +962,44 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   private parseZValueText(value: unknown): string {
-    if (typeof value !== 'string' || !value.trim()) return '—';
+    if (value === null || value === undefined) return '—';
 
-    const normalized = value.trim();
-
-    try {
-      const parsed = JSON.parse(normalized);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const first = this.asFiniteNumber(parsed[0]);
-        return first === null ? '—' : `${first} 公尺`;
-      }
-    } catch {
-      // ignore parse error, fallback below
+    // number
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? `${value} 公尺` : '—';
     }
 
-    const cleaned = normalized.replace(/^\[/, '').replace(/\]$/, '').trim();
-    const first = cleaned.split(',').map(v => v.trim()).find(Boolean);
-    const num = this.asFiniteNumber(first);
-    return num === null ? '—' : `${num} 公尺`;
+    // array (v2: map.height[*].sliceHeight: number[])
+    if (Array.isArray(value)) {
+      const first = value.map((v) => this.asFiniteNumber(v)).find((n) => n !== null);
+      return first === undefined || first === null ? '—' : `${first} 公尺`;
+    }
+
+    // string (legacy or v2 may still stringify)
+    if (typeof value === 'string') {
+      const normalized = value.trim();
+      if (!normalized) return '—';
+
+      try {
+        const parsed = JSON.parse(normalized);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const first = this.asFiniteNumber(parsed[0]);
+          return first === null ? '—' : `${first} 公尺`;
+        }
+        if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+          return `${parsed} 公尺`;
+        }
+      } catch {
+        // ignore parse error, fallback below
+      }
+
+      const cleaned = normalized.replace(/^\[/, '').replace(/\]$/, '').trim();
+      const first = cleaned.split(',').map((v) => v.trim()).find(Boolean);
+      const num = this.asFiniteNumber(first);
+      return num === null ? '—' : `${num} 公尺`;
+    }
+
+    return '—';
   }
 
   private formatFieldDimensionText(width: unknown, height: unknown, altitude: unknown): string {
@@ -810,12 +1025,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   private formatPathLossFormula(model: {
     distancePowerLoss?: unknown;
+    floorPenetrationLoss?: unknown;
     fieldLoss?: unknown;
   } | null | undefined): string {
     if (!model) return '尚未載入模型公式';
 
     const dpl = this.asFiniteNumber(model.distancePowerLoss);
-    const fl = this.asFiniteNumber(model.fieldLoss);
+    const fl = this.asFiniteNumber(model.floorPenetrationLoss ?? model.fieldLoss);
 
     const dplText = dpl === null ? 'N' : this.formatSignedTerm(dpl);
     const flText = fl === null ? 'Lf' : this.formatSignedTerm(fl);
@@ -823,33 +1039,134 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return `Ltotal = 20 log10 f + ${dplText} log10 d + ${flText} - 28`;
   }
 
-  readonly pathLossModelRef = computed<any | null>(() => {
-    const input = this.settingInput();
-    const modelId = this.asFiniteNumber(input?.pathLossModelId);
+  private resolvePathLossModelById(modelId: number | null): any | null {
+    if (modelId === null || modelId <= 0) return null;
     const list = this.pathLossModelListSignal();
+    if (!Array.isArray(list)) return null;
 
-    const found =
-      modelId === null || !Array.isArray(list)
-        ? null
-        : list.find((item: any) => {
-          const id =
-            this.asFiniteNumber(item?.pathLossModelId) ??
-            this.asFiniteNumber(item?.modelId) ??
-            this.asFiniteNumber(item?.id);
-          return id === modelId;
-        }) ?? null;
+    return (
+      list.find((item: any) => {
+        const id =
+          this.asFiniteNumber(item?.pathLossModelId) ??
+          this.asFiniteNumber(item?.modelId) ??
+          this.asFiniteNumber(item?.id);
+        return id === modelId;
+      }) ?? null
+    );
+  }
 
-    console.log('[PathLoss][RESOLVE]', {
-      modelId,
-      listSize: list?.length,
-      found,
-    });
+  private formatSliceHeightDisplay(input: any, map: any): string {
+    const floors = Array.isArray(map?.floorInfo) ? map.floorInfo : [];
+    const heightRows = Array.isArray(map?.height) ? map.height : [];
 
-    return found;
-  });
+    if (floors.length > 0) {
+      const lines: string[] = [];
+      for (const floor of floors) {
+        const floorObj = floor as Record<string, unknown>;
+        const floorId = this.asFiniteNumber(floorObj['floorId']) ?? 1;
+        const floorHeight = this.asFiniteNumber(floorObj['floorHeight']);
+        const floorName = String(floorObj['floorName'] ?? '').trim();
+        const floorLabel = floorHeight !== null
+          ? `樓層${floorId}${floorName ? ` (${floorName})` : ''} (${floorHeight} 公尺)`
+          : `樓層${floorId}${floorName ? ` (${floorName})` : ''}`;
+
+        const heightRow =
+          heightRows.find((row: any) => Number(row?.floorId) === floorId) ??
+          heightRows[0];
+        const slices = Array.isArray(heightRow?.sliceHeight) ? heightRow.sliceHeight : [];
+
+        if (slices.length === 0) {
+          lines.push(floorLabel);
+          continue;
+        }
+
+        for (const slice of slices) {
+          const sliceNum = this.asFiniteNumber(slice);
+          lines.push(
+            sliceNum === null ? floorLabel : `${floorLabel}\n${sliceNum} 公尺`
+          );
+        }
+      }
+
+      if (lines.length > 0) {
+        return lines.join('\n');
+      }
+    }
+
+    return this.parseZValueText(
+      input?.zValue ?? heightRows?.[0]?.sliceHeight ?? null
+    );
+  }
+
+  private formatWifiBandText(input: any): string {
+    const direct = input?.wifiBand ?? input?.field?.wifiBand;
+    if (direct != null && String(direct).trim()) {
+      return String(direct).trim();
+    }
+
+    const ap = input?.apList?.defaultAp?.[0];
+    const freq = this.asFiniteNumber(ap?.params?.frequency);
+    if (freq !== null) {
+      if (freq >= 5000) return '5GHz';
+      if (freq >= 2400 && freq < 3000) return '2.4GHz';
+    }
+
+    const wifiProtocol = ap?.params?.wifiProtocol;
+    if (wifiProtocol != null && String(wifiProtocol).trim()) {
+      return String(wifiProtocol).trim();
+    }
+
+    return '—';
+  }
+
+  private formatDuplexText(input: any): string {
+    const duplex = input?.bsSetting?.duplex;
+    if (duplex?.isTdd) return 'TDD';
+    if (duplex?.isFdd) return 'FDD';
+    const legacy = String(input?.duplex ?? '').trim();
+    if (!legacy) return '—';
+    return legacy.toUpperCase();
+  }
+
+  private protocolFlags(protocolText: string): { has5g: boolean; hasWifi: boolean } {
+    const normalized = String(protocolText ?? '').toLowerCase();
+    const hasWifi = normalized.includes('wi-fi') || normalized.includes('wifi');
+    const has5g = normalized.includes('5g') || (!hasWifi && normalized.length > 0);
+    return { has5g, hasWifi };
+  }
 
   readonly settingSummaryVm = computed<SettingSummaryVm>(() => {
     const input = this.settingInput();
+    const map = input?.map && typeof input?.map === 'object' ? (input.map as any) : null;
+
+    // v2: map.length / map.width / map.resolution / map.height[*].sliceHeight
+    // legacy: input.width / input.height / input.resolution / input.zValue
+    const lengthM =
+      this.asFiniteNumber(input?.width) ?? this.asFiniteNumber(map?.length) ?? null;
+    const widthM =
+      this.asFiniteNumber(input?.height) ?? this.asFiniteNumber(map?.width) ?? null;
+    const altitudeM =
+      this.asFiniteNumber(input?.altitude) ??
+      this.asFiniteNumber(input?.sceneFloorHeight) ??
+      this.asFiniteNumber(map?.floorInfo?.[0]?.floorHeight) ??
+      null;
+
+    const sliceHeights =
+      input?.zValue ??
+      map?.height?.[0]?.sliceHeight ??
+      null;
+
+    const maxConnectionNum =
+      this.asFiniteNumber(input?.maxConnectionNum) ??
+      this.asFiniteNumber(input?.algorithm?.maxConnectionNum) ??
+      this.asFiniteNumber(input?.algorithm?.maxUePerTx) ??
+      this.asFiniteNumber(input?.maxUePerTx) ??
+      null;
+
+    const resolution =
+      this.asFiniteNumber(input?.resolution) ??
+      this.asFiniteNumber(map?.resolution) ??
+      null;
 
     return {
       title: '場域設定資訊',
@@ -859,52 +1176,100 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         {
           label: '場域尺寸 (公尺)',
           value: this.formatFieldDimensionText(
-            input?.width,
-            input?.height,
-            input?.altitude
+            lengthM,
+            widthM,
+            altitudeM
           ),
         },
-        { label: '切面高度', value: this.parseZValueText(input?.zValue) },
+        {
+          label: '切面高度',
+          value: this.formatSliceHeightDisplay(input, map),
+          multiline: true,
+        },
         {
           label: '每個發射源服務行動終端數量上限',
-          value: this.safeText(input?.maxConnectionNum),
+          value: this.safeText(maxConnectionNum),
         },
         {
           label: '熱點圖網格大小',
-          value: this.formatResolutionText(input?.resolution),
+          value: this.formatResolutionText(resolution),
         },
       ],
     };
   });
 
-  readonly settingPathLossVm = computed<SettingPathLossVm>(() => {
+  readonly settingPathLossSectionVm = computed<SettingPathLossSectionVm>(() => {
     const input = this.settingInput();
-    const modelId = this.asFiniteNumber(input?.pathLossModelId);
-    const ref = this.pathLossModelRef();
+    const defaultPathLossModel = input?.field?.defaultPathLossModel;
+    const legacyModelId = this.asFiniteNumber(input?.pathLossModelId);
+
+    const resolveEntry = (
+      protocolLabel: string,
+      key: '5g' | 'wifi'
+    ): SettingPathLossEntryVm | null => {
+      const modelId =
+        key === '5g'
+          ? (this.asFiniteNumber(defaultPathLossModel?.[key]) ?? legacyModelId)
+          : this.asFiniteNumber(defaultPathLossModel?.[key]);
+      if (modelId === null || modelId <= 0) return null;
+
+      const ref = this.resolvePathLossModelById(modelId);
+      return {
+        protocolLabel,
+        modelName: ref?.name ? String(ref.name) : `模型 ID：${modelId}`,
+        formulaText: this.formatPathLossFormula(ref),
+      };
+    };
+
+    const entries = [
+      resolveEntry('5G', '5g'),
+      resolveEntry('Wi-Fi', 'wifi'),
+    ].filter((entry): entry is SettingPathLossEntryVm => entry != null);
 
     return {
       title: '場域內無線訊號衰減模型',
-      modelId,
-      modelName: ref?.name ? String(ref.name) : `模型 ID：${modelId ?? '—'}`,
-      formulaText: this.formatPathLossFormula(ref),
+      entries,
     };
   });
 
-  readonly settingCostVm = computed<SettingCostVm>(() => {
-    const output = this.settingOutput();
+  readonly settingBsApVm = computed<SettingBsApVm>(() => {
+    const input = this.settingInput();
+    const map = input?.map && typeof input.map === 'object' ? input.map : null;
+    const protocolText = this.safeText(map?.protocol ?? input?.mapProtocol);
+    const { has5g, hasWifi } = this.protocolFlags(protocolText);
+
+    const bsCount = Array.isArray(input?.bsList?.defaultBs)
+      ? input.bsList.defaultBs.length
+      : 0;
+    const apCount = Array.isArray(input?.apList?.defaultAp)
+      ? input.apList.defaultAp.length
+      : 0;
+
+    const lteBand =
+      input?.lteBand ??
+      input?.bsList?.defaultBs?.[0]?.params?.band ??
+      null;
+
+    const items: SettingInfoItemVm[] = [
+      { label: '網路種類', value: protocolText },
+    ];
+
+    if (has5g) {
+      items.push({ label: '5G頻段', value: this.safeText(lteBand) });
+      items.push({ label: '5G雙工方式', value: this.formatDuplexText(input) });
+    }
+    if (hasWifi) {
+      items.push({ label: 'Wi-Fi頻段', value: this.formatWifiBandText(input) });
+    }
+
+    items.push(
+      { label: '基站', value: `共${bsCount}台` },
+      { label: 'AP', value: `共${apCount}台` }
+    );
 
     return {
-      title: '成本/功耗資訊',
-      items: [
-        {
-          label: '總成本',
-          value: `${this.safeText(output?.fieldCost, '0')} 元`,
-        },
-        {
-          label: '總功耗',
-          value: `${this.safeText(output?.fieldEnergy, '0')} W`,
-        },
-      ],
+      title: '基站/AP資訊',
+      items,
     };
   });
 
@@ -1223,7 +1588,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return '—';
   }
 
-  /** 基地台列 id（chosen / input 列皆可能用 ID 大寫） */
+  /** 基站列 id（chosen / input 列皆可能用 ID 大寫） */
   private resolveBsId(row: any): number | null {
     if (!row || typeof row !== 'object') return null;
     for (const key of ['seq', 'bsId', 'bsID', 'id', 'ID'] as const) {
@@ -1239,7 +1604,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       return String(explicit).trim();
     }
     const id = this.resolveBsId(row);
-    return `基地台 ${id ?? '—'}`;
+    return `基站 ${id ?? '—'}`;
   }
 
   /**
@@ -1347,7 +1712,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   // ----- RIS Object Panel（舊系主表欄位血統） -----
   private resolveRisId(row: any): number | null {
     if (!row || typeof row !== 'object') return null;
-    for (const key of ['risID', 'id', 'ID'] as const) {
+    for (const key of ['risId', 'risID', 'id', 'ID'] as const) {
       const n = this.asFiniteNumber(row[key]);
       if (n !== null) return Math.trunc(n);
     }
@@ -1440,12 +1805,12 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         (o as any).unitSize ??
         (o as any).cellSize;
       if (Array.isArray(v) && v.length >= 2) {
-        return `${v[0]} X ${v[1]}`;
+        return `${v[0]} x ${v[1]} mm`;
       }
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const w = this.asFiniteNumber((v as any).width ?? (v as any).w);
         const h = this.asFiniteNumber((v as any).height ?? (v as any).h);
-        if (w !== null && h !== null) return `${w} X ${h}`;
+        if (w !== null && h !== null) return `${w} x ${h} mm`;
       }
       const n = this.asFiniteNumber(v);
       if (n !== null) return String(n);
@@ -1470,7 +1835,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   private resolveRisMaterialText(row: any): string {
-    return this.pickFirstScalarString(row, ['material', 'substrate']);
+    return this.pickFirstScalarString(row, ['materialName', 'material', 'substrate']);
   }
 
   private resolveRisEnergyText(row: any): string {
@@ -1515,12 +1880,22 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       dlMimo: '下行資料串流層數',
     },
     ris: {
+      id: '編號',
+      coordX: 'X',
+      coordY: 'Y',
+      coordZ: 'Z',
+      insHorizontal: '安裝水平角',
+      insVertical: '安裝垂直角',
+      frequencyBand: '支援頻段 (MHz)',
+      elementNumber: '元件數量',
+      elementSize: '元件尺寸 (mm)',
+      incHorizontalRange: '入射水平角範圍',
+      incVerticalRange: '入射垂直角範圍',
+      refHorizontal: '反射水平角',
+      refVertical: '反射垂直角',
       type: 'RIS 類型',
-      frequencyBand: '支援頻段',
       manufacturer: '廠商',
       material: '材質',
-      elementNumber: '元件數量',
-      elementSize: '元件尺寸',
       energy: '功耗',
       cost: '成本',
     },
@@ -1553,8 +1928,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   private resolveBsCardTitle(row: BsObjectRowVm): string {
     const t = String(row.title ?? '').trim();
     if (!t || t === '—') {
-      if (row.id != null && row.id >= 0) return `基地台 ${row.id}`;
-      return '基地台 —';
+      if (row.id != null && row.id >= 0) return `基站 ${row.id}`;
+      return '基站 —';
     }
     return row.title;
   }
@@ -1579,6 +1954,47 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const idNum = this.resolveBsId(row) ?? -1;
     const L = this.objectPanelLabels.bs;
     const idShown = this.resolveBsId(row);
+    const isWifi =
+      row?.protocol === 'Wi-Fi' ||
+      row?.params?.wifiProtocol != null ||
+      this.resultProtocolSignal() === 'Wi-Fi';
+
+    if (isWifi) {
+      const freq = this.asFiniteNumber(row?.params?.frequency);
+      const bw = this.asFiniteNumber(row?.params?.bandwidth);
+      const mimo = this.asFiniteNumber(row?.params?.wifiMimo);
+      return {
+        id: idNum,
+        rowId:
+          row?.rowId != null ? String(row.rowId) :
+          row?.fieldRowId != null ? String(row.fieldRowId) :
+          row?.id != null ? String(row.id) :
+          row?.ID != null ? String(row.ID) :
+          null,
+        title: this.resolveBsTitle(row),
+        type,
+        items: [
+          { label: 'AP編號', value: idShown != null ? String(idShown) : '—' },
+          { label: L.power, value: this.formatWithUnit(this.resolveBsTxPower(row), 'dBm') },
+          {
+            label: L.centerFrequency,
+            value: freq != null ? `${freq} MHz` : '—',
+          },
+          {
+            label: L.bandwidth,
+            value: bw != null ? `${bw} MHz` : '—',
+          },
+          {
+            label: 'Wi-Fi 協定',
+            value: this.safeText(row?.params?.wifiProtocol),
+          },
+          {
+            label: 'MIMO',
+            value: mimo != null ? String(mimo) : '—',
+          },
+        ],
+      };
+    }
 
     return {
       id: idNum,
@@ -1613,7 +2029,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     if (!row) return null;
     const L = this.objectPanelLabels.ris;
     const idNum = this.pickNumericId(row, rowIndex);
-    const inputBand = this.objectInput()?.lteBand;
+    const pos = this.resolveRisPositionParts(row);
+    const profile = this.resolveRisProfileSpec(row);
+    const displayId =
+      this.asFiniteNumber(row?.risId ?? row?.risID ?? row?.id ?? row?.ID) ??
+      idNum;
 
     const vm: RisObjectRowVm = {
       id: idNum,
@@ -1627,14 +2047,37 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       title: this.resolveRisTitle(row, rowIndex),
       type,
       items: [
-        { label: L.type, value: this.resolveRisTypeText(row) },
-        { label: L.frequencyBand, value: this.resolveRisFrequencyText(row, inputBand) },
-        { label: L.manufacturer, value: this.resolveRisManufacturerText(row) },
-        { label: L.material, value: this.resolveRisMaterialText(row) },
+        { label: L.id, value: displayId != null ? String(displayId) : '—' },
+        { label: L.coordX, value: pos.x },
+        { label: L.coordY, value: pos.y },
+        { label: L.coordZ, value: pos.z },
+        {
+          label: L.insHorizontal,
+          value: this.safeText(row?.insHorizontal ?? row?.installationHorizontal),
+        },
+        {
+          label: L.insVertical,
+          value: this.safeText(row?.insVertical ?? row?.installationVertical),
+        },
+        { label: L.frequencyBand, value: this.resolveRisFrequencyText(row) },
         { label: L.elementNumber, value: this.resolveRisElementNumberText(row) },
         { label: L.elementSize, value: this.resolveRisElementSizeText(row) },
-        { label: L.energy, value: this.resolveRisEnergyText(row) },
-        { label: L.cost, value: this.resolveRisCostText(row) },
+        {
+          label: L.incHorizontalRange,
+          value: this.formatAngleRange(profile?.incHorizontal),
+        },
+        {
+          label: L.incVerticalRange,
+          value: this.formatAngleRange(profile?.incVertical),
+        },
+        {
+          label: L.refHorizontal,
+          value: this.safeText(profile?.refHorizontal),
+        },
+        {
+          label: L.refVertical,
+          value: this.safeText(profile?.refVertical),
+        },
       ],
     };
 
@@ -1692,6 +2135,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly existingBsObjectRows = computed<BsObjectRowVm[]>(() => {
+    if (this.isSimulationModeEffective()) {
+      return this.objectInputBsByProtocol()
+        .map((row) => this.buildBsObjectRowVm(row, 'default'))
+        .filter((row): row is BsObjectRowVm => !!row)
+        .sort((a, b) => a.id - b.id);
+    }
+
     const storeRows = this.fieldDomainState()?.existingBs ?? [];
     return storeRows
       .map(row => this.buildBsObjectRowVm(row, 'default'))
@@ -1720,6 +2170,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly bsObjectEmptyText = computed<string>(() => {
+    if (this.isSimulationModeEffective()) {
+      return this.resultProtocolSignal() === 'Wi-Fi'
+        ? '目前沒有 AP 資料'
+        : '目前沒有基站資料';
+    }
     return this.bsViewMode() === 'planned'
       ? '目前沒有建議規劃基站'
       : '目前沒有既有基站資料';
@@ -1750,6 +2205,17 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly existingRisObjectRows = computed<RisObjectRowVm[]>(() => {
+    if (this.isSimulationModeEffective()) {
+      const inputRows = this.objectInputDefaultRis();
+      if (!inputRows.length) return [];
+
+      return inputRows
+        .map((row: any, idx: number) =>
+          this.buildRisObjectRowVm(this.enrichRisRowForDisplay(row), 'default', idx)
+        )
+        .filter((row): row is RisObjectRowVm => row != null);
+    }
+
     const input = this.objectInputDefaultRis();
     if (!input.length) return [];
     const chosen = this.objectChosenDefaultRis();
@@ -1769,7 +2235,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
           ? { ...(fb ?? {}), ris: { ...model, ...(fb?.ris ?? {}) } }
           : fb;
         const merged = this.mergeRisDisplaySource(row, fbWithModel);
-        return this.buildRisObjectRowVm(merged, 'default', idx);
+        return this.buildRisObjectRowVm(this.enrichRisRowForDisplay(merged), 'default', idx);
       })
       .filter((row): row is RisObjectRowVm => row != null)
       .sort((a, b) => a.id - b.id);
@@ -1799,7 +2265,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
           ? { ...(fb ?? {}), ris: { ...model, ...(fb?.ris ?? {}) } }
           : fb;
         const merged = this.mergeRisDisplaySource(row, fbWithModel);
-        return this.buildRisObjectRowVm(merged, 'candidate', idx);
+        return this.buildRisObjectRowVm(this.enrichRisRowForDisplay(merged), 'candidate', idx);
       })
       .filter((row): row is RisObjectRowVm => row != null)
       .sort((a, b) => a.id - b.id);
@@ -1883,7 +2349,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const rowVm = (id: number, type: 'default' | 'candidate', power: string, bw: string) =>
       ({
         id,
-        title: `基地台 ${id}`,
+        title: `基站 ${id}`,
         type,
         items: [
           { label: bs.bsId, value: String(id) },
@@ -2264,9 +2730,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         const pick = (v: unknown) =>
           v != null && String(v).trim() !== '' ? String(v).trim() : '';
         let siteLabel =
-          pick(b.siteLabel) || pick(b.bsName) || pick(b.name) || `基地台 ${i + 1}`;
+          pick(b.siteLabel) || pick(b.bsName) || pick(b.name) || `基站 ${i + 1}`;
         if (this.isForbiddenBsAnalysisCardTitle(siteLabel)) {
-          siteLabel = `基地台 ${i + 1}`;
+          siteLabel = `基站 ${i + 1}`;
         }
         return {
           siteLabel,
@@ -2298,7 +2764,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
     const mappedRows: BsTptRowVm[] = chosenBs.map((bs: any, index: number) => {
       const id = this.asFiniteNumber(bs?.ID ?? bs?.id ?? bs?.bsID);
-      const siteLabel = id != null ? `既有基地${Math.trunc(id)}` : `基地台 ${index + 1}`;
+      const siteLabel = id != null ? `既有基地${Math.trunc(id)}` : `基站 ${index + 1}`;
 
       const ueCount = this.asFiniteNumber(perBsUe[index]) ?? 0;
       const dlNum = this.asFiniteNumber(dlPerBs[index]);
@@ -2418,9 +2884,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       const pick = (v: unknown) =>
         v != null && String(v).trim() !== '' ? String(v).trim() : '';
       let title =
-        pick(row.siteLabel) || pick(row.bsName) || pick(row.name) || `基地台 ${i + 1}`;
+        pick(row.siteLabel) || pick(row.bsName) || pick(row.name) || `基站 ${i + 1}`;
       if (this.isForbiddenBsAnalysisCardTitle(title)) {
-        title = `基地台 ${i + 1}`;
+        title = `基站 ${i + 1}`;
       }
       return {
         title,
@@ -2440,17 +2906,52 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return this.bsSummaryCards().length > 0 || this.bsDetailCards().length > 0;
   });
 
-  // ===== [Phase 6] UE analysis (from resultMvp.analysis.ueAnalysis | legacy) =====
+  // ===== [Phase 6] UE analysis (uePerformanceAnalysis) =====
+  readonly ueAnalysisCards = computed<AnalysisCardVm[]>(() => {
+    const out = this.resultOutput;
+    const protocol = this.resultProtocolSignal();
+    const rows = out?.uePerformanceAnalysis;
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+
+    const cards: AnalysisCardVm[] = [];
+    const totalRow =
+      rows.find(
+        (row: any) =>
+          Number(row?.floorId) === -1 || String(row?.floorName) === 'Total'
+      ) ?? null;
+    // 樓層分析先暫停顯示，目前終端分析只保留場域平均。
+    // const floorRows = rows.filter(
+    //   (row: any) =>
+    //     Number(row?.floorId) !== -1 && String(row?.floorName) !== 'Total'
+    // );
+
+    if (totalRow) {
+      cards.push({
+        title: '場域平均',
+        accent: true,
+        items: this.buildUePerformanceItems(totalRow, protocol, false),
+      });
+    }
+
+    // for (const row of floorRows) {
+    //   cards.push({
+    //     title: this.safeText(row?.floorName ?? `樓層 ${row?.floorId}`),
+    //     accent: false,
+    //     items: this.buildUePerformanceItems(row, protocol, true),
+    //   });
+    // }
+
+    return cards;
+  });
+
   readonly hasUeAnalysisData = computed<boolean>(() => {
-    return (
-      this.ueCoverageValue() !== '—' ||
-      this.ueAverageSinrValue() !== '—' ||
-      this.ueAverageRsrpValue() !== '—'
-    );
+    return this.ueAnalysisCards().length > 0;
   });
 
   hasUe(): boolean {
-    const coords = this.parsePipeCoordinateText(this.objectInput()?.ueCoordinate);
+    const input = this.objectInput();
+    if (Array.isArray(input?.ueList) && input.ueList.length > 0) return true;
+    const coords = this.parsePipeCoordinateText(input?.ueCoordinate);
     return Array.isArray(coords) && coords.length > 0;
   }
 
@@ -2464,14 +2965,22 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   ueAverageSinrValue(): string {
     const out = this.ueAnalysisApiSource;
     if (!out) return '—';
-    const v = this.asFiniteNumber(out.ueAverageSinr);
+    const protocol = this.resultProtocolSignal();
+    const v =
+      protocol === 'Wi-Fi'
+        ? this.asFiniteNumber(out.ueAverageSnr ?? out.ueAverageSinr)
+        : this.asFiniteNumber(out.ueAverageSinr ?? out.ueAverageSnr);
     return v != null ? this.formatDb(v, 'dB') : '—';
   }
 
   ueAverageRsrpValue(): string {
     const out = this.ueAnalysisApiSource;
     if (!out) return '—';
-    const v = this.asFiniteNumber(out.ueAverageRsrp);
+    const protocol = this.resultProtocolSignal();
+    const v =
+      protocol === 'Wi-Fi'
+        ? this.asFiniteNumber(out.ueAverageRssi ?? out.ueAverageRsrp)
+        : this.asFiniteNumber(out.ueAverageRsrp ?? out.ueAverageRssi);
     return v != null ? this.formatDb(v, 'dBm') : '—';
   }
 
@@ -2484,11 +2993,20 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const result = (this.resultService.result?.() as any) ?? null;
     const analysisSubfields = this.analysisSubfieldsSignal();
 
-    // Resolve subfieldStatistics from all known result shapes.
+    // Resolve subfieldStatisticsAnalysis from all known result shapes; fallback to legacy subfieldStatistics.
+    const protocol = this.resultProtocolSignal();
+    const outputKey = resolveResultOutputKey(protocol);
     const rawStats: any =
-      result?.['5GOutput']?.subfieldStatistics ??
+      result?.[outputKey]?.subfieldStatisticsAnalysis ??
+      result?.output?.[protocol]?.subfieldStatisticsAnalysis ??
+      result?.output?.subfieldStatisticsAnalysis ??
+      result?.subfieldStatisticsAnalysis ??
+      this.resultOutput?.subfieldStatisticsAnalysis ??
+      result?.[outputKey]?.subfieldStatistics ??
+      result?.output?.[protocol]?.subfieldStatistics ??
       result?.output?.subfieldStatistics ??
       result?.subfieldStatistics ??
+      this.resultOutput?.subfieldStatistics ??
       null;
     const stats: any[] = Array.isArray(rawStats) ? rawStats : [];
 
@@ -2511,7 +3029,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
     // Merge resolved stats into a synthetic output the builder can consume.
     const syntheticOutput: any = result != null
-      ? { ...(this.resultOutput ?? {}), subfieldStatistics: stats }
+      ? { ...(this.resultOutput ?? {}), subfieldStatisticsAnalysis: stats, subfieldStatistics: stats }
       : null;
 
     const raw = buildSubfieldAnalysisVms(analysisSubfields, syntheticOutput);
@@ -2530,26 +3048,66 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     resolveObservationAreaSectionHint(this.observationAreaCounts()),
   );
 
+  private buildSubfieldObservationItems(
+    vm: SubfieldAnalysisVm,
+    slice?: SubfieldAnalysisSliceVm,
+  ): AnalysisInfoItem[] {
+    const source = slice ?? vm;
+    return [
+      { label: '地圖切面(高度)', value: this.formatMeters(slice?.zValue ?? null) },
+      { label: 'ID', value: String(vm.subfieldID) },
+      { label: '以 RSRP ≥ -120 dBm 計算場域覆蓋率', value: this.formatPct(source.coverage ?? null) },
+      {
+        label: '以 RSRP ≥ -90 dBm 計算場域覆蓋率',
+        value: this.formatPct(source.coverageSignalStrength ?? null),
+      },
+      {
+        label: '以 SINR ≥ 15 dB 計算場域覆蓋率',
+        value: this.formatPct(source.coverageSignalQuality ?? null),
+      },
+      { label: '平均訊號品質', value: this.formatDb(source.avgSinr, 'dB') },
+      { label: '平均訊號強度', value: this.formatDb(source.avgRsrp, 'dBm') },
+      { label: '平均下行傳輸速率', value: this.formatMbps(source.avgDlThroughput) },
+      { label: '平均上行傳輸速率', value: this.formatMbps(source.avgUlThroughput) },
+    ];
+  }
+
+  private subfieldSliceTitle(vm: SubfieldAnalysisVm, slice: SubfieldAnalysisSliceVm): string {
+    const z = slice.zValue;
+    if (z == null || !Number.isFinite(z)) return vm.title;
+    return `${vm.title} · ${Number(z).toFixed(2)} 公尺`;
+  }
+
   readonly subfieldObservationCards = computed<SubfieldObservationCardVm[]>(() => {
-    return this.subfieldAnalysisVms().map((vm) => ({
-      title: vm.title,
-      status: vm.status,
-      statusLabel: observationCardStatusLabel(vm.status),
-      cardClass: observationCardModifierClass(vm.status),
-      badgeClass: observationBadgeModifierClass(vm.status),
-      emptyHint: observationPerCardEmptyHint(vm.status),
-      items: [
-        { label: '\u8986\u84cb\u7387', value: this.formatPct(vm.coverage ?? null) },
-        { label: '\u5e73\u5747 SINR', value: this.formatDb(vm.avgSinr, 'dB') },
-        { label: '\u5e73\u5747 RSRP', value: this.formatDb(vm.avgRsrp, 'dBm') },
-        { label: '\u4e0b\u884c\u901f\u7387', value: this.formatMbps(vm.avgDlThroughput) },
-        { label: '\u4e0a\u884c\u901f\u7387', value: this.formatMbps(vm.avgUlThroughput) },
-      ] as AnalysisInfoItem[],
-    }));
+    return this.subfieldAnalysisVms().flatMap((vm) => {
+      const slices = vm.slices ?? [];
+      if (slices.length > 0) {
+        return slices.map((slice) => ({
+          title: this.subfieldSliceTitle(vm, slice),
+          status: vm.status,
+          statusLabel: observationCardStatusLabel(vm.status),
+          cardClass: observationCardModifierClass(vm.status),
+          badgeClass: observationBadgeModifierClass(vm.status),
+          emptyHint: observationPerCardEmptyHint(vm.status),
+          items: this.buildSubfieldObservationItems(vm, slice),
+        }));
+      }
+
+      return [{
+        title: vm.title,
+        status: vm.status,
+        statusLabel: observationCardStatusLabel(vm.status),
+        cardClass: observationCardModifierClass(vm.status),
+        badgeClass: observationBadgeModifierClass(vm.status),
+        emptyHint: observationPerCardEmptyHint(vm.status),
+        items: this.buildSubfieldObservationItems(vm),
+      }];
+    });
   });
 
   // ===== [Phase 2] Stats source resolver =====
   resolveStatsProtocol(data: any): StatsProtocol {
+    if (this.resultProtocolSignal() === 'Wi-Fi') return 'Wi-Fi';
     if (!data) return '5G';
     const p = data.showProtocol ?? data.protocol;
     if (p === 'Wi-Fi' || p === 'WiFi') return 'Wi-Fi';
@@ -2574,6 +3132,14 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     if (Array.isArray(uc)) return true;
     if (typeof uc === 'string' && uc.trim() !== '') return true;
     return false;
+  }
+
+  hasUeStatsData(data: any): boolean {
+    if (!data) return false;
+    return (
+      (Array.isArray(data.ueModulationCount) && data.ueModulationCount.length > 0) ||
+      (Array.isArray(data.ueSignalLevelCount) && data.ueSignalLevelCount.length > 0)
+    );
   }
 
   // ===== [Phase 2] Stats chart data builders =====
@@ -2601,6 +3167,46 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       out.push(row);
     }
     return out;
+  }
+
+  private extractLayeredCountSeries(
+    raw: any,
+    fallbackZValues: number[] = []
+  ): Array<{ counts: number[]; zValue: number | null; traceName: string }> {
+    if (!Array.isArray(raw)) return [];
+
+    if (raw.every((row: any) => Array.isArray(row))) {
+      return raw
+        .filter((row: any) => Array.isArray(row))
+        .map((row: any[], index: number) => {
+          const zValue = Number(fallbackZValues[index]);
+          return {
+            counts: row.map((v) => Number(v) || 0),
+            zValue: Number.isFinite(zValue) ? zValue : null,
+            traceName: Number.isFinite(zValue) ? `z=${zValue} m` : `Layer ${index + 1}`,
+          };
+        });
+    }
+
+    const series: Array<{ counts: number[]; zValue: number | null; traceName: string }> = [];
+    for (const floor of raw) {
+      const slices = Array.isArray(floor?.slices) ? floor.slices : [];
+      for (const slice of slices) {
+        if (Array.isArray(slice?.counts)) {
+          const zValue = Number(slice?.zValue);
+          const floorName = typeof floor?.floorName === 'string' ? floor.floorName : '';
+          const traceName = Number.isFinite(zValue)
+            ? `z=${zValue} m`
+            : floorName || `Layer ${series.length + 1}`;
+          series.push({
+            counts: slice.counts.map((v: any) => Number(v) || 0),
+            zValue: Number.isFinite(zValue) ? zValue : null,
+            traceName,
+          });
+        }
+      }
+    }
+    return series;
   }
 
   private normalizeRowsToPercent(rows: number[][]): number[][] {
@@ -2642,12 +3248,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   ): { bar: { labels: string[]; rows: number[][]; traceNames: string[] }; cdf: { labels: string[]; rows: number[][]; traceNames: string[] } } {
     const zValues = this.parseZValues(data);
     const raw = metric === 'modulation' ? data?.layeredModulationCount : data?.layeredSignalLevelCount;
-    const matrix = Array.isArray(raw) ? raw : [];
-    const transposed = this.transposeLegacyLayeredMatrix(matrix);
-    const normBar = this.normalizeRowsToPercent(transposed);
+    const series = this.extractLayeredCountSeries(raw, zValues);
+    const normBar = this.normalizeRowsToPercent(series.map((item) => item.counts));
     const cdfRows = this.buildCdfRows(normBar);
     const labels = metric === 'modulation' ? this.resolveModulationLabels(protocol) : this.resolveSignalLevelLabels(protocol);
-    const traceNames = this.resolveLayerTraceNames(zValues);
+    const traceNames = series.map((item, index) => item.traceName || `Layer ${index + 1}`);
     const actualLabels = labels.slice(0, normBar[0]?.length ?? 0).length > 0 ? labels.slice(0, normBar[0].length) : labels;
     return {
       bar: { labels: actualLabels, rows: normBar, traceNames },
@@ -2693,6 +3298,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         type: 'bar',
         name: chartData.traceNames[zi] ?? `Layer ${zi}`,
         marker: { color: colors[zi % colors.length] },
+        text: row.map((v) => `${Math.round(v)}%`),
+        textposition: 'outside',
+        cliponaxis: false,
       });
     });
     return traces;
@@ -2709,6 +3317,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         mode: 'lines+markers',
         name: chartData.traceNames[zi] ?? `Layer ${zi}`,
         line: { color: colors[zi % colors.length] },
+        text: row.map((v) => `${Math.round(v)}%`),
+        textposition: 'top center',
       });
     });
     return traces;
@@ -2721,6 +3331,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       type: 'bar',
       name: 'UE',
       marker: { color: '#3b82f6' },
+      text: chartData.values.map((v) => `${Math.round(v)}%`),
+      textposition: 'outside',
+      cliponaxis: false,
     }];
   }
 
@@ -2732,15 +3345,30 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       mode: 'lines+markers',
       name: 'UE',
       line: { color: '#3b82f6' },
+      text: chartData.values.map((v) => `${Math.round(v)}%`),
+      textposition: 'top center',
     }];
   }
 
   // ===== [Phase 2] Render methods =====
-  private getStatsChartTextConfig(metric: 'modulation' | 'sinr'): StatsChartTextConfig {
+  private getStatsChartTextConfig(metric: 'modulation' | 'sinr', scope: 'field' | 'ue'): StatsChartTextConfig {
+    const prefix = scope === 'ue' ? '行動終端' : '場域';
     if (metric === 'modulation') {
-      return { barTitle: '調變分佈', cdfTitle: '調變 CDF', xAxisTitle: '調變方式', barYAxisTitle: '%', cdfYAxisTitle: 'CDF %' };
+      return {
+        barTitle: `${prefix}Modulation統計`,
+        cdfTitle: `${prefix}Modulation CDF圖`,
+        xAxisTitle: '調變類型',
+        barYAxisTitle: `${prefix}數量百分比`,
+        cdfYAxisTitle: '累計百分比',
+      };
     }
-    return { barTitle: 'SINR 分佈', cdfTitle: 'SINR CDF', xAxisTitle: 'SINR 等級', barYAxisTitle: '%', cdfYAxisTitle: 'CDF %' };
+    return {
+      barTitle: `${prefix}訊號強度統計`,
+      cdfTitle: `${prefix}訊號強度CDF圖`,
+      xAxisTitle: '訊號強度(格數)',
+      barYAxisTitle: `${prefix}數量百分比`,
+      cdfYAxisTitle: '累計百分比',
+    };
   }
 
   private readonly PLOTLY_DARK_LAYOUT = {
@@ -2760,14 +3388,26 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     }
   }
 
+  private buildCategoryXAxis(traces: any[], title: string): any {
+    const labels = Array.isArray(traces?.[0]?.x) ? traces[0].x.map((v: any) => String(v)) : [];
+    return {
+      ...this.PLOTLY_DARK_LAYOUT.xaxis,
+      title,
+      type: 'category',
+      tickmode: labels.length > 0 ? 'array' : undefined,
+      tickvals: labels.length > 0 ? labels : undefined,
+      ticktext: labels.length > 0 ? labels : undefined,
+    };
+  }
+
   private renderBarChart(hostId: string, traces: any[], config: StatsChartTextConfig): void {
     const el = document.getElementById(hostId);
     if (!el || typeof (Plotly as any)?.newPlot !== 'function') return;
     const layout = {
       ...this.PLOTLY_DARK_LAYOUT,
       title: { text: config.barTitle, font: { size: 12 } },
-      xaxis: { ...this.PLOTLY_DARK_LAYOUT.xaxis, title: config.xAxisTitle },
-      yaxis: { ...this.PLOTLY_DARK_LAYOUT.yaxis, title: config.barYAxisTitle },
+      xaxis: this.buildCategoryXAxis(traces, config.xAxisTitle),
+      yaxis: { ...this.PLOTLY_DARK_LAYOUT.yaxis, title: config.barYAxisTitle, ticksuffix: '%' },
     };
     (Plotly as any).newPlot(el, traces, layout, { responsive: true, displayModeBar: false });
   }
@@ -2778,15 +3418,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const layout = {
       ...this.PLOTLY_DARK_LAYOUT,
       title: { text: config.cdfTitle, font: { size: 12 } },
-      xaxis: { ...this.PLOTLY_DARK_LAYOUT.xaxis, title: config.xAxisTitle },
-      yaxis: { ...this.PLOTLY_DARK_LAYOUT.yaxis, title: config.cdfYAxisTitle },
+      xaxis: this.buildCategoryXAxis(traces, config.xAxisTitle),
+      yaxis: { ...this.PLOTLY_DARK_LAYOUT.yaxis, title: config.cdfYAxisTitle, ticksuffix: '%' },
     };
     (Plotly as any).newPlot(el, traces, layout, { responsive: true, displayModeBar: false });
   }
 
   private renderFieldCharts(metric: 'modulation' | 'sinr', data: any): void {
     const protocol = this.resolveStatsProtocol(data);
-    const cfg = this.getStatsChartTextConfig(metric);
+    const cfg = this.getStatsChartTextConfig(metric, 'field');
     const { bar, cdf } = this.buildFieldChartData(data, metric, protocol);
     const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
     const barTraces = this.buildFieldBarTraces(bar, colors);
@@ -2799,7 +3439,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   private renderUeCharts(metric: 'modulation' | 'sinr', data: any): void {
     const protocol = this.resolveStatsProtocol(data);
-    const cfg = this.getStatsChartTextConfig(metric);
+    const cfg = this.getStatsChartTextConfig(metric, 'ue');
     const { bar, cdf } = this.buildUeChartData(data, metric, protocol);
     this.purgeChartIfExists('ue_bar_chart');
     this.purgeChartIfExists('ue_cdf_chart');
@@ -2816,7 +3456,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       return;
     }
     this.renderFieldCharts(metric, data);
-    if (this.hasUeCoordinate(data)) {
+    if (this.hasUeStatsData(data)) {
       this.renderUeCharts(metric, data);
     }
   }

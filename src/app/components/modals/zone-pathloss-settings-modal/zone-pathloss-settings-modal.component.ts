@@ -14,7 +14,7 @@ import {
 
 type PathLossModel = Pick<
   PathlossApiDto,
-  'id' | 'chineseName' | 'distancePowerLoss' | 'fieldLoss'
+  'id' | 'name' | 'distancePowerLoss' | 'floorPenetrationLoss'
 >;
 
 export interface ZonePathlossRowLike {
@@ -65,7 +65,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
 
   buildPathLossFormula(model: PathLossModel | null): string {
     if (!model) return '—';
-    return `L_total = 20 log10 f + ${model.distancePowerLoss} log10 d + (${model.fieldLoss}) - 28`;
+    return `L_total = 20 log10 f + ${model.distancePowerLoss} log10 d + (${model.floorPenetrationLoss}) - 28`;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -111,9 +111,9 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
           next: (models) => {
             this.models = (models ?? []).map((m) => ({
               id: Number(m.id ?? 0),
-              chineseName: String(m.chineseName ?? ''),
+              name: String(m.name ?? ''),
               distancePowerLoss: Number(m.distancePowerLoss ?? 0),
-              fieldLoss: Number(m.fieldLoss ?? 0),
+              floorPenetrationLoss: Number(m.floorPenetrationLoss ?? 0),
             }));
             this.isLoadingModels = false;
             this.selectedModel = null;
@@ -124,7 +124,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
               const model = this.getModelById(row.modelId) ?? firstModel;
               row.model = model;
               row.modelId = model?.id ?? null;
-              row.modelName = model?.chineseName ?? '';
+              row.modelName = model?.name ?? '';
             });
 
             this.selectedModel = this.formRows.find((row) => !!row.model)?.model ?? firstModel;
@@ -181,7 +181,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
       return;
     }
 
-    row.modelName = model.chineseName ?? '';
+    row.modelName = model.name ?? '';
   }
 }
 

@@ -152,15 +152,29 @@ export const STORETASK_SUCCESS_TEMPLATE = {
     defaultPathLossModel: { '5g': 12, wifi: -1 },
     regionalDivision: [
       {
-        regionID: 1,
+        regionId: 1,
+        floorId: 1,
         color: 'hsl(55,54%,40%)',
-        pathLossModel: { ID: 1 },
+        pathLossModel: { id: 1 },
         shape: {
-          ID: 0,
+          id: 0,
           vertices: [[1.6, 18.4], [1.6, 19.4], [2.6, 19.4], [2.6, 18.4]],
           radius: 0,
           rotateAngle: 0,
           rotateCenter: [2.1, 18.9],
+        },
+      },
+    ],
+    subfieldList: [
+      {
+        subfieldId: 1,
+        floorId: 1,
+        shape: {
+          id: 2,
+          radius: 0.5,
+          rotateAngle: 0,
+          rotateCenter: [2.1, 18.9],
+          vertices: [[2.1, 18.9]],
         },
       },
     ],
@@ -207,18 +221,7 @@ export const STORETASK_SUCCESS_TEMPLATE = {
   sinrRatio: 5,
   sinrThreshold: 15,
   snrThreshold: 20,
-  subfieldList: [
-    {
-      subfieldID: 1,
-      shape: {
-        ID: 2,
-        radius: 0.5,
-        rotateAngle: 0,
-        rotateCenter: [2.1, 18.9],
-        vertices: [[2.1, 18.9]],
-      },
-    },
-  ],
+  subfieldList: [],
   tddFrameRatio: 70,
   throughputRatio: 5,
   txPower: '[24,24]',

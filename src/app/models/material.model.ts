@@ -6,7 +6,6 @@ export type MaterialProperty = 'default' | 'customized';
 export interface MaterialApiDto {
   id: number;
   name: string;
-  chineseName?: string;
   decayCoefficient: number;
   property: MaterialProperty;
 }
@@ -14,14 +13,12 @@ export interface MaterialApiDto {
 /**
  * UI Row: 供表格/管理頁使用
  * - decay: UI 延用舊欄位名稱（對應 decayCoefficient）
- * - chineseName: 可選（UI 不使用）
  * - __uiKey: Optimistic row 的唯一鍵
  * - __uiStatus: Optimistic row 的狀態（uploading | ready）
  */
 export interface MaterialRow {
   id: number;
   name: string;
-  chineseName?: string;
   decay: number;
   property: MaterialProperty;
   __uiKey?: string;
@@ -33,7 +30,6 @@ export interface MaterialRow {
  */
 export interface AddMaterialPayload {
   name: string;
-  chineseName?: string;
   decayCoefficient: number;
   property: 'customized';
 }
@@ -44,7 +40,6 @@ export interface AddMaterialPayload {
 export interface UpdateMaterialPayload {
   id: number;
   name: string;
-  chineseName?: string;
   decayCoefficient: number;
   property: 'customized';
 }

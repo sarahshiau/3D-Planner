@@ -14,7 +14,8 @@ export interface ProjectMeta {
   };
 
   networkType?: '5G' | 'WiFi' | '5G+WiFi';
-  band?: 'n78' | 'n79' | 'n257' | 'n258';
+  band?: 'n78' | 'n79' | 'n257' | 'n258' | string;
+  wifiBand?: '2.4GHz' | '5GHz' | '6GHz' | '900MHz' | string;
 
   createdAtISO: string;
 }

@@ -2,6 +2,8 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors } from '@angular/forms';
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AlertService } from 'src/app/services/alert.service';
+import { parseAntennaWorkbookMetadata } from '../../../utils/antenna-excel.util';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 
 /** NOTE: sha256sum is computed from the uploaded file via WebCrypto and sent to backend */
 export interface AntennaAddConfirmPayload {
@@ -14,6 +16,7 @@ export interface AntennaExcelDetectResult {
   detectedPort: number | null;
   detectedBandStart: number | null;
   detectedBandEnd: number | null;
+  portNames: string[];
   source: 'sheetName' | 'cellB2' | 'none';
   sheetNamesSample: string[];
   reason?: string;
@@ -159,23 +162,6 @@ export class AntennaAddModalComponent {
       this.getSheetCellText(ws, 'E5') === 'theta(deg)' &&
       this.getSheetCellText(ws, 'F5') === 'gain(db)'
     );
-  }
-
-  private validateAntennaWorkbookSignature(wb: any): { ok: boolean; reason?: string } {
-    const sheetNames = wb?.SheetNames ?? [];
-    if (!Array.isArray(sheetNames) || sheetNames.length === 0) {
-      return { ok: false, reason: 'workbook has no sheets' };
-    }
-
-    for (const sheetName of sheetNames) {
-      const ws = wb.Sheets?.[sheetName];
-      if (!ws) continue;
-      if (this.isAntennaSignatureSheet(ws)) {
-        return { ok: true };
-      }
-    }
-
-    return { ok: false, reason: 'missing template headers' };
   }
 
   private getContentNameFromSheet(ws: any): string | null {
@@ -334,92 +320,39 @@ export class AntennaAddModalComponent {
       const wb = XLSX.read(buffer, { type: 'array' });
 
       const sheetNames = wb.SheetNames || [];
-      const signature = this.validateAntennaWorkbookSignature(wb);
-      if (!signature.ok) {
+      const parsed = parseAntennaWorkbookMetadata(wb);
+      if (parsed.ok === false) {
         return {
           detectedPort: null,
           detectedBandStart: null,
           detectedBandEnd: null,
+          portNames: [],
           source: 'none',
-          sheetNamesSample: sheetNames.slice(0, 10),
-          reason: signature.reason,
+          sheetNamesSample: parsed.sheetNames,
+          reason: parsed.reason,
         };
       }
 
-      let detectedPort: number | null = null;
-      let detectedBandStart: number | null = null;
-      let detectedBandEnd: number | null = null;
-      let source: 'sheetName' | 'cellB2' | 'none' = 'none';
-
-      const portFreqPairs: Array<{ port: number; freq: number }> = [];
-      let hasSheetNameMatch = false;
-
-      // Strategy A: parse from sheetName when matched
-      // Strategy B: fallback from content (B1 name, B2 frequency)
-      const sheetNamePattern = /^port(\d+)[_-](\d+)$/i;
-      for (const sheetName of sheetNames) {
-        const ws = wb.Sheets[sheetName];
-        if (!ws || !this.isAntennaSignatureSheet(ws)) continue;
-
-        const match = sheetNamePattern.exec(sheetName);
-        if (match) {
-          const portNum = Number(match[1]);
-          const freqNum = Number(match[2]);
-          if (Number.isInteger(portNum) && Number.isFinite(freqNum) && freqNum > 0) {
-            portFreqPairs.push({ port: portNum, freq: freqNum });
-            hasSheetNameMatch = true;
-            continue;
-          }
-        }
-
-        const contentName = this.getContentNameFromSheet(ws);
-        const contentFreq = this.getContentFrequencyFromSheet(ws);
-        if (!contentName || !Number.isFinite(contentFreq) || Number(contentFreq) <= 0) {
-          continue;
-        }
-
-        const portFromName = this.parsePortFromName(contentName);
-        const fallbackPort = Number.isInteger(portFromName) ? Number(portFromName) : portFreqPairs.length + 1;
-        if (Number.isInteger(fallbackPort) && fallbackPort > 0) {
-          portFreqPairs.push({ port: fallbackPort, freq: Number(contentFreq) });
-          source = 'cellB2';
-        }
-      }
-
-      if (portFreqPairs.length > 0) {
-        const ports = portFreqPairs.map(p => p.port);
-        const freqs = portFreqPairs.map(p => p.freq);
-        detectedPort = Math.max(...ports);
-        detectedBandStart = Math.min(...freqs);
-        detectedBandEnd = Math.max(...freqs);
-        source = hasSheetNameMatch ? 'sheetName' : 'cellB2';
-      } else {
-        return {
-          detectedPort: null,
-          detectedBandStart: null,
-          detectedBandEnd: null,
-          source: 'none',
-          sheetNamesSample: sheetNames.slice(0, 10),
-          reason: 'missing name/frequency values',
-        };
-      }
-
+      const { portNames, freqStartMHz, freqEndMHz } = parsed.metadata;
       const result: AntennaExcelDetectResult = {
-        detectedPort,
-        detectedBandStart,
-        detectedBandEnd,
-        source,
-        sheetNamesSample: sheetNames.slice(0, 10)
+        detectedPort: portNames.length,
+        detectedBandStart: freqStartMHz,
+        detectedBandEnd: freqEndMHz,
+        portNames,
+        source: 'cellB2',
+        sheetNamesSample: sheetNames.slice(0, 10),
       };
 
       console.log('[AntennaAddModal][WP2][ExcelDetect]', result);
       return result;
+
     } catch (err) {
       console.warn('[AntennaAddModal][WP2] excel parse failed', err);
       return {
         detectedPort: null,
         detectedBandStart: null,
         detectedBandEnd: null,
+        portNames: [],
         source: 'none',
         sheetNamesSample: [],
         reason: 'workbook parse failed',
@@ -483,9 +416,7 @@ export class AntennaAddModalComponent {
   }
 
   private async computeSha256Hex(buf: ArrayBuffer): Promise<string> {
-    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
-    const hashArray = Array.from(new Uint8Array(hashBuf));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    return sha256HexFromArrayBuffer(buf);
   }
 
   private snapshotDraftFromForm(): AntennaAddDraft {
@@ -512,17 +443,18 @@ export class AntennaAddModalComponent {
 // 在 confirm 時能把 File 一起帶出去
 private buildPayload(): AntennaUpsertDraft {
   const d = this.snapshotDraftFromForm();
-  const type = d.type === '全向' ? 'Omnidirectional' : 'Directional';
+  const portNames = this.__excelDetect?.portNames ?? [];
 
   return {
-    name: d.name,
-    type,
+    antennaName: d.name,
+    antennaType: d.type,
     freqStartMHz: Number(d.freqStartMHz || 0),
     freqEndMHz: Number(d.freqEndMHz || 0),
     protocol: d.network,
-    port: Number(d.count || 0),
+    ports: portNames.length > 0 ? portNames.length : Number(d.count || 0),
+    portNames,
     model: d.model,
-    manufactor: d.vendor,
+    manufacturer: d.vendor,
     property: 'customized',
     sha256sum: undefined,
   };
@@ -628,15 +560,24 @@ private buildPayload(): AntennaUpsertDraft {
       this.syncDraftFromForm();
       console.timeLog('[Add] total', 'step: draft snapshot done');
 
-      // WP7: Use cached SHA256 instead of recalculating
-      if (!this.selectedFileSha256sum) {
-        this.alertService.error('檔案校驗碼計算失敗，請重新選擇檔案。');
-        console.timeLog('[Add] total', 'step: no cached sha256 early-return');
-        return;
+      // WP7: Prefer cached SHA256; fallback to recalc (same as pathloss import flow)
+      let sha256sum = this.selectedFileSha256sum;
+      if (!sha256sum) {
+        try {
+          const buf = this.selectedFileBuffer ?? (await this.selectedFile.arrayBuffer());
+          this.selectedFileBuffer = buf;
+          sha256sum = await this.computeSha256Hex(buf);
+          this.selectedFileSha256sum = sha256sum;
+          console.timeLog('[Add] total', 'step: sha256 recalculated on confirm');
+        } catch (err) {
+          console.error('[AntennaAddModal] failed to compute sha256 on confirm', err);
+          this.alertService.error('檔案校驗碼計算失敗，請重新選擇檔案。');
+          console.timeLog('[Add] total', 'step: sha256 compute failed early-return');
+          return;
+        }
+      } else {
+        console.timeLog('[Add] total', 'step: sha256 from cache');
       }
-
-      const sha256sum = this.selectedFileSha256sum;
-      console.timeLog('[Add] total', 'step: sha256 from cache');
 
       const draft = this.buildPayload();
       const file = this.selectedFile;

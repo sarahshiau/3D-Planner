@@ -111,6 +111,7 @@ export interface ResultMvpData {
   bsSubmission: {
     networkType: string;
     band: string;
+    wifiBand?: string;
     duplex: string;
     installableCount: number;
     existingCount: number;

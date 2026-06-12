@@ -18,6 +18,18 @@ import type {
 /* ================== Default Values (system defaults) ================== */
 
 export const DEFAULT_PROTOCOL = '5G';
+export const DEFAULT_WIFI_PROTOCOL = 'Wi-Fi';
+
+export const DEFAULT_WIFI_DISPLAY_COLOR: [string, string] = [
+  'hsl(200,75%,42%)',
+  'hsl(200,75%,22%)',
+];
+
+export const DEFAULT_WIFI_INSTALLATION = 'Ceiling';
+export const DEFAULT_WIFI_FREQUENCY = 5180;
+export const DEFAULT_WIFI_BANDWIDTH = 80;
+export const DEFAULT_WIFI_MIMO = 2;
+export const DEFAULT_WIFI_PROTOCOL_LABEL = 'Wi-Fi 6';
 
 export const DEFAULT_DISPLAY_COLOR: [string, string] = [
   'hsl(100,98%,68%)',
@@ -41,19 +53,17 @@ export const DEFAULT_DL_MCS_TABLE = '256QAM-table';
 export const DEFAULT_MIMO = 1;
 
 const DEFAULT_TDD_DL = {
-  frameRatio: DEFAULT_FRAME_RATIO,
   frequency: DEFAULT_FREQUENCY,
-  bandwidth: String(DEFAULT_BANDWIDTH),
-  scs: String(DEFAULT_SCS),
+  bandwidth: DEFAULT_BANDWIDTH,
+  scs: DEFAULT_SCS,
   mcsTable: DEFAULT_DL_MCS_TABLE,
   mimo: DEFAULT_MIMO,
 };
 
 const DEFAULT_TDD_UL = {
-  frameRatio: DEFAULT_FRAME_RATIO,
   frequency: DEFAULT_FREQUENCY,
-  bandwidth: String(DEFAULT_BANDWIDTH),
-  scs: String(DEFAULT_SCS),
+  bandwidth: DEFAULT_BANDWIDTH,
+  scs: DEFAULT_SCS,
   mcsTable: DEFAULT_UL_MCS_TABLE,
   mimo: DEFAULT_MIMO,
 };
@@ -83,10 +93,10 @@ export function getDefaultRadioConfig(): ExistingBsRadioConfig {
       isTdd: true,
       isFdd: false,
       tddParam: {
+        frameRatio: DEFAULT_FRAME_RATIO,
         dl: { ...DEFAULT_TDD_DL },
         ul: { ...DEFAULT_TDD_UL },
       },
-      fddParam: {},
     },
   };
 }
@@ -127,4 +137,38 @@ export function getExistingBsFieldDefaults(antenna?: AntennaApiDto | null): {
     radioConfig: getDefaultRadioConfig(),
     antennaRuntime: getDefaultAntennaRuntime(antenna),
   };
+}
+
+/** Wi-Fi AP 放置預設（場域 existingBs 與 apList 共用） */
+export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): {
+  protocol: string;
+  displayConfig: ExistingBsDisplayConfig;
+  placementConfig: ExistingBsPlacementConfig;
+  radioConfig: ExistingBsRadioConfig;
+  antennaRuntime: ExistingBsAntennaRuntime;
+} {
+  return {
+    protocol: DEFAULT_WIFI_PROTOCOL,
+    displayConfig: { color: [...DEFAULT_WIFI_DISPLAY_COLOR] },
+    placementConfig: {
+      installation: DEFAULT_INSTALLATION,
+      angle: { ...DEFAULT_ANGLE },
+    },
+    radioConfig: {
+      txPower: 0,
+      powerUnit: DEFAULT_POWER_UNIT,
+      noiseFigure: DEFAULT_NOISE_FIGURE,
+      band: '',
+      duplex: { isTdd: false, isFdd: false, fddParam: {} },
+    },
+    antennaRuntime: {
+      ...getDefaultAntennaRuntime(antenna ?? null),
+      selectedFrequency: DEFAULT_WIFI_FREQUENCY,
+    },
+  };
+}
+
+export function isWifiExistingBsProtocol(raw: unknown): boolean {
+  const value = String(raw ?? '').trim();
+  return value === 'Wi-Fi' || value === 'WiFi' || value.toLowerCase() === 'wifi';
 }

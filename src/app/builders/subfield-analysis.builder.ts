@@ -4,7 +4,7 @@
  */
 
 import type { SubfieldRow } from '../models/field-domain.model';
-import type { SubfieldAnalysisVm } from '../models/subfield-analysis.vm';
+import type { SubfieldAnalysisSliceVm, SubfieldAnalysisVm } from '../models/subfield-analysis.vm';
 import {
   extractSubfieldMetricsFromStat,
   resolveSubfieldStatRow,
@@ -41,6 +41,7 @@ function buildOne(
   stat: any | null,
   hasResultOutput: boolean,
   metrics: SubfieldMetricsExtracted | null,
+  slices: SubfieldAnalysisSliceVm[],
 ): SubfieldAnalysisVm {
   const title =
     row.name != null && String(row.name).trim().length > 0
@@ -59,6 +60,7 @@ function buildOne(
       avgRsrp: null,
       avgDlThroughput: null,
       avgUlThroughput: null,
+      slices: [],
       status: 'unknown',
     };
   }
@@ -72,6 +74,7 @@ function buildOne(
       avgRsrp: null,
       avgDlThroughput: null,
       avgUlThroughput: null,
+      slices: [],
       status: 'pending',
     };
   }
@@ -85,24 +88,78 @@ function buildOne(
       avgRsrp: null,
       avgDlThroughput: null,
       avgUlThroughput: null,
+      slices: [],
       status: 'empty',
     };
   }
 
-  const { coverage, avgSinr, avgRsrp, avgDlThroughput, avgUlThroughput } =
-    metrics ?? { coverage: null, avgSinr: null, avgRsrp: null, avgDlThroughput: null, avgUlThroughput: null };
+  const {
+    coverage,
+    coverageSignalStrength,
+    coverageSignalQuality,
+    avgSinr,
+    avgRsrp,
+    avgDlThroughput,
+    avgUlThroughput,
+  } =
+    metrics ?? {
+      coverage: null,
+      coverageSignalStrength: null,
+      coverageSignalQuality: null,
+      avgSinr: null,
+      avgRsrp: null,
+      avgDlThroughput: null,
+      avgUlThroughput: null,
+    };
 
   // Stat was matched \u2014 always 'ready'. 0 is a valid value, never downgrade to 'empty' here.
   return {
     subfieldID: row.subfieldID,
     title,
     coverage,
+    coverageSignalStrength,
+    coverageSignalQuality,
     avgSinr,
     avgRsrp,
     avgDlThroughput,
     avgUlThroughput,
+    slices,
     status: 'ready',
   };
+}
+
+function buildSlices(
+  row: SubfieldRow,
+  stat: any | null,
+): SubfieldAnalysisSliceVm[] {
+  if (!stat || typeof stat !== 'object' || Array.isArray(stat)) return [];
+  const slices = Array.isArray(stat.slices) ? stat.slices : [];
+  return slices.map((slice: any) => {
+    const metrics = extractSubfieldMetricsFromStat(slice);
+    return {
+      subfieldID: row.subfieldID,
+      floorId: firstFinite(stat.floorId, slice.floorId),
+      floorName: String(stat.floorName ?? slice.floorName ?? ''),
+      zValue: firstFinite(slice.zValue),
+      coverage: metrics.coverage,
+      coverageSignalStrength: metrics.coverageSignalStrength,
+      coverageSignalQuality: metrics.coverageSignalQuality,
+      avgSinr: metrics.avgSinr,
+      avgRsrp: metrics.avgRsrp,
+      avgDlThroughput: metrics.avgDlThroughput,
+      avgUlThroughput: metrics.avgUlThroughput,
+    };
+  });
+}
+
+function firstFinite(...vals: unknown[]): number | null {
+  for (const v of vals) {
+    if (v == null) continue;
+    if (typeof v === 'string' && v.trim() === '') continue;
+    const n = typeof v === 'number' ? v : Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
 }
 
 /**
@@ -116,9 +173,11 @@ export function buildSubfieldAnalysisVms(
   const list = Array.isArray(rows) ? sortSubfieldRowsStable([...rows]) : [];
 
   const hasResultOutput = resultOutput != null;
-  const stats = Array.isArray(resultOutput?.subfieldStatistics)
-    ? resultOutput.subfieldStatistics
-    : [];
+  const stats = Array.isArray(resultOutput?.subfieldStatisticsAnalysis)
+    ? resultOutput.subfieldStatisticsAnalysis
+    : Array.isArray(resultOutput?.subfieldStatistics)
+      ? resultOutput.subfieldStatistics
+      : [];
 
   const singleSubfieldPair =
     stats.length === 1 && list.length === 1 ? stats[0] : null;
@@ -136,10 +195,15 @@ export function buildSubfieldAnalysisVms(
 
     const extractedMetrics =
       matchedStat != null && typeof matchedStat === 'object' && !Array.isArray(matchedStat)
-        ? extractSubfieldMetricsFromStat(matchedStat)
+        ? extractSubfieldMetricsFromStat(
+            Array.isArray(matchedStat.slices) && matchedStat.slices.length > 0
+              ? matchedStat.slices[0]
+              : matchedStat
+          )
         : null;
+    const slices = buildSlices(row, matchedStat);
 
-    const cardVm = buildOne(row, matchedStat, hasResultOutput, extractedMetrics);
+    const cardVm = buildOne(row, matchedStat, hasResultOutput, extractedMetrics, slices);
 
     console.log('[OBS_STAT_MAPPING]', {
       analysisSubfield: row,
