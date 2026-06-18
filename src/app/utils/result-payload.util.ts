@@ -58,12 +58,131 @@ export function resolveResultOutputKey(protocol: ResultProtocolKey): '5GOutput' 
   return protocol === 'Wi-Fi' ? 'WiFiOutput' : '5GOutput';
 }
 
-function pickProtocolBlock(src: Record<string, unknown> | null, protocol: ResultProtocolKey): unknown {
+export function pickProtocolBlock(src: Record<string, unknown> | null, protocol: ResultProtocolKey): unknown {
   if (!src) return undefined;
   if (protocol === '5G') {
     return src['5G'] ?? src['5g'];
   }
   return src['Wi-Fi'] ?? src['WiFi'] ?? src['wifi'];
+}
+
+/** Per-protocol block from merged `completeCalcResult.heatmap` (v2 getHeatmap). */
+export function getProtocolHeatmapBlock(
+  completeRes: unknown,
+  protocol: ResultProtocolKey
+): Record<string, unknown> | null {
+  if (!completeRes || typeof completeRes !== 'object') return null;
+  const heatmap = (completeRes as Record<string, unknown>)['heatmap'];
+  if (!heatmap || typeof heatmap !== 'object') return null;
+  const block = pickProtocolBlock(heatmap as Record<string, unknown>, protocol);
+  return block && typeof block === 'object' ? (block as Record<string, unknown>) : null;
+}
+
+export type HeatmapLegacyMapKey =
+  | 'sinrMap'
+  | 'rsrpMap'
+  | 'dlThroughputMap'
+  | 'ulThroughputMap'
+  | 'coverageMap';
+
+export type HeatmapDistributionModeKey = 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage';
+
+export function heatmapMapKeyForDistributionMode(
+  mode: HeatmapDistributionModeKey
+): HeatmapLegacyMapKey | null {
+  switch (mode) {
+    case 'sinr':
+      return 'sinrMap';
+    case 'rsrp':
+      return 'rsrpMap';
+    case 'dl_rate':
+      return 'dlThroughputMap';
+    case 'ul_rate':
+      return 'ulThroughputMap';
+    case 'coverage':
+      return 'coverageMap';
+    default:
+      return null;
+  }
+}
+
+/** Prefer first floor from task input; fallback `'1'` (v2 getHeatmap floorId key). */
+export function resolvePreferredHeatmapFloorId(completeRes: unknown): string {
+  if (!completeRes || typeof completeRes !== 'object') return '1';
+  const input = (completeRes as Record<string, unknown>)['input'];
+  if (!input || typeof input !== 'object') return '1';
+  const map = (input as Record<string, unknown>)['map'];
+  if (map && typeof map === 'object') {
+    const floorInfo = (map as Record<string, unknown>)['floorInfo'];
+    if (Array.isArray(floorInfo) && floorInfo.length > 0) {
+      const first = floorInfo[0] as Record<string, unknown>;
+      const floorId = first?.['floorId'];
+      if (floorId != null && String(floorId).trim() !== '') {
+        return String(floorId);
+      }
+    }
+  }
+  return '1';
+}
+
+/**
+ * Resolve legacy `raw[x][z]` grid for a protocol + map key.
+ * Priority: `completeRes.heatmap['5G'|'Wi-Fi']` (authoritative getHeatmap) → merged `5GOutput`/`WiFiOutput`.
+ */
+export function resolveProtocolHeatmapLegacyRawMap(
+  completeRes: unknown,
+  protocol: ResultProtocolKey,
+  mapKey: HeatmapLegacyMapKey,
+  preferredFloorId?: string
+): any[][] | null {
+  const floorId = preferredFloorId ?? resolvePreferredHeatmapFloorId(completeRes);
+
+  const heatmapBlock = getProtocolHeatmapBlock(completeRes, protocol);
+  if (heatmapBlock) {
+    const rawV2 =
+      mapKey === 'dlThroughputMap'
+        ? heatmapBlock['dlThroughputMap'] ?? heatmapBlock['throughputMap']
+        : heatmapBlock[mapKey];
+    const fromHeatmap = convertV2PerFloorHeatmapToLegacyRaw(rawV2 as any, floorId);
+    if (fromHeatmap?.length) return fromHeatmap;
+  }
+
+  if (!completeRes || typeof completeRes !== 'object') return null;
+  const src = completeRes as Record<string, unknown>;
+  const outputKey = resolveResultOutputKey(protocol);
+  const mergedOut = src[outputKey];
+  if (mergedOut && typeof mergedOut === 'object') {
+    const mo = mergedOut as Record<string, unknown>;
+    const rawLegacy =
+      mapKey === 'dlThroughputMap'
+        ? mo['throughputMap'] ?? mo['dlThroughputMap']
+        : mo[mapKey];
+    if (Array.isArray(rawLegacy) && rawLegacy.length > 0) {
+      return rawLegacy as any[][];
+    }
+    const converted = convertV2PerFloorHeatmapToLegacyRaw(rawLegacy as any, floorId);
+    if (converted?.length) return converted;
+  }
+
+  return null;
+}
+
+/** UE hover arrays from getHeatmap (`ue.sinr` / `ue.rsrp` / `ue.latency`, index = ueList order). */
+export function getProtocolHeatmapUe(
+  completeRes: unknown,
+  protocol: ResultProtocolKey
+): Record<string, unknown> | null {
+  if (!completeRes || typeof completeRes !== 'object') return null;
+  const src = completeRes as Record<string, unknown>;
+  const outputKey = resolveResultOutputKey(protocol);
+  const fromOutput = src[outputKey];
+  if (fromOutput && typeof fromOutput === 'object' && (fromOutput as Record<string, unknown>)['ue']) {
+    const ue = (fromOutput as Record<string, unknown>)['ue'];
+    return ue && typeof ue === 'object' ? (ue as Record<string, unknown>) : null;
+  }
+  const fromHeatmap = getProtocolHeatmapBlock(completeRes, protocol);
+  const ue = fromHeatmap?.['ue'];
+  return ue && typeof ue === 'object' ? (ue as Record<string, unknown>) : null;
 }
 
 export function resolveAvailableResultProtocols(completeRes: unknown): ResultProtocolKey[] {
@@ -369,6 +488,10 @@ export function mergeHeatmapIntoCompleteCalcResult(completeRes: any, heatmap: an
     const patch = Object.fromEntries(
       Object.entries(legacyMaps).filter(([, value]) => value != null)
     );
+    const ueBlock = protocolHeatmapObj['ue'];
+    if (ueBlock && typeof ueBlock === 'object') {
+      (patch as Record<string, unknown>)['ue'] = ueBlock;
+    }
     if (Object.keys(patch).length === 0) return;
 
     merged[targetKey] = {

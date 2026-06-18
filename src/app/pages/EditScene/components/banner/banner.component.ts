@@ -93,7 +93,14 @@ export class BannerComponent implements OnInit, OnChanges {
     }
 
     if (changes['externalDynamicRange'] && this.externalDynamicRange) {
-      this.applyExternalDynamicRange(this.externalDynamicRange);
+      const r = this.externalDynamicRange;
+      if (
+        Number.isFinite(r.min) &&
+        Number.isFinite(r.max) &&
+        r.min < r.max
+      ) {
+        this.applyExternalDynamicRange(r);
+      }
     }
   }
 

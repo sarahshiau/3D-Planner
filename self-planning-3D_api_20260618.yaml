@@ -108,6 +108,7 @@ paths:
                   enable_opt: 0
                   enable_weak_map: 0
                   enable_networkslice: 1
+                  enable_ray_tracing: 1
                 sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -241,6 +242,7 @@ paths:
       tags:
       - Compute
       summary: 規劃模式 (Planning)
+      description: 'taskId 必填:前端須先 storeTask 取得 taskId 再帶入。缺少或格式錯誤回 422;taskId 內的 userId 與 session 不符回 403。'
       operationId: calculate
       requestBody:
         required: true
@@ -270,6 +272,10 @@ paths:
                 taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -279,6 +285,7 @@ paths:
       tags:
       - Compute
       summary: 模擬模式 (Simulation)
+      description: 'taskId 必填:前端須先 storeTask 取得 taskId 再帶入。缺少或格式錯誤回 422;taskId 內的 userId 與 session 不符回 403。'
       operationId: simulation
       requestBody:
         required: true
@@ -308,6 +315,10 @@ paths:
                 taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -603,12 +614,26 @@ paths:
               schema:
                 type: object
                 properties:
-                  progress:
-                    type: number
-                    description: 0=剛啟動, 20/40/60=各階段, 100=完成, -1=error/timeout
-                    example: 60
+                  pathLoss:
+                    type: object
+                    properties:
+                      progress:
+                        type: number
+                        description: 0=啟動, 20/40/60=各階段, 100=完成, -1=error/timeout
+                        example: 60
+                  rayTracing:
+                    type: object
+                    nullable: true
+                    description: 未啟用 ray tracing 時為 null。progress -1=失敗, 0=pending, 100=完成
+                    properties:
+                      progress:
+                        type: number
+                        example: 100
               example:
-                progress: 60
+                pathLoss:
+                  progress: 60
+                rayTracing:
+                  progress: 100
         '400':
           description: taskId 格式錯誤
           content:
@@ -1693,6 +1718,7 @@ paths:
       tags:
       - Library — Antenna
       summary: 取得單一天線的 pattern 原始資料
+      description: 'default 天線與user本人天線可讀取;他人天線回 403。前端顯示天線場型用,default pattern 的下載限制由前端控管。'
       operationId: getAntennaRawData
       parameters:
       - name: antennaId
@@ -2055,9 +2081,11 @@ paths:
                   $ref: '#/components/schemas/RisMaterial'
               example:
               - id: 1
-                name: metasurface_a
+                name: PIN-diode
+                chineseName: PIN-二極體
               - id: 2
-                name: metasurface_b
+                name: Crystal-Liquid
+                chineseName: 液晶
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2097,6 +2125,7 @@ paths:
       tags:
       - Library — RIS
       summary: 取得單一 RIS 的 profile 清單
+      description: 'default RIS 與user本人 RIS 可讀取;他人 RIS 回 403。'
       operationId: getRisProfiles
       parameters:
       - name: risId
@@ -2133,6 +2162,7 @@ paths:
       tags:
       - Library — RIS
       summary: 取得 RIS profile 原始資料
+      description: 'default RIS 與本人 RIS 可讀取;他人 RIS 回 403。'
       operationId: getRisRawData
       parameters:
       - name: risId
@@ -4851,793 +4881,840 @@ components:
     TaskOutput5GOnly:
       summary: 5G 計算結果
       value:
-        taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
-        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
-        taskName: demo_5g
-        createTime: '2026-05-29 14:30:00'
-        finishTime: '2026-05-29 14:30:22'
-        groupId: 41
-        userId: henry
-        result: 1
+        metadata:
+          taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+          sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+          taskName: demo_5g
+          createTime: '2026-05-29 14:30:00'
+          finishTime: '2026-05-29 14:30:22'
+          groupId: 41
+          userId: henry
+          result: 1
         input: *TaskInput5GOnlyValue
         output:
-          5G:
-            ueThroughput:
-              total:
-                dl: 504.49
-                ul: 202.96
-              perBs:
-                dl:
-                - 504.49
-                ul:
-                - 202.96
-              perUe:
-                dl:
-                - 504.49
-                ul:
-                - 202.96
-            ueConnection:
-              maxConnectionNum: 32
-              ueConnectionPerBs:
-              - 1
-              connectedBsPerUe:
-              - 1
-            chosenBsList:
-              defaultBs:
-              - id: 1
-                txPower: 5
-                params:
-                  dlFrequency: 4850
-                  ulFrequency: 4850
-                  scs: 60
-                  bandwidth: 90
-                  ulMcsTable: 64QAM-table
-                  dlMcsTable: 256QAM-table
-                  ulMimo: 1
-                  dlMimo: 1
-                antenna:
+          pathLoss:
+            5G:
+              ueThroughput:
+                total:
+                  dl: 504.49
+                  ul: 202.96
+                perBs:
+                  dl:
+                  - 504.49
+                  ul:
+                  - 202.96
+                perUe:
+                  dl:
+                  - 504.49
+                  ul:
+                  - 202.96
+              ueConnection:
+                maxConnectionNum: 32
+                ueConnectionPerBs:
+                - 1
+                connectedBsPerUe:
+                - 1
+              chosenBsList:
+                defaultBs:
                 - id: 1
-                  floorId: 1
-                  floorName: 1F
-                  position:
-                  - 22.3
-                  - 44.8
-                  - 5
-                  gain: 0
-                  angle:
-                    theta: 0
-                    phi: 0
-              candidateBs: []
-            chosenRisList:
-              defaultRis: []
-              candidateRis: []
-            evaluationResult:
-              field:
-                sinr:
-                  pr: 0.95
-                  avg: 18.4
-                  goal: achieved
-                  ratio: 0.95
-                snr: null
-                coverage:
-                  value: 0.85
-                  ratio: 0.85
-                  goal: unachieved
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                rsrp:
-                  pr: 0.9
-                  avg: -95.2
-                  goal: achieved
-                  ratio: 0.9
-                rssi: null
-              ue:
-                sinr:
-                  pr: 1
-                  avg: 22.1
-                  goal: null
-                  ratio: null
-                snr: null
-                coverage:
-                  value: 1
-                  ratio: 1
-                  goal: null
-                  pr: 1
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                latency:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-              subfield: []
-            fieldStatisticsAnalysis:
-              avg:
-                coverage: 85
-                coverageSignalStrength: 90
-                coverageSignalQuality: 78.5
-                signalQualityAvg: 18.4
-                signalStrengthAvg: -95.2
-              data:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
+                  txPower: 5
+                  params:
+                    dlFrequency: 4850
+                    ulFrequency: 4850
+                    scs: 60
+                    bandwidth: 90
+                    ulMcsTable: 64QAM-table
+                    dlMcsTable: 256QAM-table
+                    ulMimo: 1
+                    dlMimo: 1
+                  antenna:
+                  - id: 1
+                    floorId: 1
+                    floorName: 1F
+                    position:
+                    - 22.3
+                    - 44.8
+                    - 5
+                    gain: 0
+                    angle:
+                      theta: 0
+                      phi: 0
+                candidateBs: []
+              chosenRisList:
+                defaultRis: []
+                candidateRis: []
+              evaluationResult:
+                field:
+                  sinr:
+                    pr: 0.95
+                    avg: 18.4
+                    goal: achieved
+                    ratio: 0.95
+                  snr: null
+                  coverage:
+                    value: 0.85
+                    ratio: 0.85
+                    goal: unachieved
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  rsrp:
+                    pr: 0.9
+                    avg: -95.2
+                    goal: achieved
+                    ratio: 0.9
+                  rssi: null
+                ue:
+                  sinr:
+                    pr: 1
+                    avg: 22.1
+                    goal: null
+                    ratio: null
+                  snr: null
+                  coverage:
+                    value: 1
+                    ratio: 1
+                    goal: null
+                    pr: 1
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  latency:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                subfield: []
+              fieldStatisticsAnalysis:
+                avg:
                   coverage: 85
                   coverageSignalStrength: 90
                   coverageSignalQuality: 78.5
                   signalQualityAvg: 18.4
                   signalStrengthAvg: -95.2
-            uePerformanceAnalysis:
-            - floorId: 1
-              floorName: 1F
-              ueCount: 1
-              averageSinr: 22.1
-              averageSnr: null
-              averageRsrp: -88.5
-              averageRssi: null
-              coverage: 100
-              avgLatency: null
-            - floorId: -1
-              floorName: Total
-              ueCount: 1
-              averageSinr: 22.1
-              averageSnr: null
-              averageRsrp: -88.5
-              averageRssi: null
-              coverage: 100
-              avgLatency: null
-            bsPerformanceAnalysis:
-              list:
-              - bsId: 1
-                type: default
-                floorId: 1
-                ueCount: 1
-                dlTpt: 504.49
-                ulTpt: 202.96
-                avgDlTpt: 504.49
-                avgUlTpt: 202.96
-              total:
-                ueCount: 1
-                dlTpt: 504.49
-                ulTpt: 202.96
-            energyCost:
-              fieldEnergy: 1
-              fieldCost: 1
-              saveEnergy: 0
-              saveCost: 0
-            slicePerformanceAnalysis:
-              slice: []
-              bs: []
-              ue: []
-            subfieldStatisticsAnalysis: []
-            chartData:
-              layeredModulationCount:
+                data:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    coverage: 85
+                    coverageSignalStrength: 90
+                    coverageSignalQuality: 78.5
+                    signalQualityAvg: 18.4
+                    signalStrengthAvg: -95.2
+              uePerformanceAnalysis:
               - floorId: 1
                 floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 0
-                  - 0
-                  - 200
-              layeredSignalLevelCount:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 0
-                  - 20
-                  - 100
-                  - 80
-                  - 0
-              ueModulationCount:
-              - 0
-              - 0
-              - 0
-              - 1
-              ueSignalLevelCount:
-              - 0
-              - 0
-              - 0
-              - 1
-              - 0
-              - 0
-            optInfo: null
-            unusedRis: []
-          Wi-Fi: null
+                ueCount: 1
+                averageSinr: 22.1
+                averageSnr: null
+                averageRsrp: -88.5
+                averageRssi: null
+                coverage: 100
+                avgLatency: null
+              - floorId: -1
+                floorName: Total
+                ueCount: 1
+                averageSinr: 22.1
+                averageSnr: null
+                averageRsrp: -88.5
+                averageRssi: null
+                coverage: 100
+                avgLatency: null
+              bsPerformanceAnalysis:
+                list:
+                - bsId: 1
+                  type: default
+                  floorId: 1
+                  ueCount: 1
+                  dlTpt: 504.49
+                  ulTpt: 202.96
+                  avgDlTpt: 504.49
+                  avgUlTpt: 202.96
+                total:
+                  ueCount: 1
+                  dlTpt: 504.49
+                  ulTpt: 202.96
+              energyCost:
+                fieldEnergy: 1
+                fieldCost: 1
+                saveEnergy: 0
+                saveCost: 0
+              slicePerformanceAnalysis:
+                slice: []
+                bs: []
+                ue: []
+              subfieldStatisticsAnalysis: []
+              chartData:
+                layeredModulationCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 0
+                    - 0
+                    - 200
+                layeredSignalLevelCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 0
+                    - 20
+                    - 100
+                    - 80
+                    - 0
+                ueModulationCount:
+                - 0
+                - 0
+                - 0
+                - 1
+                ueSignalLevelCount:
+                - 0
+                - 0
+                - 0
+                - 1
+                - 0
+                - 0
+              optInfo: null
+              unusedRis: []
+            Wi-Fi: null
+          rayTracing:
+            statusCode: '200'
+            msg: Sionna RT success
+            error: null
+            summary:
+              txCount: 1
+              rxCount: 1
+              objectCount: 2
+              computeTimeSec: 0.6813
+            paths:
+              pathCount: 6
+              items:
+              - tx: bs_1
+                rx: ue_0
+                gainDb: -68.29
+                delaySec: 1.3e-07
+                points:
+                - [70, 62, 5]
+                - [35, 80, 2]
+              segmentCount: 14
+              segments:
+              - segmentIndex: 0
+                start: [70, 62, 5]
+                end: [35, 80, 2]
+            channel:
+              cir:
+                title: CIR
+                points: 12
+              cfr:
+                title: CFR
+                points: 64
+            images:
+              scene: /image/task_henry_xxx/scene
+              paths: /image/task_henry_xxx/paths
+            imageUrls:
+              scene: http://192.168.145.66:9000/image/task_henry_xxx/scene
+              paths: http://192.168.145.66:9000/image/task_henry_xxx/paths
+            imageUrl: null
+            resultJsonPath: null
     TaskOutputWiFiOnly:
       summary: Wi-Fi 計算結果
       value:
-        taskId: task_henry_b4e058c6-1a2b-3c4d-5e6f-7a8b9c0d1e2f
-        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
-        taskName: demo_wifi
-        createTime: '2026-05-29 14:30:00'
-        finishTime: '2026-05-29 14:30:18'
-        groupId: 42
-        userId: henry
-        result: 1
+        metadata:
+          taskId: task_henry_b4e058c6-1a2b-3c4d-5e6f-7a8b9c0d1e2f
+          sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+          taskName: demo_wifi
+          createTime: '2026-05-29 14:30:00'
+          finishTime: '2026-05-29 14:30:18'
+          groupId: 42
+          userId: henry
+          result: 1
         input: *TaskInputWiFiOnlyValue
         output:
-          5G: null
-          Wi-Fi:
-            ueThroughput:
-              total:
-                dl: 86.4
-                ul: 43.2
-              perBs:
-                dl:
-                - 86.4
-                ul:
-                - 43.2
-              perUe:
-                dl:
-                - 86.4
-                ul:
-                - 43.2
-            ueConnection:
-              maxConnectionNum: 32
-              ueConnectionPerBs:
-              - 1
-              connectedBsPerUe:
-              - 1
-            chosenBsList:
-              defaultBs:
-              - id: 1
-                txPower: 0
-                params:
-                  wifiProtocol: Wi-Fi 6
-                  guardInterval: 0.8us
-                  wifiMimo: 2
-                  frequency: 5180
-                  bandwidth: 80
-                antenna:
-                - id: 5
-                  floorId: 1
-                  floorName: Office
-                  position:
-                  - 15
-                  - 10
-                  - 2.5
-                  gain: 0
-                  angle:
-                    theta: 0
-                    phi: 0
-              candidateBs: []
-            chosenRisList:
-              defaultRis: []
-              candidateRis: []
-            evaluationResult:
-              field:
-                sinr: null
-                snr:
-                  pr: 0.88
-                  avg: 25.3
-                  goal: achieved
-                  ratio: 0.88
-                coverage:
-                  value: 0.72
-                  ratio: 0.72
-                  goal: unachieved
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                rsrp: null
-                rssi:
-                  pr: 0.82
-                  avg: -55.8
-                  goal: achieved
-                  ratio: 0.82
-              ue:
-                sinr: null
-                snr:
-                  pr: 1
-                  avg: 30.2
-                  goal: null
-                  ratio: null
-                coverage:
-                  value: 1
-                  ratio: 1
-                  goal: null
-                  pr: 1
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                latency:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-              subfield: []
-            fieldStatisticsAnalysis:
-              avg:
-                coverage: 72
-                coverageSignalStrength: 65
-                coverageSignalQuality: 60
-                signalQualityAvg: 25.3
-                signalStrengthAvg: -55.8
-              data:
-              - floorId: 1
-                floorName: Office
-                slices:
-                - zValue: 1
+          pathLoss:
+            5G: null
+            Wi-Fi:
+              ueThroughput:
+                total:
+                  dl: 86.4
+                  ul: 43.2
+                perBs:
+                  dl:
+                  - 86.4
+                  ul:
+                  - 43.2
+                perUe:
+                  dl:
+                  - 86.4
+                  ul:
+                  - 43.2
+              ueConnection:
+                maxConnectionNum: 32
+                ueConnectionPerBs:
+                - 1
+                connectedBsPerUe:
+                - 1
+              chosenBsList:
+                defaultBs:
+                - id: 1
+                  txPower: 0
+                  params:
+                    wifiProtocol: Wi-Fi 6
+                    guardInterval: 0.8us
+                    wifiMimo: 2
+                    frequency: 5180
+                    bandwidth: 80
+                  antenna:
+                  - id: 5
+                    floorId: 1
+                    floorName: Office
+                    position:
+                    - 15
+                    - 10
+                    - 2.5
+                    gain: 0
+                    angle:
+                      theta: 0
+                      phi: 0
+                candidateBs: []
+              chosenRisList:
+                defaultRis: []
+                candidateRis: []
+              evaluationResult:
+                field:
+                  sinr: null
+                  snr:
+                    pr: 0.88
+                    avg: 25.3
+                    goal: achieved
+                    ratio: 0.88
+                  coverage:
+                    value: 0.72
+                    ratio: 0.72
+                    goal: unachieved
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  rsrp: null
+                  rssi:
+                    pr: 0.82
+                    avg: -55.8
+                    goal: achieved
+                    ratio: 0.82
+                ue:
+                  sinr: null
+                  snr:
+                    pr: 1
+                    avg: 30.2
+                    goal: null
+                    ratio: null
+                  coverage:
+                    value: 1
+                    ratio: 1
+                    goal: null
+                    pr: 1
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  latency:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                subfield: []
+              fieldStatisticsAnalysis:
+                avg:
                   coverage: 72
                   coverageSignalStrength: 65
                   coverageSignalQuality: 60
                   signalQualityAvg: 25.3
                   signalStrengthAvg: -55.8
-            uePerformanceAnalysis:
-            - floorId: 1
-              floorName: Office
-              ueCount: 1
-              averageSinr: null
-              averageSnr: 30.2
-              averageRsrp: null
-              averageRssi: -48.3
-              coverage: 100
-              avgLatency: null
-            - floorId: -1
-              floorName: Total
-              ueCount: 1
-              averageSinr: null
-              averageSnr: 30.2
-              averageRsrp: null
-              averageRssi: -48.3
-              coverage: 100
-              avgLatency: null
-            bsPerformanceAnalysis:
-              list:
-              - bsId: 1
-                type: default
-                floorId: 1
-                ueCount: 1
-                dlTpt: 86.4
-                ulTpt: 43.2
-                avgDlTpt: 86.4
-                avgUlTpt: 43.2
-              total:
-                ueCount: 1
-                dlTpt: 86.4
-                ulTpt: 43.2
-            energyCost:
-              fieldEnergy: 1
-              fieldCost: 1
-              saveEnergy: 0
-              saveCost: 0
-            slicePerformanceAnalysis:
-              slice: []
-              bs: []
-              ue: []
-            subfieldStatisticsAnalysis: []
-            chartData:
-              layeredModulationCount:
+                data:
+                - floorId: 1
+                  floorName: Office
+                  slices:
+                  - zValue: 1
+                    coverage: 72
+                    coverageSignalStrength: 65
+                    coverageSignalQuality: 60
+                    signalQualityAvg: 25.3
+                    signalStrengthAvg: -55.8
+              uePerformanceAnalysis:
               - floorId: 1
                 floorName: Office
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 0
-                  - 150
-                  - 50
-              layeredSignalLevelCount:
-              - floorId: 1
-                floorName: Office
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 0
-                  - 30
-                  - 90
-                  - 80
-                  - 0
-              ueModulationCount:
-              - 0
-              - 0
-              - 1
-              - 0
-              ueSignalLevelCount:
-              - 0
-              - 0
-              - 0
-              - 1
-              - 0
-              - 0
-            optInfo: null
-            unusedRis: []
+                ueCount: 1
+                averageSinr: null
+                averageSnr: 30.2
+                averageRsrp: null
+                averageRssi: -48.3
+                coverage: 100
+                avgLatency: null
+              - floorId: -1
+                floorName: Total
+                ueCount: 1
+                averageSinr: null
+                averageSnr: 30.2
+                averageRsrp: null
+                averageRssi: -48.3
+                coverage: 100
+                avgLatency: null
+              bsPerformanceAnalysis:
+                list:
+                - bsId: 1
+                  type: default
+                  floorId: 1
+                  ueCount: 1
+                  dlTpt: 86.4
+                  ulTpt: 43.2
+                  avgDlTpt: 86.4
+                  avgUlTpt: 43.2
+                total:
+                  ueCount: 1
+                  dlTpt: 86.4
+                  ulTpt: 43.2
+              energyCost:
+                fieldEnergy: 1
+                fieldCost: 1
+                saveEnergy: 0
+                saveCost: 0
+              slicePerformanceAnalysis:
+                slice: []
+                bs: []
+                ue: []
+              subfieldStatisticsAnalysis: []
+              chartData:
+                layeredModulationCount:
+                - floorId: 1
+                  floorName: Office
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 0
+                    - 150
+                    - 50
+                layeredSignalLevelCount:
+                - floorId: 1
+                  floorName: Office
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 0
+                    - 30
+                    - 90
+                    - 80
+                    - 0
+                ueModulationCount:
+                - 0
+                - 0
+                - 1
+                - 0
+                ueSignalLevelCount:
+                - 0
+                - 0
+                - 0
+                - 1
+                - 0
+                - 0
+              optInfo: null
+              unusedRis: []
+          rayTracing: null
     TaskOutputMultiProtocol:
       summary: 5G + Wi-Fi 混合計算結果
       value:
-        taskId: task_henry_c5d147e7-2a3b-4c5d-6e7f-8a9b0c1d2e3f
-        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
-        taskName: demo_multi
-        createTime: '2026-05-29 14:30:00'
-        finishTime: '2026-05-29 14:30:35'
-        groupId: 43
-        userId: henry
-        result: 1
+        metadata:
+          taskId: task_henry_c5d147e7-2a3b-4c5d-6e7f-8a9b0c1d2e3f
+          sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+          taskName: demo_multi
+          createTime: '2026-05-29 14:30:00'
+          finishTime: '2026-05-29 14:30:35'
+          groupId: 43
+          userId: henry
+          result: 1
         input: *TaskInputMultiProtocolValue
         output:
-          5G:
-            ueThroughput:
-              total:
-                dl: 370.46
-                ul: 169.84
-              perBs:
-                dl:
-                - 370.46
-                ul:
-                - 169.84
-              perUe:
-                dl:
-                - 370.46
-                ul:
-                - 169.84
-            ueConnection:
-              maxConnectionNum: 32
-              ueConnectionPerBs:
-              - 1
-              connectedBsPerUe:
-              - 1
-            chosenBsList:
-              defaultBs:
-              - id: 1
-                txPower: 0
-                params:
-                  dlFrequency: 4850
-                  ulFrequency: 4850
-                  scs: 15
-                  bandwidth: 10
-                  ulMcsTable: 64QAM-table
-                  dlMcsTable: 256QAM-table
-                  ulMimo: 1
-                  dlMimo: 1
-                antenna:
+          pathLoss:
+            5G:
+              ueThroughput:
+                total:
+                  dl: 370.46
+                  ul: 169.84
+                perBs:
+                  dl:
+                  - 370.46
+                  ul:
+                  - 169.84
+                perUe:
+                  dl:
+                  - 370.46
+                  ul:
+                  - 169.84
+              ueConnection:
+                maxConnectionNum: 32
+                ueConnectionPerBs:
+                - 1
+                connectedBsPerUe:
+                - 1
+              chosenBsList:
+                defaultBs:
                 - id: 1
-                  floorId: 1
-                  floorName: 1F
-                  position:
-                  - 32.6
-                  - 75.2
-                  - 5
-                  gain: 0
-                  angle:
-                    theta: 0
-                    phi: 0
-              candidateBs: []
-            chosenRisList:
-              defaultRis: []
-              candidateRis: []
-            evaluationResult:
-              field:
-                sinr:
-                  pr: 0.8
-                  avg: 15.2
-                  goal: unachieved
-                  ratio: 0.8
-                snr: null
-                coverage:
-                  value: 0.62
-                  ratio: 0.62
-                  goal: unachieved
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                rsrp:
-                  pr: 0.75
-                  avg: -102.3
-                  goal: unachieved
-                  ratio: 0.75
-                rssi: null
-              ue:
-                sinr:
-                  pr: 1
-                  avg: 18.5
-                  goal: null
-                  ratio: null
-                snr: null
-                coverage:
-                  value: 1
-                  ratio: 1
-                  goal: null
-                  pr: 1
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                latency:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-              subfield: []
-            fieldStatisticsAnalysis:
-              avg:
-                coverage: 62
-                coverageSignalStrength: 75
-                coverageSignalQuality: 55
-                signalQualityAvg: 15.2
-                signalStrengthAvg: -102.3
-              data:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
+                  txPower: 0
+                  params:
+                    dlFrequency: 4850
+                    ulFrequency: 4850
+                    scs: 15
+                    bandwidth: 10
+                    ulMcsTable: 64QAM-table
+                    dlMcsTable: 256QAM-table
+                    ulMimo: 1
+                    dlMimo: 1
+                  antenna:
+                  - id: 1
+                    floorId: 1
+                    floorName: 1F
+                    position:
+                    - 32.6
+                    - 75.2
+                    - 5
+                    gain: 0
+                    angle:
+                      theta: 0
+                      phi: 0
+                candidateBs: []
+              chosenRisList:
+                defaultRis: []
+                candidateRis: []
+              evaluationResult:
+                field:
+                  sinr:
+                    pr: 0.8
+                    avg: 15.2
+                    goal: unachieved
+                    ratio: 0.8
+                  snr: null
+                  coverage:
+                    value: 0.62
+                    ratio: 0.62
+                    goal: unachieved
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  rsrp:
+                    pr: 0.75
+                    avg: -102.3
+                    goal: unachieved
+                    ratio: 0.75
+                  rssi: null
+                ue:
+                  sinr:
+                    pr: 1
+                    avg: 18.5
+                    goal: null
+                    ratio: null
+                  snr: null
+                  coverage:
+                    value: 1
+                    ratio: 1
+                    goal: null
+                    pr: 1
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  latency:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                subfield: []
+              fieldStatisticsAnalysis:
+                avg:
                   coverage: 62
                   coverageSignalStrength: 75
                   coverageSignalQuality: 55
                   signalQualityAvg: 15.2
                   signalStrengthAvg: -102.3
-            uePerformanceAnalysis:
-            - floorId: 1
-              floorName: 1F
-              ueCount: 1
-              averageSinr: 18.5
-              averageSnr: null
-              averageRsrp: -95.1
-              averageRssi: null
-              coverage: 100
-              avgLatency: null
-            - floorId: -1
-              floorName: Total
-              ueCount: 1
-              averageSinr: 18.5
-              averageSnr: null
-              averageRsrp: -95.1
-              averageRssi: null
-              coverage: 100
-              avgLatency: null
-            bsPerformanceAnalysis:
-              list:
-              - bsId: 1
-                type: default
-                floorId: 1
-                ueCount: 1
-                dlTpt: 370.46
-                ulTpt: 169.84
-                avgDlTpt: 370.46
-                avgUlTpt: 169.84
-              total:
-                ueCount: 1
-                dlTpt: 370.46
-                ulTpt: 169.84
-            energyCost:
-              fieldEnergy: 1
-              fieldCost: 1
-              saveEnergy: 0
-              saveCost: 0
-            slicePerformanceAnalysis:
-              slice: []
-              bs: []
-              ue: []
-            subfieldStatisticsAnalysis: []
-            chartData:
-              layeredModulationCount:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 0
-                  - 50
-                  - 150
-              layeredSignalLevelCount:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 0
-                  - 10
-                  - 40
-                  - 80
-                  - 70
-                  - 0
-              ueModulationCount:
-              - 0
-              - 0
-              - 0
-              - 1
-              ueSignalLevelCount:
-              - 0
-              - 0
-              - 0
-              - 1
-              - 0
-              - 0
-            optInfo: null
-            unusedRis: []
-          Wi-Fi:
-            ueThroughput:
-              total:
-                dl: 54
-                ul: 27
-              perBs:
-                dl:
-                - 54
-                ul:
-                - 27
-              perUe:
-                dl: []
-                ul: []
-            ueConnection:
-              maxConnectionNum: 32
-              ueConnectionPerBs:
-              - 0
-              connectedBsPerUe: []
-            chosenBsList:
-              defaultBs:
-              - id: 1
-                txPower: 0
-                params:
-                  wifiProtocol: Wi-Fi 4
-                  guardInterval: 800ns
-                  wifiMimo: 1
-                  frequency: 2437
-                  bandwidth: 20
-                antenna:
-                - id: 20
-                  floorId: 1
+                data:
+                - floorId: 1
                   floorName: 1F
-                  position:
-                  - 29.7
-                  - 40.7
-                  - 5
-                  gain: 0
-                  angle:
-                    theta: 0
-                    phi: 0
-              candidateBs: []
-            chosenRisList:
-              defaultRis: []
-              candidateRis: []
-            evaluationResult:
-              field:
-                sinr: null
-                snr:
-                  pr: 0.65
-                  avg: 20.5
-                  goal: unachieved
-                  ratio: 0.65
-                coverage:
-                  value: 0.45
-                  ratio: 0.45
-                  goal: unachieved
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                rsrp: null
-                rssi:
-                  pr: 0.6
-                  avg: -62.3
-                  goal: unachieved
-                  ratio: 0.6
-              ue:
-                sinr: null
-                snr: null
-                coverage:
-                  value: 0
-                  ratio: 0
-                  goal: null
-                  pr: 0
-                throughput:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-                latency:
-                  pr: null
-                  avg: null
-                  goal: null
-                  ratio: null
-              subfield: []
-            fieldStatisticsAnalysis:
-              avg:
-                coverage: 45
-                coverageSignalStrength: 40
-                coverageSignalQuality: 35
-                signalQualityAvg: 20.5
-                signalStrengthAvg: -62.3
-              data:
+                  slices:
+                  - zValue: 1
+                    coverage: 62
+                    coverageSignalStrength: 75
+                    coverageSignalQuality: 55
+                    signalQualityAvg: 15.2
+                    signalStrengthAvg: -102.3
+              uePerformanceAnalysis:
               - floorId: 1
                 floorName: 1F
-                slices:
-                - zValue: 1
+                ueCount: 1
+                averageSinr: 18.5
+                averageSnr: null
+                averageRsrp: -95.1
+                averageRssi: null
+                coverage: 100
+                avgLatency: null
+              - floorId: -1
+                floorName: Total
+                ueCount: 1
+                averageSinr: 18.5
+                averageSnr: null
+                averageRsrp: -95.1
+                averageRssi: null
+                coverage: 100
+                avgLatency: null
+              bsPerformanceAnalysis:
+                list:
+                - bsId: 1
+                  type: default
+                  floorId: 1
+                  ueCount: 1
+                  dlTpt: 370.46
+                  ulTpt: 169.84
+                  avgDlTpt: 370.46
+                  avgUlTpt: 169.84
+                total:
+                  ueCount: 1
+                  dlTpt: 370.46
+                  ulTpt: 169.84
+              energyCost:
+                fieldEnergy: 1
+                fieldCost: 1
+                saveEnergy: 0
+                saveCost: 0
+              slicePerformanceAnalysis:
+                slice: []
+                bs: []
+                ue: []
+              subfieldStatisticsAnalysis: []
+              chartData:
+                layeredModulationCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 0
+                    - 50
+                    - 150
+                layeredSignalLevelCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 0
+                    - 10
+                    - 40
+                    - 80
+                    - 70
+                    - 0
+                ueModulationCount:
+                - 0
+                - 0
+                - 0
+                - 1
+                ueSignalLevelCount:
+                - 0
+                - 0
+                - 0
+                - 1
+                - 0
+                - 0
+              optInfo: null
+              unusedRis: []
+            Wi-Fi:
+              ueThroughput:
+                total:
+                  dl: 54
+                  ul: 27
+                perBs:
+                  dl:
+                  - 54
+                  ul:
+                  - 27
+                perUe:
+                  dl: []
+                  ul: []
+              ueConnection:
+                maxConnectionNum: 32
+                ueConnectionPerBs:
+                - 0
+                connectedBsPerUe: []
+              chosenBsList:
+                defaultBs:
+                - id: 1
+                  txPower: 0
+                  params:
+                    wifiProtocol: Wi-Fi 4
+                    guardInterval: 800ns
+                    wifiMimo: 1
+                    frequency: 2437
+                    bandwidth: 20
+                  antenna:
+                  - id: 20
+                    floorId: 1
+                    floorName: 1F
+                    position:
+                    - 29.7
+                    - 40.7
+                    - 5
+                    gain: 0
+                    angle:
+                      theta: 0
+                      phi: 0
+                candidateBs: []
+              chosenRisList:
+                defaultRis: []
+                candidateRis: []
+              evaluationResult:
+                field:
+                  sinr: null
+                  snr:
+                    pr: 0.65
+                    avg: 20.5
+                    goal: unachieved
+                    ratio: 0.65
+                  coverage:
+                    value: 0.45
+                    ratio: 0.45
+                    goal: unachieved
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  rsrp: null
+                  rssi:
+                    pr: 0.6
+                    avg: -62.3
+                    goal: unachieved
+                    ratio: 0.6
+                ue:
+                  sinr: null
+                  snr: null
+                  coverage:
+                    value: 0
+                    ratio: 0
+                    goal: null
+                    pr: 0
+                  throughput:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                  latency:
+                    pr: null
+                    avg: null
+                    goal: null
+                    ratio: null
+                subfield: []
+              fieldStatisticsAnalysis:
+                avg:
                   coverage: 45
                   coverageSignalStrength: 40
                   coverageSignalQuality: 35
                   signalQualityAvg: 20.5
                   signalStrengthAvg: -62.3
-            uePerformanceAnalysis:
-            - floorId: 1
-              floorName: 1F
-              ueCount: 0
-              averageSinr: null
-              averageSnr: null
-              averageRsrp: null
-              averageRssi: null
-              coverage: 0
-              avgLatency: null
-            - floorId: -1
-              floorName: Total
-              ueCount: 0
-              averageSinr: null
-              averageSnr: null
-              averageRsrp: null
-              averageRssi: null
-              coverage: 0
-              avgLatency: null
-            bsPerformanceAnalysis:
-              list:
-              - bsId: 1
-                type: default
-                floorId: 1
-                ueCount: 0
-                dlTpt: 54
-                ulTpt: 27
-                avgDlTpt: 0
-                avgUlTpt: 0
-              total:
-                ueCount: 0
-                dlTpt: 54
-                ulTpt: 27
-            energyCost:
-              fieldEnergy: 1
-              fieldCost: 1
-              saveEnergy: 0
-              saveCost: 0
-            slicePerformanceAnalysis:
-              slice: []
-              bs: []
-              ue: []
-            subfieldStatisticsAnalysis: []
-            chartData:
-              layeredModulationCount:
+                data:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    coverage: 45
+                    coverageSignalStrength: 40
+                    coverageSignalQuality: 35
+                    signalQualityAvg: 20.5
+                    signalStrengthAvg: -62.3
+              uePerformanceAnalysis:
               - floorId: 1
                 floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 50
-                  - 30
-                  - 100
-                  - 20
-              layeredSignalLevelCount:
-              - floorId: 1
-                floorName: 1F
-                slices:
-                - zValue: 1
-                  counts:
-                  - 20
-                  - 30
-                  - 60
-                  - 60
-                  - 30
-                  - 0
-              ueModulationCount: []
-              ueSignalLevelCount: []
-            optInfo: null
-            unusedRis: []
+                ueCount: 0
+                averageSinr: null
+                averageSnr: null
+                averageRsrp: null
+                averageRssi: null
+                coverage: 0
+                avgLatency: null
+              - floorId: -1
+                floorName: Total
+                ueCount: 0
+                averageSinr: null
+                averageSnr: null
+                averageRsrp: null
+                averageRssi: null
+                coverage: 0
+                avgLatency: null
+              bsPerformanceAnalysis:
+                list:
+                - bsId: 1
+                  type: default
+                  floorId: 1
+                  ueCount: 0
+                  dlTpt: 54
+                  ulTpt: 27
+                  avgDlTpt: 0
+                  avgUlTpt: 0
+                total:
+                  ueCount: 0
+                  dlTpt: 54
+                  ulTpt: 27
+              energyCost:
+                fieldEnergy: 1
+                fieldCost: 1
+                saveEnergy: 0
+                saveCost: 0
+              slicePerformanceAnalysis:
+                slice: []
+                bs: []
+                ue: []
+              subfieldStatisticsAnalysis: []
+              chartData:
+                layeredModulationCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 50
+                    - 30
+                    - 100
+                    - 20
+                layeredSignalLevelCount:
+                - floorId: 1
+                  floorName: 1F
+                  slices:
+                  - zValue: 1
+                    counts:
+                    - 20
+                    - 30
+                    - 60
+                    - 60
+                    - 30
+                    - 0
+                ueModulationCount: []
+                ueSignalLevelCount: []
+              optInfo: null
+              unusedRis: []
+          rayTracing: null
   schemas:
     LoginRequest:
       type: object
@@ -5725,6 +5802,13 @@ components:
               - 1
               example: 1
               description: Network slice 權限
+            enable_ray_tracing:
+              type: integer
+              enum:
+              - 0
+              - 1
+              example: 1
+              description: Ray tracing (Sionna) 權限；5G-only
       example:
         license:
           enable_add_delete: 1
@@ -5735,6 +5819,7 @@ components:
           enable_opt: 0
           enable_weak_map: 0
           enable_networkslice: 1
+          enable_ray_tracing: 1
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
     StoreTaskPayload:
       description: '`/storeTask` 專用 payload。`taskId` 依 `action` 有不同規則:
@@ -5806,7 +5891,7 @@ components:
         taskId:
           type: string
           example: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
-          description: 任務 ID。`/simulation` / `/calculate` 可省略;省略時後端自動產生。
+          description: 任務 ID。`/simulation` / `/calculate` 必填(先 storeTask 取得);不存在回 404,非本人回 403。storeTask create 時為 null。
         taskName:
           type: string
           example: demo1_1
@@ -6440,7 +6525,7 @@ components:
         id:
           type: integer
           example: 1
-          description: RIS 業務編號(DB ris_id,default + candidate 合併編號)
+          description: RIS 部署序號(DB ris_index,1-based,default + candidate 合併編號)
         risId:
           type: integer
           example: 2
@@ -6870,47 +6955,55 @@ components:
 
         '
       properties:
-        taskId:
-          type: string
-          example: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
-        sessionId:
-          type: string
-          example: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
-        taskName:
-          type: string
-          example: demo_0327
-        createTime:
-          type: string
-          example: '2026-04-10 15:58:21'
-        finishTime:
-          type: string
-          nullable: true
-          example: '2026-04-10 15:58:22'
-        groupId:
-          type: integer
-          nullable: true
-          example: 41
-        userId:
-          type: string
-          example: henry
-        result:
-          type: integer
-          enum:
-          - 0
-          - 1
-          example: 1
-          description: 0 = 僅設定檔,1 = 有計算結果
+        metadata:
+          type: object
+          properties:
+            taskId:
+              type: string
+              example: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+            sessionId:
+              type: string
+              example: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+            taskName:
+              type: string
+              example: demo_0327
+            createTime:
+              type: string
+              example: '2026-04-10 15:58:21'
+            finishTime:
+              type: string
+              nullable: true
+              example: '2026-04-10 15:58:22'
+            groupId:
+              type: integer
+              nullable: true
+              example: 41
+            userId:
+              type: string
+              example: henry
+            result:
+              type: integer
+              enum:
+              - 0
+              - 1
+              example: 1
+              description: 0 = 僅設定檔,1 = 有計算結果
         input:
           $ref: '#/components/schemas/TaskInputPayload'
         output:
           type: object
           properties:
-            5G:
-              nullable: true
-              $ref: '#/components/schemas/CalcOutputProtocol'
-            Wi-Fi:
-              nullable: true
-              $ref: '#/components/schemas/CalcOutputProtocol'
+            pathLoss:
+              type: object
+              properties:
+                5G:
+                  nullable: true
+                  $ref: '#/components/schemas/CalcOutputProtocol'
+                Wi-Fi:
+                  nullable: true
+                  $ref: '#/components/schemas/CalcOutputProtocol'
+            rayTracing:
+              $ref: '#/components/schemas/RayTracingResult'
     CalcOutputProtocol:
       type: object
       description: 單一 protocol(5G / Wi-Fi)的計算結果。
@@ -7729,13 +7822,115 @@ components:
               type: number
               nullable: true
               example: 0.555556
+    RayTracingResult:
+      type: object
+      nullable: true
+      description: 'Sionna ray tracing 結果(5G-only;未啟用或未執行時為 null)。不含 radioMap(radioMap 在 getHeatmap 的 rayTracing)。'
+      properties:
+        statusCode:
+          type: string
+          nullable: true
+          example: '200'
+        msg:
+          type: string
+          nullable: true
+          example: Sionna RT success
+        error:
+          type: string
+          nullable: true
+        summary:
+          type: object
+          nullable: true
+          properties:
+            txCount: { type: integer, example: 1 }
+            rxCount: { type: integer, example: 1 }
+            objectCount: { type: integer, example: 2 }
+            computeTimeSec: { type: number, example: 0.6813 }
+        paths:
+          type: object
+          nullable: true
+          description: pathCount/segmentCount 由 items/segments 陣列長度推導。
+          properties:
+            pathCount: { type: integer, example: 6 }
+            items:
+              type: array
+              description: 每條傳播路徑(tx/rx/gainDb/delaySec/points 等),原樣轉發 Sionna。
+              items: { type: object }
+            segmentCount: { type: integer, example: 14 }
+            segments:
+              type: array
+              description: 路徑線段(start/end/color 等),供前端 3D 繪製。
+              items: { type: object }
+        channel:
+          type: object
+          nullable: true
+          properties:
+            cir: { type: object, description: Channel impulse response (title/x/y/points) }
+            cfr: { type: object, description: Channel frequency response (title/x/y/points) }
+        images:
+          type: object
+          description: Sionna 產生的圖片相對路徑(radioMap 圖在 getHeatmap)。
+          properties:
+            scene: { type: string, nullable: true, example: /image/task_xxx/scene }
+            paths: { type: string, nullable: true, example: /image/task_xxx/paths }
+        imageUrls:
+          type: object
+          description: images 的可直接存取絕對 URL。
+          properties:
+            scene: { type: string, nullable: true }
+            paths: { type: string, nullable: true }
+        imageUrl:
+          type: string
+          nullable: true
+        resultJsonPath:
+          type: string
+          nullable: true
+    RadioMapSection:
+      type: object
+      description: 單一 radioMap 圖層(rss 或 sinr)。
+      properties:
+        title: { type: string, example: RSS }
+        unit: { type: string, example: dB }
+        shape:
+          type: array
+          items: { type: integer }
+          example: [1, 210, 182]
+        min: { type: number, example: -300 }
+        max: { type: number, example: -41.03 }
+        values:
+          type: array
+          description: '[sliceHeight][x][y] 數值網格(依 shape)。'
+          items:
+            type: array
+    RayTracingHeatmap:
+      type: object
+      nullable: true
+      description: 'Sionna radioMap(5G-only,未執行 ray tracing 時為 null)。'
+      properties:
+        radioMap:
+          type: object
+          properties:
+            rss: { $ref: '#/components/schemas/RadioMapSection' }
+            sinr: { $ref: '#/components/schemas/RadioMapSection' }
+        images:
+          type: object
+          properties:
+            radioMap: { type: string, nullable: true, example: /image/task_xxx/rm }
+        imageUrls:
+          type: object
+          properties:
+            radioMap: { type: string, nullable: true }
     HeatmapPayload:
       type: object
-      description: 'v2 heatmap 獨立 API 回應。外層以 protocol 為 key(`5G` / `Wi-Fi`),未使用的 protocol 為 null。
-
-        詳見 `api-heatmap-payload.md`。
-
-        '
+      description: 'getHeatmap 回應。pathLoss = 經驗 pathloss 引擎(5G / Wi-Fi);rayTracing = Sionna radioMap(5G-only,未執行為 null)。'
+      properties:
+        pathLoss:
+          $ref: '#/components/schemas/HeatmapPathLoss'
+        rayTracing:
+          $ref: '#/components/schemas/RayTracingHeatmap'
+    HeatmapPathLoss:
+      type: object
+      description: '經驗 pathloss 引擎的 heatmap,以 protocol 為 key(5G / Wi-Fi),未使用的 protocol 為 null。詳見 api-heatmap-payload.md。'
       properties:
         5G:
           nullable: true
@@ -8109,6 +8304,11 @@ components:
         name:
           type: string
           example: concrete_wall
+        chineseName:
+          type: string
+          nullable: true
+          example: 水泥牆
+          description: 中文顯示名稱(可為 null)
         decayCoefficient:
           type: number
           example: 12.5
@@ -8121,6 +8321,7 @@ components:
       example:
         id: 1
         name: concrete_wall
+        chineseName: 水泥牆
         decayCoefficient: 12.5
         property: default
         user: default
@@ -8129,6 +8330,8 @@ components:
       description: '新增 Obstacle material。後端固定寫 `is_custom: 1`(user-created resource)。
 
         `property` 不接受 input;此欄位只會出現在 response。
+
+        `chineseName` 不接受 input;後端自動以 name 同值寫入(對齊 legacy 單一輸入框行為)，僅出現在 response。
 
         '
       required:
@@ -8444,10 +8647,16 @@ components:
           example: 1
         name:
           type: string
-          example: metasurface_a
+          example: PIN-diode
+        chineseName:
+          type: string
+          nullable: true
+          example: PIN-二極體
+          description: 中文顯示名稱(可為 null)
       example:
         id: 1
-        name: metasurface_a
+        name: PIN-diode
+        chineseName: PIN-二極體
     Ris:
       type: object
       description: RIS(被動反射面)
@@ -8794,14 +9003,28 @@ components:
             - 0.82
         radiationRaw:
           type: array
+          description: 360 筆 [angle, azimuthCut, elevationCut]，兩切面皆通過主瓣
           items:
-            type: number
+            type: array
+            items:
+              type: number
           example:
-          - 0.95
-          - 0.92
-          - 0.88
-          - 0.85
-          - 0.82
+          - [0, 4785.3, 4785.3]
+          - [1, 4120.7, 4630.2]
+          - [2, 3502.1, 4401.8]
+        mainLobe:
+          type: object
+          description: 偵測到的主瓣方向與強度
+          properties:
+            phi:
+              type: number
+              example: 180
+            theta:
+              type: number
+              example: 27.5
+            magnitude:
+              type: number
+              example: 27620.5
       example:
         risId: 1
         profileId: 1
@@ -8819,11 +9042,13 @@ components:
           - 0.85
           - 0.82
         radiationRaw:
-        - 0.95
-        - 0.92
-        - 0.88
-        - 0.85
-        - 0.82
+        - [0, 4785.3, 4785.3]
+        - [1, 4120.7, 4630.2]
+        - [2, 3502.1, 4401.8]
+        mainLobe:
+          phi: 180
+          theta: 27.5
+          magnitude: 27620.5
     ErrorResponse:
       type: object
       description: '錯誤回應。`msg` 內容根據 endpoint 不同而變化。

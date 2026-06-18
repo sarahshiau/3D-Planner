@@ -10,18 +10,13 @@
     </div>
 
     <div class="modal-body">
-      <div *ngIf="isLoading" class="placeholder">
-        讀取中...
-      </div>
-
-      <div *ngIf="errorMsg" class="placeholder" style="color: #d32f2f;">
-        {{ errorMsg }}
-      </div>
-
-      <div *ngIf="!isLoading && !errorMsg" class="pattern-3d" style="position: relative;">
-        <canvas #patternCanvas class="pattern-canvas" style="width: 100%; height: 400px; display: block;"></canvas>
-        <div class="pattern-loading" *ngIf="isLoading">讀取中...</div>
-        <div class="pattern-error" *ngIf="errorMsg">{{ errorMsg }}</div>
+      <div class="pattern-3d">
+        <div class="ph-title">3D 半邊場型圖（水平角 0~359°，垂直角 0~180°）</div>
+        <div class="ph-box">
+          <canvas #patternCanvas class="pattern-canvas"></canvas>
+          <div class="pattern-loading" *ngIf="isLoading">讀取中...</div>
+          <div class="pattern-error" *ngIf="errorMsg">{{ errorMsg }}</div>
+        </div>
       </div>
     </div>
   </div>

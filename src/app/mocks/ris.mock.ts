@@ -129,8 +129,19 @@ function buildDemoPatternRaw(rows: number, cols: number): RisPatternRaw {
 function buildDemoRadiationRaw(n: number): RisRadiationRawRow[] {
   const out: RisRadiationRawRow[] = [];
   for (let i = 0; i < n; i++) {
-    // [angleIndex, v1, v2]
-    out.push([i, Math.sin(i / 12) * 10, Math.sin(i / 12) * 10]);
+    const azAngle = i;
+    const elAngle = i <= 180 ? i : 0;
+    const az =
+      40 +
+      55 * Math.pow(Math.cos(((azAngle - 180) * Math.PI) / 180), 2) +
+      18 * Math.pow(Math.cos(((azAngle - 60) * Math.PI) / 180), 4);
+    const el =
+      elAngle <= 180
+        ? 40 +
+          55 * Math.pow(Math.cos(((elAngle - 28) * Math.PI) / 180), 2) +
+          15 * Math.pow(Math.cos(((elAngle - 75) * Math.PI) / 180), 4)
+        : 0;
+    out.push([i, az, el]);
   }
   return out;
 }

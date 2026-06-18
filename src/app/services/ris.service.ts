@@ -120,7 +120,7 @@ export class RisService {
    */
   private normalizePatternRaw(api: RisRawDataApi): RisRawDataApi {
     const normalized: Record<string, number[]> = {};
-    const keys = Object.keys(api.patternRaw)
+    const keys = Object.keys(api.patternRaw ?? {})
       .map(k => parseInt(k, 10))
       .sort((a, b) => a - b);
 

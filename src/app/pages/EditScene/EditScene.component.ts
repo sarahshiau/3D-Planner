@@ -144,10 +144,13 @@ import { normalizeBuildingObstacle } from 'src/app/utils/building-obstacle-norma
 import { ViewFilters } from './components/banner/banner.component';
 import { environment } from 'src/environments/environment';
 import {
+  getProtocolHeatmapUe,
+  heatmapMapKeyForDistributionMode,
   mergeHeatmapIntoCompleteCalcResult,
   normalizeCompleteCalcResultResponse,
   pickDefaultResultProtocol,
   resolveAvailableResultProtocols,
+  resolveProtocolHeatmapLegacyRawMap,
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
@@ -1589,6 +1592,34 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return 0;
   }
 
+  /** 依場域設定組裝 mapSource（/api/storeTask、/api/simulation 共用）。 */
+  private buildMapSourcePayload(): Record<string, unknown> | null {
+    const fs = this.fieldSettingsState;
+    const mapMeta = this.committedMapMeta;
+    if (fs.fieldMapSource === 'gis' && mapMeta?.bbox) {
+      return {
+        type: 'gis',
+        gis: {
+          bbox: {
+            minLat: mapMeta.bbox.south,
+            minLon: mapMeta.bbox.west,
+            maxLat: mapMeta.bbox.north,
+            maxLon: mapMeta.bbox.east,
+          },
+          referencePoint: {
+            lat: mapMeta.centerLatitude,
+            lon: mapMeta.centerLongitude,
+          },
+          provider: 'openstreetmap',
+        },
+      };
+    }
+    if (fs.fieldMapSource === 'glb') {
+      return { type: 'glb', glb: { assetId: null, url: null } };
+    }
+    return null;
+  }
+
   /** 組裝 /api/storeTask 用 payload：不帶 mock 假資料，空元件維持空陣列。 */
   private prepareStoreTaskPayload(payload: any, input: BaseTaskPayloadBuilderInput): any {
     const snapshot = this.fieldDomainStore.snapshot;
@@ -1715,26 +1746,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     };
     payload.pathLossModelId = pathLossModelId;
 
-    const mapMeta = this.committedMapMeta;
-    if (fs.fieldMapSource === 'gis' && mapMeta?.bbox) {
-      payload.mapSource = {
-        type: 'gis',
-        gis: {
-          bbox: {
-            minLat: mapMeta.bbox.south,
-            minLon: mapMeta.bbox.west,
-            maxLat: mapMeta.bbox.north,
-            maxLon: mapMeta.bbox.east,
-          },
-          referencePoint: {
-            lat: mapMeta.centerLatitude,
-            lon: mapMeta.centerLongitude,
-          },
-          provider: 'openstreetmap',
-        },
-      };
-    } else if (fs.fieldMapSource === 'glb') {
-      payload.mapSource = { type: 'glb', glb: { assetId: null, url: null } };
+    const mapSource = this.buildMapSourcePayload();
+    if (mapSource) {
+      payload.mapSource = mapSource;
     }
 
     return payload;
@@ -2565,6 +2579,84 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     this.applyPinnedHighlight(owner);
+    this.updateHighlight();
+  }
+
+  private findSceneOwnerByApiBsId(
+    apiId: number,
+    sourceType: 'default' | 'candidate'
+  ): TransformNode | AbstractMesh | null {
+    const input =
+      this.completeCalcResult?.input ??
+      this.lastCompleteCalcResult?.input ??
+      null;
+    if (!input) return null;
+
+    const isCandidate = sourceType === 'candidate';
+    const list = isCandidate
+      ? [
+          ...(Array.isArray(input?.bsList?.candidateBs) ? input.bsList.candidateBs : []),
+          ...(Array.isArray(input?.apList?.candidateAp) ? input.apList.candidateAp : []),
+        ]
+      : [
+          ...(Array.isArray(input?.bsList?.defaultBs) ? input.bsList.defaultBs : []),
+          ...(Array.isArray(input?.apList?.defaultAp) ? input.apList.defaultAp : []),
+        ];
+
+    const hit = list.find((r: any) => Number(r?.id ?? r?.ID) === Number(apiId));
+    if (!hit?.position) return null;
+
+    const pos = this.historyPositionToFloorRow(hit.position);
+    const storeKey = isCandidate ? 'candidateBs' : 'existingBs';
+    const snap = this.fieldDomainStore.snapshot[storeKey] ?? [];
+    const tol = 0.6;
+    const row = snap.find(
+      (r: any) =>
+        Math.abs((Number(r?.x) || 0) - pos.x) < tol &&
+        Math.abs((Number(r?.y) || 0) - pos.y) < tol
+    );
+    if (!row) return null;
+
+    const target = this.getSceneTargetByFieldRow(row);
+    if (!target) return null;
+    return this.resolveSceneObjectOwner(target as any) ?? target;
+  }
+
+  private findSceneOwnerByApiRisId(
+    apiId: number,
+    sourceType: 'default' | 'candidate'
+  ): TransformNode | AbstractMesh | null {
+    const input =
+      this.completeCalcResult?.input ??
+      this.lastCompleteCalcResult?.input ??
+      null;
+    if (!input) return null;
+
+    const isCandidate = sourceType === 'candidate';
+    const list = isCandidate
+      ? (Array.isArray(input?.risList?.candidateRis) ? input.risList.candidateRis : [])
+      : (Array.isArray(input?.risList?.defaultRis) ? input.risList.defaultRis : []);
+
+    const hit = list.find(
+      (r: any) =>
+        Number(r?.risId ?? r?.risID ?? r?.id ?? r?.ID) === Number(apiId)
+    );
+    if (!hit?.position) return null;
+
+    const pos = this.historyPositionToFloorRow(hit.position);
+    const storeKey = isCandidate ? 'candidateRis' : 'intelligentPanels';
+    const snap = this.fieldDomainStore.snapshot[storeKey] ?? [];
+    const tol = 0.6;
+    const row = snap.find(
+      (r: any) =>
+        Math.abs((Number(r?.x) || 0) - pos.x) < tol &&
+        Math.abs((Number(r?.y) || 0) - pos.y) < tol
+    );
+    if (!row) return null;
+
+    const target = this.getSceneTargetByFieldRow(row);
+    if (!target) return null;
+    return this.resolveSceneObjectOwner(target as any) ?? target;
   }
 
   private findSceneOwnerByObjectCardPayload(payload: any): any | null {
@@ -2609,6 +2701,22 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         const target = this.getSceneTargetByFieldRow(row);
         if (target) return this.resolveSceneObjectOwner(target as any) ?? target;
       }
+    }
+
+    if (payload.objectKind === 'bs' && payload.backendId != null) {
+      const byApi = this.findSceneOwnerByApiBsId(
+        Number(payload.backendId),
+        payload.sourceType === 'candidate' ? 'candidate' : 'default'
+      );
+      if (byApi) return byApi;
+    }
+
+    if (payload.objectKind === 'ris' && payload.backendId != null) {
+      const byApi = this.findSceneOwnerByApiRisId(
+        Number(payload.backendId),
+        payload.sourceType === 'candidate' ? 'candidate' : 'default'
+      );
+      if (byApi) return byApi;
     }
 
     return null;
@@ -4474,27 +4582,32 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private extractBackendRangeForMode(
-    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate'
+    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate',
+    protocol: ResultProtocolKey = this.resultProtocol
   ): { min: number; max: number } | null {
     const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
     if (!result) return null;
 
-    let rawMap = this.getBackendHeatmapSourceByMode(result, mode);
-    if (mode === 'sinr' && (!rawMap || rawMap.length === 0)) {
-      rawMap = this.pickLegacySinrRawMapFromResult(result);
-    }
+    const rawMap = this.getBackendHeatmapSourceByMode(result, mode, protocol);
     if (!rawMap?.length) return null;
 
     const extracted = this.extractBackendHeatmapMatrix(rawMap, result);
     if (!extracted) return null;
+    if (!Number.isFinite(extracted.min) || !Number.isFinite(extracted.max)) return null;
+    if (extracted.min === 0 && extracted.max === 0) return null;
+    if (extracted.min === extracted.max) {
+      const pad = Math.abs(extracted.min) > 0 ? Math.abs(extracted.min) * 0.05 : 1;
+      return { min: extracted.min - pad, max: extracted.max + pad };
+    }
     return { min: extracted.min, max: extracted.max };
   }
 
   private resolveCommittedRangeForMode(
-    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate'
+    mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate',
+    protocol: ResultProtocolKey = this.resultProtocol
   ): { min: number; max: number } {
     if (mode === 'sinr') {
-      return this.extractBackendRangeForMode('sinr') ?? { min: 0, max: 0 };
+      return this.extractBackendRangeForMode('sinr', protocol) ?? { min: 0, max: 0 };
     }
     return { ...this.FIXED_RANGE_BY_MODE[mode] };
   }
@@ -4540,16 +4653,23 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // 切換協定：允許抽取範圍同步（讓熱力圖/欄位呈現該協定的實際結果）
     this.allowHeatmapExtractedRangeSync = true;
-    this.resultProtocol = protocol;
-    // 立即隱藏舊 tooltip
+    this.resultProtocol = protocol as ResultProtocolKey;
     this.hideHeatmapTooltip();
     this.clearHeatmapRenderCache();
-    // 清除舊協議的 hover 數據，以便新協議渲染時重新填充
     this.plotlyHoverZ = null;
     this.plotlyHoverMeta = null;
     this.resetCommittedRangesToDefaults();
     this.syncBannerDynamicRangeFromMode(this.distMode);
-    void this.rerenderHeatmapByCurrentControls();
+    void this.rerenderHeatmapByCurrentControlsAndSyncBanner();
+  }
+
+  private async rerenderHeatmapByCurrentControlsAndSyncBanner(): Promise<void> {
+    await this.requestHeatmapRerender('mode');
+    if (this.distMode !== 'coverage') {
+      this.syncBannerDynamicRangeFromMode(this.distMode);
+      this.commitColorbarSnapshotForMode(this.distMode);
+      this.cdr.detectChanges();
+    }
   }
 
   private logHeatmapModeSourceAndRange(
@@ -4651,12 +4771,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     visible: false,
     screenX: 0,
     screenY: 0,
+    tooltipKind: 'heatmap' as 'heatmap' | 'bs' | 'antenna' | 'ue',
     positionX: 0,
+    positionY: 0,
     positionZ: 0,
     value: 0,
     unit: 'dB',
     valueLabel: '訊號強度',
     connectionTarget: '',
+    objectName: '',
+    txPower: null as number | null,
+    txPowerUnit: 'dBm',
+    signalQuality: null as number | null,
+    latency: null as number | null,
   });
 
   /** @deprecated Legacy mirror for debug helpers; template uses heatmapTooltip signal. */
@@ -14354,7 +14481,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     host.innerHTML = '';
   }
 
-  private showPlotlyHeatmapPlaneAndColorbar(): void {
+  private showHeatmapPlaneOnly(): void {
     if (!this.heatmapPlane && this.scene) {
       const existing = this.scene.getMeshByName('plotly_heatmap_plane');
       if (existing) {
@@ -14365,7 +14492,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (this.heatmapPlane) {
       this.heatmapPlane.setEnabled(true);
     }
+  }
 
+  private showPlotlyHeatmapPlaneAndColorbar(): void {
+    this.showHeatmapPlaneOnly();
     const host = this.plotlyColorbarHostRef?.nativeElement;
     if (host) {
       console.log('[COLORBAR_TRACE][2026-04-02-B] showPlotlyHeatmapPlaneAndColorbar -> show colorbar host', {
@@ -14433,7 +14563,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       }
       min = range.min;
       max = range.max;
-      title = meta.title;
+      title =
+        this.distMode === 'sinr' && this.resultProtocol === 'Wi-Fi' ? 'SNR (dB)' : meta.title;
       colorscale = meta.colorscale;
       if (this.DEBUG_HEATMAP) {
         console.log('[HEATMAP][COLORBAR] fallback to live state', {
@@ -14443,6 +14574,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           unit: meta.unit,
         });
       }
+    }
+
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+      if (this.DEBUG_HEATMAP) {
+        console.warn('[HEATMAP][COLORBAR] skip render: invalid range', { min, max, distMode: this.distMode });
+      }
+      return;
     }
 
     const trace: any = {
@@ -15072,12 +15210,19 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     visible: boolean;
     screenX?: number;
     screenY?: number;
+    tooltipKind?: 'heatmap' | 'bs' | 'antenna' | 'ue';
     positionX?: number;
+    positionY?: number;
     positionZ?: number;
     value?: number;
     unit?: string;
     valueLabel?: string;
     connectionTarget?: string;
+    objectName?: string;
+    txPower?: number | null;
+    txPowerUnit?: string;
+    signalQuality?: number | null;
+    latency?: number | null;
   }): void {
     this.ngZone.run(() => {
       const prev = this.heatmapTooltip();
@@ -15085,12 +15230,20 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         visible: patch.visible,
         screenX: patch.screenX ?? prev.screenX,
         screenY: patch.screenY ?? prev.screenY,
+        tooltipKind: patch.tooltipKind ?? prev.tooltipKind,
         positionX: patch.positionX ?? prev.positionX,
+        positionY: patch.positionY ?? prev.positionY,
         positionZ: patch.positionZ ?? prev.positionZ,
         value: patch.value ?? prev.value,
         unit: patch.unit ?? prev.unit,
         valueLabel: patch.valueLabel ?? prev.valueLabel,
         connectionTarget: patch.connectionTarget ?? prev.connectionTarget,
+        objectName: patch.objectName ?? prev.objectName,
+        txPower: patch.txPower !== undefined ? patch.txPower : prev.txPower,
+        txPowerUnit: patch.txPowerUnit ?? prev.txPowerUnit,
+        signalQuality:
+          patch.signalQuality !== undefined ? patch.signalQuality : prev.signalQuality,
+        latency: patch.latency !== undefined ? patch.latency : prev.latency,
       };
       this.heatmapTooltip.set(next);
       this.cdr.detectChanges();
@@ -15177,6 +15330,200 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     };
   }
 
+  private isHeatmapPlaneMesh(mesh: AbstractMesh | null | undefined): boolean {
+    if (!mesh) return false;
+    const meshName = String(mesh.name ?? '');
+    if (meshName === 'plotly_heatmap_plane' || meshName.includes('plotly_heatmap_plane')) {
+      return true;
+    }
+    return (mesh as any)?.metadata?.type === 'heatmap';
+  }
+
+  private pickSceneObjectForHeatmapTooltip(scene: Scene): {
+    kind: 'bs' | 'antenna' | 'ue';
+    owner: TransformNode | AbstractMesh;
+    pickedMesh: AbstractMesh;
+  } | null {
+    const pick = scene.pick(scene.pointerX, scene.pointerY, (mesh) => {
+      if (!mesh?.isPickable) return false;
+      if (this.isHeatmapPlaneMesh(mesh)) return false;
+      const meta = (mesh as any)?.metadata ?? {};
+      const t = meta.type;
+      return t === 'antenna' || t === 'terminal';
+    });
+
+    const pickedMesh = pick?.pickedMesh as AbstractMesh | undefined;
+    if (!pickedMesh) return null;
+
+    const owner =
+      this.resolveSceneObjectOwner(pickedMesh as any) ??
+      this.findContextOwnerViaParentWalk(pickedMesh, 6);
+    if (!owner) return null;
+
+    const meta = (pickedMesh as any)?.metadata ?? {};
+    const type = meta.type;
+    if (type === 'terminal') {
+      return { kind: 'ue', owner, pickedMesh };
+    }
+    if (type === 'antenna') {
+      const isChildAntenna =
+        owner !== pickedMesh &&
+        pickedMesh !== owner &&
+        (owner as any)?.metadata?.type === 'antenna';
+      return { kind: isChildAntenna ? 'antenna' : 'bs', owner, pickedMesh };
+    }
+    return null;
+  }
+
+  private resolveUeIndexFromSceneOwner(owner: TransformNode | AbstractMesh): number {
+    const fieldRowId = (owner as any)?.metadata?.fieldRowId;
+    const input = this.completeCalcResult?.input ?? this.lastCompleteCalcResult?.input;
+    const ueList = Array.isArray(input?.ueList) ? input.ueList : [];
+    if (!ueList.length) return -1;
+
+    if (fieldRowId) {
+      const storeRow = this.fieldDomainStore.snapshot.ueList?.find((r) => r.id === fieldRowId);
+      const apiId = storeRow ? Number((storeRow as any)?.seq ?? (storeRow as any)?.apiId) : NaN;
+      if (Number.isFinite(apiId)) {
+        const idx = ueList.findIndex((u: any) => Number(u?.id ?? u?.ID) === apiId);
+        if (idx >= 0) return idx;
+      }
+    }
+
+    const pos = owner.getAbsolutePosition?.() ?? (owner as any).position;
+    if (!pos) return -1;
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    ueList.forEach((ue: any, idx: number) => {
+      const world = this.historyPositionToFloorRow(ue?.position).world;
+      const dx = world.x - pos.x;
+      const dz = world.z - pos.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = idx;
+      }
+    });
+    return bestDist <= 2 ? bestIdx : -1;
+  }
+
+  private readHeatmapUeMetric(
+    ueData: Record<string, unknown> | null,
+    key: 'sinr' | 'rsrp' | 'latency',
+    index: number
+  ): number | null {
+    if (!ueData || index < 0) return null;
+    const arr = ueData[key];
+    if (!Array.isArray(arr) || index >= arr.length) return null;
+    const v = arr[index];
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const num = Number(v);
+    if (key === 'sinr' && Math.abs(num + 1.889) < 0.01) return null;
+    if (key === 'rsrp' && Math.abs(num + 140) < 0.01) return null;
+    return num;
+  }
+
+  private resolveBsTxPowerFromOwner(owner: TransformNode | AbstractMesh): number | null {
+    const fieldRowId = (owner as any)?.metadata?.fieldRowId;
+    if (fieldRowId) {
+      const row =
+        this.fieldDomainStore.snapshot.existingBs?.find((r) => r.id === fieldRowId) ??
+        this.fieldDomainStore.snapshot.candidateBs?.find((r) => r.id === fieldRowId);
+      if (row) {
+        const p =
+          (row as any)?.txPower ??
+          (row as any)?.radioConfig?.txPower ??
+          (row as any)?.params?.txPower;
+        const n = Number(p);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+
+    const pos = owner.getAbsolutePosition?.() ?? (owner as any).position;
+    const input = this.completeCalcResult?.input ?? this.lastCompleteCalcResult?.input;
+    if (!pos || !input) return null;
+
+    const lists = [
+      ...(Array.isArray(input?.bsList?.defaultBs) ? input.bsList.defaultBs : []),
+      ...(Array.isArray(input?.apList?.defaultAp) ? input.apList.defaultAp : []),
+    ];
+    let best: number | null = null;
+    let bestDist = Infinity;
+    for (const bs of lists) {
+      const world = this.historyPositionToFloorRow(bs?.position).world;
+      const dx = world.x - pos.x;
+      const dz = world.z - pos.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d < bestDist) {
+        bestDist = d;
+        const p = Number(bs?.params?.txPower ?? bs?.txPower);
+        best = Number.isFinite(p) ? p : null;
+      }
+    }
+    return bestDist <= 2 ? best : null;
+  }
+
+  private buildObjectHeatmapTooltip(
+    hit: { kind: 'bs' | 'antenna' | 'ue'; owner: TransformNode | AbstractMesh; pickedMesh: AbstractMesh },
+    screen: { x: number; y: number }
+  ): void {
+    const abs =
+      hit.owner.getAbsolutePosition?.() ??
+      (hit.pickedMesh.getAbsolutePosition?.() ?? (hit.owner as any).position);
+    const x = Math.round((abs?.x ?? 0) * 100) / 100;
+    const y = Math.round((abs?.y ?? 0) * 100) / 100;
+    const z = Math.round((abs?.z ?? 0) * 100) / 100;
+
+    if (hit.kind === 'ue') {
+      const ueIdx = this.resolveUeIndexFromSceneOwner(hit.owner);
+      const ueData = this.getActiveProtocolHeatmapUe();
+      const isWifi = this.resultProtocol === 'Wi-Fi';
+      const quality = this.readHeatmapUeMetric(ueData, 'sinr', ueIdx);
+      const latencySec = this.readHeatmapUeMetric(ueData, 'latency', ueIdx);
+      const latencyMs =
+        latencySec != null ? (latencySec < 20 ? latencySec * 1000 : latencySec) : null;
+
+      this.pushHeatmapTooltip({
+        visible: true,
+        screenX: screen.x,
+        screenY: screen.y,
+        tooltipKind: 'ue',
+        objectName: `終端 ${ueIdx >= 0 ? ueIdx + 1 : ''}`.trim(),
+        positionX: x,
+        positionY: y,
+        positionZ: z,
+        signalQuality: quality,
+        latency: latencyMs,
+        unit: 'dB',
+        valueLabel: isWifi ? '訊號品質(SNR)' : '訊號品質(SINR)',
+        value: 0,
+        connectionTarget: '',
+        txPower: null,
+      });
+      return;
+    }
+
+    const txPower = this.resolveBsTxPowerFromOwner(hit.owner);
+    this.pushHeatmapTooltip({
+      visible: true,
+      screenX: screen.x,
+      screenY: screen.y,
+      tooltipKind: hit.kind,
+      objectName: hit.kind === 'antenna' ? '天線' : '基站',
+      positionX: x,
+      positionY: y,
+      positionZ: z,
+      txPower,
+      txPowerUnit: 'dBm',
+      unit: '',
+      valueLabel: '',
+      value: 0,
+      connectionTarget: '',
+      signalQuality: null,
+      latency: null,
+    });
+  }
+
   // ===== [PLOTLY_HEATMAP:POINTER_TRACKING] =====
   // Purpose: Hover tooltip on baked PNG heatmap plane (world -> grid -> z[][])
   private setupPlotlyHeatmapPointerTracking(): void {
@@ -15191,6 +15538,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
       if (!this.isSimulationDone || this.isEditMode()) {
         this.hideHeatmapTooltip();
+        return;
+      }
+
+      const ev = pointerInfo.event as PointerEvent;
+      const screen = this.buildHeatmapTooltipScreenPos(ev.clientX, ev.clientY);
+
+      const objectHit = this.pickSceneObjectForHeatmapTooltip(scene);
+      if (objectHit) {
+        this.buildObjectHeatmapTooltip(objectHit, screen);
         return;
       }
 
@@ -15221,8 +15577,6 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const { value } = sample;
       this.plotlyLastHoverGridIndex = sample.linearIndex;
 
-      const ev = pointerInfo.event as PointerEvent;
-      const screen = this.buildHeatmapTooltipScreenPos(ev.clientX, ev.clientY);
       const valueLabel = this.getTooltipValueLabelByMode(this.distMode);
 
       let connectionTarget = '';
@@ -15240,12 +15594,18 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         visible: true,
         screenX: screen.x,
         screenY: screen.y,
+        tooltipKind: 'heatmap',
         positionX: Math.round(world.x * 100) / 100,
+        positionY: meta.sliceY ?? this.plotlyHeatmapSliceHeight,
         positionZ: Math.round(world.z * 100) / 100,
         value,
         unit: this.plotlyHoverUnit,
         valueLabel,
         connectionTarget,
+        objectName: '',
+        txPower: null,
+        signalQuality: null,
+        latency: null,
       });
     });
 
@@ -15268,9 +15628,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private getTooltipValueLabelByMode(mode: string): string {
-    if (mode === 'sinr') return '訊號品質';
+    if (mode === 'sinr') {
+      return this.resultProtocol === 'Wi-Fi' ? '訊號品質(SNR)' : '訊號品質(SINR)';
+    }
     if (mode === 'coverage') return '覆蓋狀態';
     if (mode === 'ul_rate' || mode === 'dl_rate') return '傳輸速率';
+    if (mode === 'rsrp') {
+      return this.resultProtocol === 'Wi-Fi' ? '訊號強度(RSSI)' : '訊號強度(RSRP)';
+    }
     return '訊號強度';
   }
 
@@ -17851,19 +18216,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
 
-  // Legacy sinr raw grid resolution (same ?? chain as pre-Phase-3 sinr extractor).
+  // Legacy sinr raw grid resolution — always via getHeatmap protocol block first.
   private pickLegacySinrRawMapFromResult(result: any): any[][] | null {
-    const protocolOut = this.getActiveProtocolOutput(result);
-    const raw =
-      protocolOut?.sinrMap ??
-      protocolOut?.evaluationResult?.sinrMap ??
-      result?.output?.sinrMap ??
-      result?.sinrMap ??
-      result?.output?.evaluationResult?.sinrMap;
-    if (!Array.isArray(raw) || raw.length === 0) {
-      return null;
-    }
-    return raw as any[][];
+    return resolveProtocolHeatmapLegacyRawMap(result, this.resultProtocol, 'sinrMap');
   }
 
   private parseBackendZValues(raw: unknown): number[] {
@@ -18364,45 +18719,34 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   // Backend 2D map for `mode` from completeCalcResult (Phase 2: selection only).
   private getBackendHeatmapSourceByMode(
     result: any,
-    mode: DistributionMode
+    mode: DistributionMode,
+    protocol: ResultProtocolKey = this.resultProtocol
   ): any[][] | null {
-    const protocolOut = this.getActiveProtocolOutput(result);
-    const outputKey = this.getActiveResultOutputKey();
-    let source: any = null;
-    let sourceName = '';
-
-    switch (mode) {
-      case 'sinr':
-        source = protocolOut?.sinrMap;
-        sourceName = `${outputKey}.sinrMap`;
-        break;
-      case 'rsrp':
-        source = protocolOut?.rsrpMap;
-        sourceName = `${outputKey}.rsrpMap`;
-        break;
-      case 'dl_rate':
-        source = protocolOut?.throughputMap ?? protocolOut?.dlThroughputMap;
-        sourceName = `${outputKey}.throughputMap`;
-        break;
-      case 'ul_rate':
-        source = protocolOut?.ulThroughputMap;
-        sourceName = `${outputKey}.ulThroughputMap`;
-        break;
-      case 'coverage':
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'coverage', note: 'Phase 2: not wired yet' }); }
-        return null;
-      default:
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'unknown' }); }
-        return null;
-    }
-
-    const hasSource = Array.isArray(source) && source.length > 0;
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource, sourceName }); }
-
-    if (!hasSource) {
+    const mapKey = heatmapMapKeyForDistributionMode(mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage');
+    if (!mapKey) {
+      if (this.DEBUG_HEATMAP) {
+        console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'coverage-or-unknown' });
+      }
       return null;
     }
-    return source as any[][];
+
+    const raw = resolveProtocolHeatmapLegacyRawMap(result, protocol, mapKey);
+    const hasSource = Array.isArray(raw) && raw.length > 0;
+    if (this.DEBUG_HEATMAP) {
+      console.log('[HEATMAP][SOURCE_SELECTOR]', {
+        mode,
+        protocol,
+        hasSource,
+        sourceName: hasSource ? `heatmap.${protocol}.${mapKey}` : `missing:${protocol}.${mapKey}`,
+      });
+    }
+    return hasSource ? raw : null;
+  }
+
+  private getActiveProtocolHeatmapUe(): Record<string, unknown> | null {
+    const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    if (!result) return null;
+    return getProtocolHeatmapUe(result, this.resultProtocol);
   }
 
   private hasPerHeightValuesInCellArray(source: any): boolean {
@@ -18470,11 +18814,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (!meta || !range) {
       return null;
     }
+    const title =
+      mode === 'sinr' && this.resultProtocol === 'Wi-Fi' ? 'SNR (dB)' : meta.title;
     return {
       mode,
       min: range.min,
       max: range.max,
-      title: meta.title,
+      title,
       unit: meta.unit,
       colorscale: meta.colorscale,
     };
@@ -18486,13 +18832,31 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.renderPlotlyColorbar();
       return;
     }
+
+    if (
+      mode === 'sinr' &&
+      (this.committedRangeByMode.sinr.min >= this.committedRangeByMode.sinr.max)
+    ) {
+      const extracted = this.extractBackendRangeForMode('sinr', this.resultProtocol);
+      if (extracted && extracted.min < extracted.max) {
+        this.committedRangeByMode.sinr = extracted;
+        if (this.distMode === 'sinr') {
+          this.bannerDynamicRange = { ...extracted };
+        }
+      }
+    }
+
     const snap = this.buildColorbarStateForMode(mode);
-    if (!snap) {
+    if (!snap || snap.min >= snap.max) {
       return;
     }
     this.currentRenderedColorbarState = snap;
+    this.heatmapMinValue = snap.min;
+    this.heatmapMaxValue = snap.max;
+    this.bannerDynamicRange = { min: snap.min, max: snap.max };
     if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][COLORBAR] snapshot updated', { mode: snap.mode, min: snap.min, max: snap.max, unit: snap.unit }); }
     this.renderPlotlyColorbar();
+    this.cdr.detectChanges();
   }
 
   private buildHeatmapCacheKey(mode: DistributionMode): string {
@@ -18554,6 +18918,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (entry.dynamicRange) {
       this.heatmapMinValue = entry.dynamicRange.min;
       this.heatmapMaxValue = entry.dynamicRange.max;
+      if (entry.mode !== 'coverage') {
+        const rangeMode = entry.mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate';
+        this.committedRangeByMode[rangeMode] = {
+          min: entry.dynamicRange.min,
+          max: entry.dynamicRange.max,
+        };
+        this.bannerDynamicRange = {
+          min: entry.dynamicRange.min,
+          max: entry.dynamicRange.max,
+        };
+      }
     }
 
     this.ensureHeatmapPlaneForPlotly(this.floorMesh, entry.sliceY);
@@ -21204,7 +21579,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
     taskId: string,
     sessionId: string
   ): Promise<'completed' | 'fallback_result'> {
-    const maxAttempts = 40;
+    const maxAttempts = 200;
     const intervalMs = 3000;
     const requestTimeoutMs = 10000;
 
@@ -21537,6 +21912,10 @@ private analyzeCompleteCalcResult(completeRes: any): {
         Array.isArray(bfSim.cutHeights) ? bfSim.cutHeights : []
       );
       demoPayload.geographicalNorth = 0;
+      const mapSource = this.buildMapSourcePayload();
+      if (mapSource) {
+        demoPayload.mapSource = mapSource;
+      }
       if (typeof bfSim.rsrpThreshold === 'number') {
         demoPayload.rsrpThreshold = bfSim.rsrpThreshold;
       }

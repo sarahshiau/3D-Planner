@@ -19,6 +19,7 @@ import { SubfieldRow } from 'src/app/models/field-domain.model';
 import type { ObservationAreaCountsVm, SubfieldAnalysisSliceVm, SubfieldAnalysisVm } from 'src/app/models/subfield-analysis.vm';
 import { buildSubfieldAnalysisVms } from 'src/app/builders/subfield-analysis.builder';
 import {
+  getProtocolHeatmapUe,
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
@@ -2907,6 +2908,77 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   // ===== [Phase 6] UE analysis (uePerformanceAnalysis) =====
+  private getHeatmapUeData(): Record<string, unknown> | null {
+    const raw = this.objectRawResult();
+    if (!raw) return null;
+    return getProtocolHeatmapUe(raw, this.resultProtocolSignal());
+  }
+
+  private readHeatmapUeArrayMetric(
+    ueData: Record<string, unknown> | null,
+    key: 'sinr' | 'rsrp' | 'latency',
+    index: number
+  ): number | null {
+    if (!ueData || index < 0) return null;
+    const arr = ueData[key];
+    if (!Array.isArray(arr) || index >= arr.length) return null;
+    const v = arr[index];
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const num = Number(v);
+    if (key === 'sinr' && Math.abs(num + 1.889) < 0.01) return null;
+    if (key === 'rsrp' && Math.abs(num + 140) < 0.01) return null;
+    return num;
+  }
+
+  private buildUeDetailItems(
+    ue: any,
+    index: number,
+    protocol: ResultProtocolKey
+  ): AnalysisInfoItem[] {
+    const ueData = this.getHeatmapUeData();
+    const quality = this.readHeatmapUeArrayMetric(ueData, 'sinr', index);
+    const strength = this.readHeatmapUeArrayMetric(ueData, 'rsrp', index);
+    const latencySec = this.readHeatmapUeArrayMetric(ueData, 'latency', index);
+    const latencyMs =
+      latencySec != null ? (latencySec < 20 ? latencySec * 1000 : latencySec) : null;
+
+    const qualityLabel = protocol === 'Wi-Fi' ? '訊號品質(SNR)' : '訊號品質(SINR)';
+    const strengthLabel = protocol === 'Wi-Fi' ? '訊號強度(RSSI)' : '訊號強度(RSRP)';
+
+    return [
+      {
+        label: qualityLabel,
+        value: quality != null ? this.formatDb(quality, 'dB') : '—',
+      },
+      {
+        label: strengthLabel,
+        value: strength != null ? this.formatDb(strength, 'dBm') : '—',
+      },
+      {
+        label: '延遲',
+        value: latencyMs != null ? this.formatLatencyMs(latencyMs) : '—',
+      },
+    ];
+  }
+
+  readonly ueDetailCards = computed<AnalysisCardVm[]>(() => {
+    const ueList = this.objectInput()?.ueList ?? [];
+    if (!Array.isArray(ueList) || ueList.length === 0) return [];
+
+    const protocol = this.resultProtocolSignal();
+    const ueData = this.getHeatmapUeData();
+    if (!ueData) return [];
+
+    return ueList.map((ue: any, index: number) => {
+      const id = ue?.id ?? ue?.ID ?? index + 1;
+      return {
+        title: `終端 ${id}`,
+        accent: false,
+        items: this.buildUeDetailItems(ue, index, protocol),
+      };
+    });
+  });
+
   readonly ueAnalysisCards = computed<AnalysisCardVm[]>(() => {
     const out = this.resultOutput;
     const protocol = this.resultProtocolSignal();
@@ -2941,7 +3013,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     //   });
     // }
 
-    return cards;
+    return [...cards, ...this.ueDetailCards()];
   });
 
   readonly hasUeAnalysisData = computed<boolean>(() => {

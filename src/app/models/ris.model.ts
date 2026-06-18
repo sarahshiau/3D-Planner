@@ -160,8 +160,10 @@ export interface UpdateRisProfilePayload extends AddRisProfilePayload {
 export type RisPatternRaw = Record<string, number[]>;
 
 /**
- * radiationRaw row format: [angleIndex, value1, value2]
- * Backend currently returns arrays-of-arrays.
+ * radiationRaw row format: [angle, azimuthCut, elevationCut]
+ * - angle: 0..359 (水平角)
+ * - azimuthCut: 水平切面 gain（水平角 = angle 時）
+ * - elevationCut: 垂直切面 gain（垂直角 = angle 時，僅 0..180 有效）
  */
 export type RisRadiationRawRow = [number, number, number];
 
@@ -174,10 +176,17 @@ export interface RisRawDataMeta {
   profileName: string;
 }
 
+export interface RisMainLobe {
+  phi: number;
+  theta: number;
+  magnitude: number;
+}
+
 export interface RisRawDataApi {
   rowElement: number;
   columnElement: number;
   patternRaw: RisPatternRaw;
   radiationRaw: RisRadiationRawRow[];
+  mainLobe?: RisMainLobe;
   meta?: RisRawDataMeta;
 }

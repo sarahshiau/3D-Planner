@@ -1157,19 +1157,52 @@
   class="heatmap-tooltip"
   [style.left.px]="heatmapTooltip().screenX"
   [style.top.px]="heatmapTooltip().screenY">
-  <div class="tooltip-title">單點資訊</div>
+  <div class="tooltip-title">
+    {{ heatmapTooltip().tooltipKind === 'heatmap' ? '單點資訊' : heatmapTooltip().objectName }}
+  </div>
   <div class="tooltip-content">
     <div class="tooltip-row">
-      <span class="label">x,y座標:</span>
-      <span class="value">{{ heatmapTooltip().positionX | number:'1.1-1' }}, {{ heatmapTooltip().positionZ | number:'1.1-1' }}</span>
+      <span class="label">x,y,z座標:</span>
+      <span class="value">
+        {{ heatmapTooltip().positionX | number:'1.1-1' }},
+        {{ heatmapTooltip().positionZ | number:'1.1-1' }},
+        {{ heatmapTooltip().positionY | number:'1.1-1' }}
+      </span>
     </div>
-    <div class="tooltip-row">
-      <span class="label">{{ heatmapTooltip().valueLabel }}{{ heatmapTooltip().unit ? '(' + heatmapTooltip().unit + ')' : '' }}：</span>
-      <span class="value">{{ heatmapTooltip().value | number:'1.2-4' }} {{ heatmapTooltip().unit }}</span>
-    </div>
-    <div class="tooltip-row" *ngIf="heatmapTooltip().connectionTarget">
-      <span class="label">連線對象：</span>
-      <span class="value">{{ heatmapTooltip().connectionTarget }}</span>
-    </div>
+
+    <ng-container *ngIf="heatmapTooltip().tooltipKind === 'ue'">
+      <div class="tooltip-row">
+        <span class="label">訊號品質:</span>
+        <span class="value">
+          {{ heatmapTooltip().signalQuality != null ? (heatmapTooltip().signalQuality | number:'1.2-2') + ' dB' : '—' }}
+        </span>
+      </div>
+      <div class="tooltip-row">
+        <span class="label">延遲:</span>
+        <span class="value">
+          {{ heatmapTooltip().latency != null ? (heatmapTooltip().latency | number:'1.2-2') + ' ms' : '—' }}
+        </span>
+      </div>
+    </ng-container>
+
+    <ng-container *ngIf="heatmapTooltip().tooltipKind === 'bs' || heatmapTooltip().tooltipKind === 'antenna'">
+      <div class="tooltip-row">
+        <span class="label">發射功率:</span>
+        <span class="value">
+          {{ heatmapTooltip().txPower != null ? (heatmapTooltip().txPower | number:'1.1-1') + ' ' + heatmapTooltip().txPowerUnit : '—' }}
+        </span>
+      </div>
+    </ng-container>
+
+    <ng-container *ngIf="heatmapTooltip().tooltipKind === 'heatmap'">
+      <div class="tooltip-row">
+        <span class="label">{{ heatmapTooltip().valueLabel }}{{ heatmapTooltip().unit ? '(' + heatmapTooltip().unit + ')' : '' }}：</span>
+        <span class="value">{{ heatmapTooltip().value | number:'1.2-4' }} {{ heatmapTooltip().unit }}</span>
+      </div>
+      <div class="tooltip-row" *ngIf="heatmapTooltip().connectionTarget">
+        <span class="label">連線對象：</span>
+        <span class="value">{{ heatmapTooltip().connectionTarget }}</span>
+      </div>
+    </ng-container>
   </div>
 </div>
