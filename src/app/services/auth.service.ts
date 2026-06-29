@@ -12,6 +12,7 @@ export type LicenseFlags = {
   enable_opt?: number;
   enable_weak_map?: number;
   enable_networkslice?: number;
+  enable_ray_tracing?: number;
 };
 
 export type LoginRequest = {
@@ -119,6 +120,10 @@ export class AuthService {
     if (type === '5G') return this.hasLicense('enable_cellular');
     if (type === 'WiFi') return this.hasLicense('enable_wifi');
     return this.hasLicense('enable_multi');
+  }
+
+  canUseRayTracing(): boolean {
+    return this.hasLicense('enable_ray_tracing');
   }
 
   private setState(state: AuthState): void {

@@ -13,6 +13,7 @@ import { TaskApiService } from 'src/app/services/task-api.service';
 import { FieldSizeMeters, GlbBoundsService } from 'src/app/services/glb-bounds.service';
 import { environment } from 'src/environments/environment';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
+import { normalizeCompleteCalcResultResponse, resolveTaskOutputMetadata } from 'src/app/utils/result-payload.util';
 
 type ProjectSourceType = 'gis' | 'glb';
 type HistoryTaskItem = {
@@ -252,7 +253,9 @@ export class NewProjectComponent implements OnInit {
       .pipe(take(1))
       .subscribe({
         next: (detail) => {
-          const input = detail?.input ?? {};
+          const normalizedDetail = normalizeCompleteCalcResultResponse(detail);
+          const detailMeta = resolveTaskOutputMetadata(normalizedDetail);
+          const input = normalizedDetail?.input ?? {};
           const map = input?.map ?? {};
           const mapSource = map?.mapSource ?? {};
           const bbox = mapSource?.gis?.bbox ?? {};
@@ -283,7 +286,9 @@ export class NewProjectComponent implements OnInit {
             .filter((v: number) => Number.isFinite(v) && v > 0)
             .slice(0, 3);
 
-          const projectName = String(detail?.taskName ?? row?.taskName ?? '未命名專案');
+          const projectName = String(
+            detailMeta.taskName || normalizedDetail?.taskName || row?.taskName || '未命名專案'
+          );
           this.draft.setProjectName(projectName);
           this.draft.setProjectMeta({
             projectName,
@@ -300,7 +305,10 @@ export class NewProjectComponent implements OnInit {
             cutHeights: safeCutHeights.map((v: number) => String(v)),
           });
 
-          this.draft.setHistoryDetailDraft(detail);
+          this.draft.setHistoryDetailDraft({
+            ...normalizedDetail,
+            taskId: detailMeta.taskId || taskId,
+          });
           this.draft.setCommittedMap({
             provider: 'osm',
             zoom: 17,

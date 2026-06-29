@@ -231,6 +231,12 @@
               [resultProtocolOptions]="resultProtocolOptions"
               (resultProtocolChange)="onResultProtocolChange($event)"
               [externalDynamicRange]="bannerDynamicRange"
+              [showRayTracingOption]="showRayTracingBannerOption"
+              [rayTracingAvailable]="rayTracingResultAvailable"
+              [rayTracingDisabledHint]="rayTracingDisabledHint"
+              [computeEngineMode]="computeEngineMode"
+              [heatmapMode]="heatmapMode"
+              (computeEngineModeChange)="onComputeEngineModeChange($event)"
               [sliceHeight]="sliceHeight"
               [sliceHeightOptions]="sliceHeightOptions"
               (sliceHeightChange)="onSliceHeightChange($event)"
@@ -1097,6 +1103,8 @@
           [analysisSubfields]="analysisSubfields"
           [executionMode]="goalMode"
           [resultProtocol]="resultProtocol"
+          [computeEngineMode]="computeEngineMode"
+          [rayTracingOutput]="rayTracingOutputForPanel"
           (panelChange)="handleRightPanelChange($event)"
           (saveProject)="onRightSidebarSaveProject()"
           (exportProject)="onRightSidebarExportProject()"
@@ -1146,6 +1154,7 @@
   [row]="objectSettingsTarget"
   [zIndexBase]="4200"
   (close)="closeObjectSettings()"
+  (liveChange)="onLiveObjectSettingsChange($event)"
   (confirm)="onConfirmObjectSettings($event)">
 </app-object-settings-modal>
 

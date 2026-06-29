@@ -4,6 +4,7 @@ import { Observable, of, map, tap } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { environment } from 'src/environments/environment';
+import { setObstacleMaterialCatalog } from 'src/app/utils/obstacle-material.util';
 
 export interface ObstacleOption {
   id: number;
@@ -18,6 +19,7 @@ export interface ObstacleOption {
 export class ObstacleMasterService {
   private cache: ObstacleOption[] | null = null;
   private mapById = new Map<number, ObstacleOption>();
+  private mapByName = new Map<string, ObstacleOption>();
 
   constructor(
     private readonly http: HttpClient,
@@ -37,6 +39,12 @@ export class ObstacleMasterService {
       tap((list) => {
         this.cache = list;
         this.mapById = new Map(list.map((o) => [o.id, o]));
+        this.mapByName = new Map(
+          list
+            .filter((o) => String(o.name ?? '').trim())
+            .map((o) => [String(o.name).trim(), o] as const)
+        );
+        setObstacleMaterialCatalog(list);
       })
     );
   }
@@ -46,9 +54,17 @@ export class ObstacleMasterService {
     return this.mapById.get(Number(id)) ?? null;
   }
 
+  public getObstacleByName(name: string | null | undefined): ObstacleOption | null {
+    const key = String(name ?? '').trim();
+    if (!key) return null;
+    return this.mapByName.get(key) ?? null;
+  }
+
   public clearCache(): void {
     this.cache = null;
     this.mapById = new Map();
+    this.mapByName = new Map();
+    setObstacleMaterialCatalog([]);
   }
 
   private normalizeObstacleResponse(resp: any): ObstacleOption[] {

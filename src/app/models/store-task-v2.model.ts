@@ -85,6 +85,16 @@ export type SimulationRequestOptions = {
 
 /** GET /api/completeCalcResult/{taskId}/{sessionId} — TaskOutputPayload. */
 export interface TaskOutputPayload {
+  metadata?: {
+    taskId?: string;
+    sessionId?: string;
+    taskName?: string;
+    result?: 0 | 1;
+    userId?: string;
+    groupId?: number | null;
+    createTime?: string;
+    finishTime?: string | null;
+  };
   taskId?: string;
   sessionId?: string;
   taskName?: string;

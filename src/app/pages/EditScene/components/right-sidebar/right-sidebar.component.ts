@@ -8,6 +8,7 @@ import { environment } from 'src/environments/environment';
 // Import ResultDataService and related types
 import { CommonModule } from '@angular/common';
 import { MatExpansionModule } from '@angular/material/expansion';
+import { NgxEchartsModule } from 'ngx-echarts';
 import { ResultDataService, ResultApiResponse, BsDetail } from 'src/app/services/result-data.service';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import { RisService } from 'src/app/services/ris.service';
@@ -23,6 +24,14 @@ import {
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
+import type { ComputeEngineMode } from '../banner/banner.component';
+import {
+  buildRayCfrChartOption,
+  buildRayChannelChartVm,
+  buildRayCirChartOption,
+  buildRayPathRows,
+  type RayPathRowVm,
+} from 'src/app/utils/ray-tracing-analysis.util';
 import {
   buildObservationAreaCounts,
   finalizeSubfieldAnalysisVm,
@@ -215,7 +224,7 @@ type SettingBsApVm = {
 @Component({
   selector: 'app-right-sidebar',
   standalone: true,
-  imports: [CommonModule, MatExpansionModule],
+  imports: [CommonModule, MatExpansionModule, NgxEchartsModule],
   templateUrl: './right-sidebar.component.html',
   styleUrls: ['./right-sidebar.component.scss'],
 })
@@ -227,6 +236,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   @Input() analysisSubfields: SubfieldRow[] = [];
   @Input() executionMode: 'planning' | 'simulation' | null = null;
   @Input() resultProtocol: ResultProtocolKey = '5G';
+  @Input() computeEngineMode: ComputeEngineMode = 'pathLoss';
+  @Input() rayTracingOutput: Record<string, unknown> | null = null;
   @Output() panelChange = new EventEmitter<RightPanelType>();
   // ===== [RESULT:A-FEATURE] save/export triggers =====
   @Output() saveProject = new EventEmitter<void>();
@@ -249,6 +260,16 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   private readonly DEBUG_RIGHT_SIDEBAR = false;
   private readonly executionModeSignal = signal<'planning' | 'simulation' | null>(null);
   readonly resultProtocolSignal = signal<ResultProtocolKey>('5G');
+  readonly computeEngineModeSignal = signal<ComputeEngineMode>('pathLoss');
+  readonly rayTracingOutputSignal = signal<Record<string, unknown> | null>(null);
+  readonly isRayTracingAnalysis = computed(
+    () => this.computeEngineModeSignal() === 'rayTracing'
+  );
+  readonly rayPathRows = computed<RayPathRowVm[]>(() =>
+    buildRayPathRows(this.rayTracingOutputSignal())
+  );
+  rayCirChartOption: any = null;
+  rayCfrChartOption: any = null;
   readonly isSimulationMode = computed(() => this.executionModeSignal() === 'simulation');
   readonly isSimulationModeEffective = computed(() => {
     const fromExecutionMode = this.executionModeSignal() === 'simulation';
@@ -463,8 +484,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   ];
 
   readonly visibleResultButtons = computed(() => {
-    if (!this.isSimulationModeEffective()) return this.resultButtonsBase;
-    return this.resultButtonsBase.filter(btn => btn.id !== 'result');
+    const buttons = this.resultButtonsBase.map((btn) => {
+      if (btn.id !== 'analysis') return btn;
+      return {
+        ...btn,
+        title: this.isRayTracingAnalysis() ? '射線分析' : '深入分析',
+      };
+    });
+    if (!this.isSimulationModeEffective()) return buttons;
+    return buttons.filter(btn => btn.id !== 'result');
   });
 
   private readonly http = inject(HttpClient);
@@ -475,11 +503,22 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   private readonly risService = inject(RisService);
 
   private getRisModelForId(risID: number): RisApi | null {
-    return this.risService.risApiCatalog.find(r => r.risID === risID) ?? null;
+    const fromCatalog = this.risCatalogById()[risID];
+    if (fromCatalog) return fromCatalog;
+    return (
+      this.risService.risApiCatalog.find(
+        (r) => Number((r as any).risID ?? (r as any).risId) === risID
+      ) ?? null
+    );
+  }
+
+  private resolveRisLibId(row: any): number | null {
+    return this.asFiniteNumber(row?.libRisId ?? row?.risId ?? row?.risID);
   }
 
   readonly pathLossModelListSignal = signal<any[]>([]);
   readonly risProfileByKey = signal<Record<string, any>>({});
+  readonly risCatalogById = signal<Record<number, RisApi>>({});
 
   constructor(public readonly resultService: ResultDataService) {
     effect(() => {
@@ -513,6 +552,31 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
             this.pathLossModelListSignal.set([]);
           },
         });
+    });
+
+    effect(() => {
+      const session =
+        this.settingInput()?.sessionId ??
+        this.settingInput()?.sessionid ??
+        this.objectInput()?.sessionId ??
+        this.objectInput()?.sessionid;
+      if (!session) return;
+
+      this.risService.loadRisListFromApi(session).subscribe({
+        next: (list) => {
+          const map: Record<number, RisApi> = {};
+          for (const item of list ?? []) {
+            const id = this.asFiniteNumber((item as any)?.risID ?? (item as any)?.risId);
+            if (id !== null && id > 0) {
+              map[id] = item;
+            }
+          }
+          this.risCatalogById.set(map);
+        },
+        error: () => {
+          // best-effort catalog for result object panel
+        },
+      });
     });
 
     effect(() => {
@@ -713,6 +777,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   ngOnInit(): void {
     this.analysisSubfieldsSignal.set(this.analysisSubfields ?? []);
     this.resultProtocolSignal.set(this.resultProtocol);
+    this.computeEngineModeSignal.set(this.computeEngineMode);
+    this.rayTracingOutputSignal.set(this.rayTracingOutput);
+    this.rebuildRayTracingCharts();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -721,6 +788,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     }
     if (changes['resultProtocol']) {
       this.resultProtocolSignal.set(this.resultProtocol);
+    }
+    if (changes['computeEngineMode']) {
+      this.computeEngineModeSignal.set(this.computeEngineMode);
+    }
+    if (changes['rayTracingOutput'] || changes['computeEngineMode']) {
+      this.rayTracingOutputSignal.set(this.rayTracingOutput);
+      this.rebuildRayTracingCharts();
     }
     if (changes['analysisSubfields']) {
       this.analysisSubfieldsSignal.set(this.analysisSubfields ?? []);
@@ -838,9 +912,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   private enrichRisRowForDisplay(row: any): any {
-    const risId = this.asFiniteNumber(
-      row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id
-    );
+    const risId = this.resolveRisLibId(row);
     const profileId = this.asFiniteNumber(row?.profileId ?? row?.profileID);
     const model = risId != null ? this.getRisModelForId(risId) : null;
     const profileKey =
@@ -1120,8 +1192,21 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return '—';
   }
 
+  private resolveSettingDuplex(input: any): { isTdd?: boolean; isFdd?: boolean } | null {
+    const defaultBs = input?.bsList?.defaultBs;
+    if (Array.isArray(defaultBs)) {
+      for (const bs of defaultBs) {
+        const duplex = bs?.params?.duplex;
+        if (duplex && (duplex.isTdd != null || duplex.isFdd != null)) {
+          return duplex;
+        }
+      }
+    }
+    return input?.bsSetting?.duplex ?? null;
+  }
+
   private formatDuplexText(input: any): string {
-    const duplex = input?.bsSetting?.duplex;
+    const duplex = this.resolveSettingDuplex(input);
     if (duplex?.isTdd) return 'TDD';
     if (duplex?.isFdd) return 'FDD';
     const legacy = String(input?.duplex ?? '').trim();
@@ -1334,7 +1419,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       case 'result':
         return '規劃結果';
       case 'analysis':
-        return '深入分析';
+        return this.isRayTracingAnalysis() ? '射線分析' : '深入分析';
       case 'object':
         return '場域物件';
       case 'setting':
@@ -1342,6 +1427,36 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       default:
         return '';
     }
+  }
+
+  private rebuildRayTracingCharts(): void {
+    const rt = this.rayTracingOutputSignal();
+    const channel =
+      rt?.['channel'] && typeof rt['channel'] === 'object'
+        ? (rt['channel'] as Record<string, unknown>)
+        : null;
+
+    const cirVm = buildRayChannelChartVm(
+      channel?.['cir'],
+      '時域延遲響應 (CIR)',
+      'Delay (ns)',
+      'Power (dB)'
+    );
+    const cfrVm = buildRayChannelChartVm(
+      channel?.['cfr'],
+      '頻域頻率響應 (CFR)',
+      'Frequency (MHz)',
+      'Magnitude (dB)'
+    );
+
+    this.rayCirChartOption = cirVm ? buildRayCirChartOption(cirVm) : null;
+    this.rayCfrChartOption = cfrVm ? buildRayCfrChartOption(cfrVm) : null;
+  }
+
+  formatRayDelayNs(delayNs: number): string {
+    if (!Number.isFinite(delayNs)) return '—';
+    if (delayNs >= 1000) return `${(delayNs / 1000).toFixed(2)} μs`;
+    return `${delayNs.toFixed(2)} ns`;
   }
 
   // ===== [RESULT:A-FEATURE] Save / Export buttons =====
@@ -2231,7 +2346,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
           null;
         // Attach RIS catalog model data under 'ris' key so risSpecObjects finds it
         // as a fallback without polluting top-level (avoids risName overriding title)
-        const model = rid != null ? this.getRisModelForId(rid) : null;
+        const libRisId = this.resolveRisLibId(row) ?? this.resolveRisLibId(fb);
+        const model = libRisId != null ? this.getRisModelForId(libRisId) : null;
         const fbWithModel = model
           ? { ...(fb ?? {}), ris: { ...model, ...(fb?.ris ?? {}) } }
           : fb;
@@ -2261,7 +2377,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
           (rid != null ? this.findInputCandidateRisByRisId(rid) : null) ??
           input[idx] ??
           null;
-        const model = rid != null ? this.getRisModelForId(rid) : null;
+        const libRisId = this.resolveRisLibId(row) ?? this.resolveRisLibId(fb);
+        const model = libRisId != null ? this.getRisModelForId(libRisId) : null;
         const fbWithModel = model
           ? { ...(fb ?? {}), ris: { ...model, ...(fb?.ris ?? {}) } }
           : fb;

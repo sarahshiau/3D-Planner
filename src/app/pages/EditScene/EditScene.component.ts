@@ -141,19 +141,31 @@ import {
 } from 'src/app/models/existing-bs-defaults.helper';
 import { normalizeBuildingObstacle } from 'src/app/utils/building-obstacle-normalize.helper';
 
-import { ViewFilters } from './components/banner/banner.component';
+import { ViewFilters, type ComputeEngineMode } from './components/banner/banner.component';
 import { environment } from 'src/environments/environment';
 import {
   getProtocolHeatmapUe,
+  getRayTracingOutput,
   heatmapMapKeyForDistributionMode,
+  isRayTracingOutputAvailable,
   mergeHeatmapIntoCompleteCalcResult,
   normalizeCompleteCalcResultResponse,
+  resolveTaskOutputMetadata,
   pickDefaultResultProtocol,
   resolveAvailableResultProtocols,
+  orientHeatmapRawToFieldAxes,
+  parseRayTracingSliceHeightOptions,
   resolveProtocolHeatmapLegacyRawMap,
+  resolveRayTracingHeatmapLegacyRaw,
+  resolveRayTracingSliceIndex,
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
+import {
+  RAY_PATH_PALETTE,
+  extractRayTracingItemPaths,
+  resolveRayPathPaletteIndex,
+} from 'src/app/utils/ray-tracing-analysis.util';
 import type { DynamicRange } from './components/banner/banner.component';
 import {
   buildDefaultPathLossModelForNetwork,
@@ -166,6 +178,12 @@ import {
   ProjectNetworkType,
   toStoreTaskMapProtocol,
 } from 'src/app/utils/default-path-loss-model.util';
+import {
+  OBSTACLE_MATERIAL_DEFAULT_ID_LANDSCAPE,
+  resolveObstacleMaterialFields,
+  resolveObstacleMaterialId,
+} from 'src/app/utils/obstacle-material.util';
+import { ObstacleMasterService } from 'src/app/services/obstacle-master.service';
 
 // 你原本的型別（此處維持）
 export type RightPanelType = 'file' | 'task' | 'field' | null;
@@ -749,6 +767,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   public readonly auth = inject(AuthService);
   private readonly http = inject(HttpClient);
   private readonly modelToolIconService = inject(ModelToolIconService);
+  private readonly obstacleMasterService = inject(ObstacleMasterService);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly ngZone = inject(NgZone);
 
@@ -933,7 +952,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         obstWidth: Number(row.length ?? 0),
         obstHeight: Number(row.height ?? 0),
         angle: Number(row.angle ?? 0),
-        materialId: Number((row as any).materialId ?? 2),
+        materialId: resolveObstacleMaterialId(row, {
+          fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID,
+        }),
         shape: this.resolveObstacleShapeIdForApi(row.shape),
         color: String(row.color ?? '#73805c'),
       }));
@@ -2871,6 +2892,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.objectSettingsTarget = {
       ...row,
+      ...resolveObstacleMaterialFields({
+        materialId: row.materialId,
+        material: row.materialName ?? row.material,
+        materialName: row.materialName ?? row.material,
+        materialDecay: (row as any).materialDecay,
+      }),
       metadata: {
         ...ownerMeta,
         ...targetMeta,
@@ -2889,15 +2916,28 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmObjectSettings(payload: any): void {
-    console.log('[ObjectSettings][confirm]', payload);
+    this.applyObjectSettingsPatch(payload, true);
+  }
+
+  onLiveObjectSettingsChange(payload: any): void {
+    this.applyObjectSettingsPatch(payload, false);
+  }
+
+  private applyObjectSettingsPatch(payload: any, closeModal: boolean): void {
+    console.log('[ObjectSettings][apply]', { closeModal, payload });
 
     const target = this.objectSettingsTarget;
     if (!target) {
-      this.closeObjectSettings();
+      if (closeModal) this.closeObjectSettings();
       return;
     }
-    const sceneTarget = this.getSceneTargetByFieldRow(target);
-    const owner = this.resolveSceneObjectOwner(sceneTarget as any) ?? sceneTarget;
+
+    const materialFields = resolveObstacleMaterialFields({
+      materialId: payload.materialId,
+      material: payload.materialName || target.material,
+      materialName: payload.materialName || target.material,
+      materialDecay: payload.materialDecay,
+    });
     const patch = {
       startHeight: payload.startHeight,
       height: payload.height,
@@ -2911,66 +2951,49 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         y: target.y,
         z: payload.startHeight,
       },
-      material: payload.materialName || target.material,
-      materialId: payload.materialId,
-      materialName: payload.materialName,
-      materialDecay: payload.materialDecay,
+      material: materialFields.material,
+      materialId: materialFields.materialId,
+      materialName: materialFields.materialName,
+      materialDecay: payload.materialDecay ?? materialFields.materialDecay,
     } as any;
 
     let updated = false;
 
-    // 本專案目前只看到 updateObstacle；若未來新增 updateLandscape/updatePrimitive，
-    // 這段可自然擴充。
     if (target.category === 'landscape') {
       if ((this.fieldDomainStore as any).updateLandscape) {
         (this.fieldDomainStore as any).updateLandscape(payload.rowId, patch);
         updated = true;
       }
-    } else {
-      if ((this.fieldDomainStore as any).updatePrimitive) {
-        (this.fieldDomainStore as any).updatePrimitive(payload.rowId, patch);
-        updated = true;
-      }
+    } else if ((this.fieldDomainStore as any).updatePrimitive) {
+      (this.fieldDomainStore as any).updatePrimitive(payload.rowId, patch);
+      updated = true;
     }
 
     if (!updated) {
       this.fieldDomainStore.updateObstacle(payload.rowId, patch);
     }
 
-    console.log('[ObjectSettings][updated]', {
-      rowId: payload.rowId,
-      startHeight: payload.startHeight,
-      height: payload.height,
-      width: payload.width,
-      length: payload.length,
-      angle: payload.angle,
-      shape: payload.shape,
-      color: payload.color,
-      materialId: payload.materialId,
-      materialName: payload.materialName,
-      materialDecay: payload.materialDecay,
-    });
-    const updatedRow = this.fieldDomainStore.snapshot?.obstacles?.find((r: any) => r.id === payload.rowId);
-    console.log('[ObjectSettings][row-after-update]', {
-      rowId: payload.rowId,
-      row: updatedRow
-        ? {
-            x: updatedRow.x,
-            y: updatedRow.y,
-            startHeight: updatedRow.startHeight,
-            width: updatedRow.width,
-            length: updatedRow.length,
-            height: updatedRow.height,
-            angle: updatedRow.angle,
-            material: updatedRow.material,
-            shape: updatedRow.shape,
-            color: updatedRow.color,
-            position: updatedRow.position,
-          }
-        : null,
-    });
+    this.objectSettingsTarget = {
+      ...target,
+      ...patch,
+    };
 
-    this.closeObjectSettings();
+    if (closeModal) {
+      console.log('[ObjectSettings][updated]', {
+        rowId: payload.rowId,
+        startHeight: payload.startHeight,
+        height: payload.height,
+        width: payload.width,
+        length: payload.length,
+        angle: payload.angle,
+        shape: payload.shape,
+        color: payload.color,
+        materialId: materialFields.materialId,
+        materialName: materialFields.materialName,
+        materialDecay: patch.materialDecay,
+      });
+      this.closeObjectSettings();
+    }
   }
 
   private isBuildingObstacle(
@@ -4394,6 +4417,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // Purpose: Keep references to last rendered ray lines for cleanup.
   // =================================
   private __sigRayLineMeshes: Mesh[] = [];
+  private __rayTracingLineMeshes: Mesh[] = [];
 
   // ===== [RIGHT_CLICK_MENU:STATE] =====
   // Purpose: Manage context menu visibility and position
@@ -4495,7 +4519,25 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   resultProtocol: ResultProtocolKey = '5G';
   resultProtocolOptions: ResultProtocolKey[] = ['5G'];
-  bannerDynamicRange: DynamicRange = { min: 0, max: 0 };
+  bannerDynamicRange: DynamicRange = { min: 0, max: 28.9 };
+  computeEngineMode: ComputeEngineMode = 'pathLoss';
+
+  get showRayTracingBannerOption(): boolean {
+    return this.auth.canUseRayTracing();
+  }
+
+  get rayTracingResultAvailable(): boolean {
+    const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    return isRayTracingOutputAvailable(result);
+  }
+
+  get rayTracingDisabledHint(): string {
+    return '此任務無射線追蹤結果';
+  }
+
+  get rayTracingOutputForPanel(): Record<string, unknown> | null {
+    return getRayTracingOutput(this.lastCompleteCalcResult ?? this.completeCalcResult);
+  }
 
   /**
    * 控制「熱力圖抽取到的 backend.min/backend.max」是否要同步回上方欄位
@@ -4504,19 +4546,20 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
    * 訊號品質（sinr）預設使用圖片資料的最小/最大值；其他模式切換時回復固定預設值。
    * 使用者手動按「確認」調整範圍後會關閉同步。
    */
-  private allowHeatmapExtractedRangeSync: boolean = true;
+  private allowHeatmapExtractedRangeSync: boolean = false;
 
   private distMode: DistributionMode = 'sinr';
 
   private readonly FIXED_RANGE_BY_MODE = {
-    rsrp: { min: -120, max: -60 },
+    sinr: { min: 0, max: 28.9 },
+    rsrp: { min: -140, max: -40 },
     ul_rate: { min: 0, max: 200 },
     dl_rate: { min: 0, max: 1000 },
   } as const;
 
   private committedRangeByMode: Record<'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate', { min: number; max: number }> = {
-    rsrp: { min: -120, max: -60 },
-    sinr: { min: 0, max: 0 },
+    sinr: { min: 0, max: 28.9 },
+    rsrp: { min: -140, max: -40 },
     ul_rate: { min: 0, max: 200 },
     dl_rate: { min: 0, max: 1000 },
   };
@@ -4581,6 +4624,16 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return normalizeProjectNetworkType(network) === 'WiFi' ? 'Wi-Fi' : '5G';
   }
 
+  private pickResultProtocolForProject(protocols: ResultProtocolKey[]): ResultProtocolKey {
+    const fromNetwork = this.resultProtocolFromNetworkType(
+      normalizeProjectNetworkType(this.fieldSettingsState.networkType)
+    );
+    if (protocols.includes(fromNetwork)) {
+      return fromNetwork;
+    }
+    return pickDefaultResultProtocol(protocols);
+  }
+
   private extractBackendRangeForMode(
     mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate',
     protocol: ResultProtocolKey = this.resultProtocol
@@ -4604,11 +4657,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private resolveCommittedRangeForMode(
     mode: 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate',
-    protocol: ResultProtocolKey = this.resultProtocol
+    _protocol: ResultProtocolKey = this.resultProtocol
   ): { min: number; max: number } {
-    if (mode === 'sinr') {
-      return this.extractBackendRangeForMode('sinr', protocol) ?? { min: 0, max: 0 };
-    }
     return { ...this.FIXED_RANGE_BY_MODE[mode] };
   }
 
@@ -4651,8 +4701,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (protocol !== '5G' && protocol !== 'Wi-Fi') return;
     if (this.resultProtocol === protocol) return;
 
+    if (this.computeEngineMode === 'rayTracing') {
+      this.computeEngineMode = 'pathLoss';
+      this.clearRayTracingPathMeshes();
+    }
+
     // 切換協定：允許抽取範圍同步（讓熱力圖/欄位呈現該協定的實際結果）
-    this.allowHeatmapExtractedRangeSync = true;
+    this.allowHeatmapExtractedRangeSync = false;
     this.resultProtocol = protocol as ResultProtocolKey;
     this.hideHeatmapTooltip();
     this.clearHeatmapRenderCache();
@@ -4661,6 +4716,126 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.resetCommittedRangesToDefaults();
     this.syncBannerDynamicRangeFromMode(this.distMode);
     void this.rerenderHeatmapByCurrentControlsAndSyncBanner();
+  }
+
+  onComputeEngineModeChange(mode: ComputeEngineMode): void {
+    if (mode === this.computeEngineMode) return;
+    if (mode === 'rayTracing') {
+      if (!this.showRayTracingBannerOption || !this.rayTracingResultAvailable) return;
+    }
+
+    this.computeEngineMode = mode;
+    this.allowHeatmapExtractedRangeSync = false;
+    this.clearHeatmapRenderCache();
+    this.hideHeatmapTooltip();
+    this.plotlyHoverZ = null;
+    this.plotlyHoverMeta = null;
+
+    if (mode === 'rayTracing') {
+      if (this.distMode !== 'sinr' && this.distMode !== 'rsrp') {
+        this.distMode = 'sinr';
+        this.heatmapMode = 'sinr';
+        this.heatmapCurrentMode = 'sinr';
+      }
+      this.renderRayTracingPathsFromResult();
+    } else {
+      this.clearRayTracingPathMeshes();
+    }
+
+    this.resetCommittedRangesToDefaults();
+    this.syncBannerDynamicRangeFromMode(this.distMode);
+
+    const completeRes = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    if (completeRes) {
+      this.sliceHeightOptions = this.parseSliceHeightOptionsFromCompleteCalcResult(completeRes);
+      if (this.sliceHeightOptions.length > 0) {
+        const hasCurrent = this.sliceHeightOptions.some(
+          (h) => Math.abs(h - this.sliceHeight) < 0.05
+        );
+        this.sliceHeight = hasCurrent ? this.sliceHeight : this.sliceHeightOptions[0];
+        this.heatmapSliceHeight = this.sliceHeight;
+      }
+    }
+
+    void this.rerenderHeatmapByCurrentControlsAndSyncBanner();
+  }
+
+  private clearRayTracingPathMeshes(): void {
+    for (const mesh of this.__rayTracingLineMeshes) {
+      try {
+        mesh?.dispose?.(false, true);
+      } catch {}
+    }
+    this.__rayTracingLineMeshes = [];
+  }
+
+  private renderRayTracingPathsFromResult(): void {
+    const scene = this.scene;
+    if (!scene) return;
+
+    this.clearRayTracingPathMeshes();
+
+    const rt = getRayTracingOutput(this.lastCompleteCalcResult ?? this.completeCalcResult);
+    const paths = rt?.['paths'];
+    if (!paths || typeof paths !== 'object') return;
+
+    const pathObj = paths as Record<string, unknown>;
+    const items = Array.isArray(pathObj['items']) ? pathObj['items'] : [];
+    if (items.length === 0) return;
+
+    let renderedCount = 0;
+    items.forEach((raw, itemIdx) => {
+      if (!raw || typeof raw !== 'object') return;
+      const item = raw as Record<string, unknown>;
+      const polylines = extractRayTracingItemPaths([item]);
+      const apiPoints = polylines[0];
+      if (!apiPoints || apiPoints.length < 2) return;
+
+      const scenePoints = apiPoints
+        .map((pt) => this.toHistoryScenePoint(pt))
+        .filter((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z));
+      if (scenePoints.length < 2) return;
+
+      const colorIdx = resolveRayPathPaletteIndex(item, itemIdx);
+      const rgb = RAY_PATH_PALETTE[colorIdx % RAY_PATH_PALETTE.length];
+      const color = new Color3(rgb[0], rgb[1], rgb[2]);
+      const pathIndex = Number(item['pathIndex'] ?? itemIdx);
+
+      try {
+        const line = CreateGreasedLine(
+          `ray_tracing_path_${pathIndex}_${itemIdx}`,
+          { points: scenePoints },
+          scene as any
+        ) as Mesh;
+        const grlMat = (line as any).greasedLineMaterial;
+        if (grlMat) {
+          grlMat.width = 0.35;
+          grlMat.setColor(color);
+        }
+        this.__rayTracingLineMeshes.push(line);
+        renderedCount++;
+      } catch (err) {
+        console.warn('[RayTracing][render path failed]', { itemIdx, pathIndex, err });
+      }
+    });
+
+    if (renderedCount === 0) {
+      console.warn('[RayTracing][paths] no valid items.points polylines');
+      return;
+    }
+
+    const sampleItem = items[0] as Record<string, unknown> | undefined;
+    const samplePoints = sampleItem ? extractRayTracingItemPaths([sampleItem])[0] : null;
+
+    console.log('[RayTracing][paths rendered]', {
+      itemCount: items.length,
+      pathCount: renderedCount,
+      meshCount: this.__rayTracingLineMeshes.length,
+      sampleApiPoint: samplePoints?.[0] ?? null,
+      sampleScenePoint: samplePoints?.[0]
+        ? this.toHistoryScenePoint(samplePoints[0])
+        : null,
+    });
   }
 
   private async rerenderHeatmapByCurrentControlsAndSyncBanner(): Promise<void> {
@@ -4829,6 +5004,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     cellSizeX: number;     // backend resolution per cell, X axis (prioritized over floorWidth/nx)
     cellSizeZ: number;     // backend resolution per cell, Z axis (prioritized over floorDepth/nz)
     sliceY: number;
+    /** Snapshot from last Plotly render (hover UV mapping must match). */
+    plotlyReverseY?: boolean;
+    textureFlipV?: boolean;
   } | null = null;
 
   private plotlyHoverZ: number[][] | null = null;
@@ -4841,7 +5019,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ===== [PLOTLY_HEATMAP:HOVER_DELAY] =====
   private readonly PLOTLY_HOVER_DELAY_MS = 500;
 
-  /** Phase 2: cap Plotly heatmap cell count; full-resolution z stays in plotlyHoverZ / cache. */
+  /** Phase 2: cap Plotly heatmap cell count; plotlyHoverZ matches the display matrix sent to Plotly. */
   private readonly MAX_PLOTLY_HEATMAP_CELLS = 100_000;
 
   private plotlyHoverTimer: any = null;
@@ -7240,6 +7418,9 @@ private __antennaPlaceableSeq = 0;
       target.metadata = {};
     }
     target.metadata.material = row.material;
+    target.metadata.materialId = resolveObstacleMaterialId(row as any, {
+      fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID,
+    });
     const obstacleChildMeshes = target.getChildMeshes ? target.getChildMeshes(false) : [];
     for (const child of obstacleChildMeshes) {
       child.metadata = {
@@ -7250,11 +7431,11 @@ private __antennaPlaceableSeq = 0;
 
     // OSM 建物使用 map 生成時的 mesh 座標；不可套用 primitive 的位移/縮放公式（會導致建物消失）
     if (isOsmBuilding) {
-      target.metadata.materialId = (row as any).materialId ?? this.BUILDING_DEFAULT_MATERIAL_ID;
       console.log('[FieldSceneSync][Building] skip position/scale apply', {
         rowId: row.id,
         mesh: target.name,
         material: row.material,
+        materialId: target.metadata.materialId,
       });
       return;
     }
@@ -7355,6 +7536,8 @@ private __antennaPlaceableSeq = 0;
         angle: row.angle,
       });
     }
+
+    this.applyObstacleColorToScene(target, row.color);
 
     console.log('[FieldSceneSync][Obstacle] applied', {
       rowId: row.id,
@@ -8282,6 +8465,8 @@ private __antennaPlaceableSeq = 0;
         if (mode === 'edit') {
           console.log('[EditScene][B1] mode=edit -> clear signal rays and heatmap');
           this.clearSignalRays();
+          this.clearRayTracingPathMeshes();
+          this.computeEngineMode = 'pathLoss';
           
           // ✅ 清理熱力圖相關資源
           this.isSimulationDone = false;
@@ -8295,6 +8480,11 @@ private __antennaPlaceableSeq = 0;
             this.heatmapTexture.dispose();
             this.heatmapTexture = null;
           }
+
+          this.hidePlotlyColorbarOnly();
+          this.currentRenderedColorbarState = null;
+          this.clearHeatmapRenderCache();
+          this.disposeCoverageOverlay();
           
           this.teardownHeatmapHoverUi();
         }
@@ -8306,6 +8496,9 @@ private __antennaPlaceableSeq = 0;
     console.log('[DEBUG][StoreCheck]', {
       hasStore: !!this.fieldDomainStore,
       obstacleCount: this.fieldDomainStore?.snapshot?.obstacles?.length ?? 0,
+    });
+    void firstValueFrom(this.obstacleMasterService.getObstacles()).catch((err) => {
+      console.warn('[EditScene][ObstacleMaterial] preload failed', err);
     });
     this.ensureAntennaPreloadOnce('ngOnInit');
   }
@@ -9048,16 +9241,22 @@ private __antennaPlaceableSeq = 0;
 
     let meta = this.draft.consumeProjectMeta?.() ?? null;
     let committed = this.draft.consumeCommittedMap?.() ?? null;
-    const historyDetailDraft = this.draft.consumeHistoryDetailDraft?.() ?? null;
+    const historyDetailRaw = this.draft.consumeHistoryDetailDraft?.() ?? null;
+    const historyDetailDraft = historyDetailRaw
+      ? normalizeCompleteCalcResultResponse(historyDetailRaw)
+      : null;
     this.loadedHistoryDetail = historyDetailDraft;
+    const historyMeta = resolveTaskOutputMetadata(historyDetailDraft);
     this.loadedHistorySessionId = String(
-      historyDetailDraft?.sessionId ||
+      historyMeta.sessionId ||
       historyDetailDraft?.input?.taskMeta?.sessionId ||
       historyDetailDraft?.input?.taskMeta?.sessionid ||
       this.auth.getSessionInfo() ||
       ''
     ).trim();
-    this.historyResultAvailable = Number(historyDetailDraft?.result) === 1 && !!historyDetailDraft?.output;
+    this.historyResultAvailable =
+      Number(historyMeta.result ?? historyDetailDraft?.result) === 1 &&
+      !!historyDetailDraft?.output;
 
     if ((!meta || !committed?.bbox) && historyDetailDraft?.input) {
       const restored = this.buildDraftFromHistoryDetail(historyDetailDraft);
@@ -9126,7 +9325,9 @@ private __antennaPlaceableSeq = 0;
 
     this.sceneName = this.fieldSettingsState.projectName || this.sceneName;
     this.lastSavedTaskName = this.resolveCurrentTaskName();
-    this.storedTaskId = String(historyDetailDraft?.taskId ?? '');
+    this.storedTaskId = String(
+      historyMeta.taskId || historyDetailDraft?.taskId || ''
+    );
 
     this.setLoading(true, '載入中...');
 
@@ -11627,6 +11828,20 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     };
   }
 
+  /** Tooltip 顯示：x,y = 場域列座標（左下角為 0,0）；positionY = 高度。 */
+  private heatmapTooltipCoordsFromWorld(
+    worldX: number,
+    worldZ: number,
+    heightY: number
+  ): { positionX: number; positionY: number; positionZ: number } {
+    const local = this.sceneWorldToFloorLocalRow(worldX, worldZ);
+    return {
+      positionX: Math.round(local.x * 100) / 100,
+      positionZ: Math.round(local.y * 100) / 100,
+      positionY: Math.round(heightY * 100) / 100,
+    };
+  }
+
   /** 場域列→場景同步時，若世界座標已一致則跳過，避免重複套用造成跳動/變形 */
   private isScenePosNearTarget(
     target: TransformNode | AbstractMesh,
@@ -12700,7 +12915,11 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
   const obstacleLength = this.roundFieldNum(bounds.sizeX);
   const obstacleWidth = this.roundFieldNum(bounds.sizeZ);
   const angleDeg = this.getObstacleAngleDeg(mesh);
-  const material = this.getDefaultObstacleMaterial('primitive');
+  const defaultMaterialName = this.getDefaultObstacleMaterial('primitive');
+  const materialFields = resolveObstacleMaterialFields(
+    { material: defaultMaterialName, materialName: defaultMaterialName },
+    { fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID }
+  );
   const color = '#73805c';
   
   const obstacleRow = this.fieldDomainStore.addObstacle({
@@ -12711,7 +12930,9 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
     length: obstacleLength,
     width: obstacleWidth,
     angle: angleDeg,
-    material,
+    material: materialFields.material,
+    materialId: materialFields.materialId,
+    materialName: materialFields.materialName,
     shape: k,
     color,
     position: { x: fieldX, y: fieldY, z: startHeight },
@@ -12868,8 +13089,10 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
       const obstacleLength = this.roundFieldNum(bounds.sizeX);
       const obstacleWidth = this.roundFieldNum(bounds.sizeZ);
       const angleDeg = this.getObstacleAngleDeg(owner);
-      // [Patch1][Landscape] Default material for landscape/tree
-      const material = 'Wood';
+      const landscapeMaterialFields = resolveObstacleMaterialFields(
+        { material: 'Wood', materialName: 'Wood' },
+        { fallbackId: OBSTACLE_MATERIAL_DEFAULT_ID_LANDSCAPE }
+      );
       const shape = id || 'landscape';
       const color = '#73805c';
       
@@ -12881,7 +13104,9 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
         length: obstacleLength,
         width: obstacleWidth,
         angle: angleDeg,
-        material,
+        material: landscapeMaterialFields.material,
+        materialId: landscapeMaterialFields.materialId,
+        materialName: landscapeMaterialFields.materialName,
         shape,
         color,
         position: { x: fieldX, y: fieldY, z: startHeight },
@@ -12919,7 +13144,7 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
         x: fieldX,
         y: fieldY,
         scale: finalUniformScale,
-        material,
+        material: landscapeMaterialFields.material,
         children: meshesAfterScale.length,
       });
     })
@@ -13533,6 +13758,45 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
     
     }
 
+    const mapBbox = this.committedMapData?.bbox ?? null;
+    let groundBbox: Record<string, unknown> | null = null;
+    if (ground) {
+      try {
+        ground.computeWorldMatrix(true);
+        const gbb = ground.getBoundingInfo().boundingBox;
+        groundBbox = {
+          minX: Number((gbb.minimumWorld?.x ?? 0).toFixed(4)),
+          maxX: Number((gbb.maximumWorld?.x ?? 0).toFixed(4)),
+          minZ: Number((gbb.minimumWorld?.z ?? 0).toFixed(4)),
+          maxZ: Number((gbb.maximumWorld?.z ?? 0).toFixed(4)),
+          width: Number(((gbb.maximumWorld?.x ?? 0) - (gbb.minimumWorld?.x ?? 0)).toFixed(4)),
+          length: Number(((gbb.maximumWorld?.z ?? 0) - (gbb.minimumWorld?.z ?? 0)).toFixed(4)),
+        };
+      } catch {
+        groundBbox = null;
+      }
+    }
+
+    const buildingFootprints = children.map((m) => {
+      const meta = (m as any).metadata ?? {};
+      const footprintVertices = Array.isArray(meta.footprintVertices) ? meta.footprintVertices : [];
+      return {
+        osmId: meta.osmId ?? m.name,
+        meshName: m.name,
+        baseHeightM: meta.baseHeightM ?? meta.height ?? null,
+        footprint: footprintVertices,
+      };
+    });
+
+    const footprintSummary = {
+      mapBbox,
+      groundBbox,
+      buildingCount: buildingFootprints.length,
+      buildings: buildingFootprints,
+    };
+    console.log('[EditScene][Building][FootprintSummary][JSON]');
+    console.log(JSON.stringify(footprintSummary, null, 2));
+
     console.log('[Phase4.3] empowered committed meshes', {
       groundPickable: !!ground?.isPickable,
       buildingsCount: children.length,
@@ -13980,6 +14244,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
 
   private parseSliceHeightOptionsFromCompleteCalcResult(result: any): number[] {
+    // Ray tracing: values[i] aligns with input.zValue[i] — preserve backend order, no sort/merge.
+    if (this.computeEngineMode === 'rayTracing') {
+      const rtLevels = parseRayTracingSliceHeightOptions(result);
+      if (rtLevels.length > 0) return rtLevels;
+    }
+
     const candidates: number[] = [];
     const activeOut = this.getActiveProtocolOutput(result);
 
@@ -14041,8 +14311,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ? mode
         : 'rsrp';
 
-    // 訊號品質：預設同步圖片 min/max；其他模式：固定預設值
-    this.allowHeatmapExtractedRangeSync = normalizedMode === 'sinr';
+    // 訊號品質／訊號強度：使用固定預設範圍（0~28.9 / -140~-40）
+    this.allowHeatmapExtractedRangeSync = false;
 
     this.distMode = normalizedMode;
     this.heatmapMode = normalizedMode;
@@ -15264,53 +15534,94 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.pushHeatmapTooltip({ visible: false });
   }
 
-  /** Sample heatmap matrix at world XZ with bilinear interpolation for smooth hover values. */
-  private sampleHeatmapValueAtWorld(
+  /** Ground-plane mesh UV (0–1) from world XZ — matches plotly_heatmap_plane UV layout. */
+  private worldXZToHeatmapMeshUv(
     meta: NonNullable<typeof this.plotlyHoverMeta>,
-    zmat: number[][],
     worldX: number,
     worldZ: number
-  ): { i: number; j: number; value: number; linearIndex: number } | null {
+  ): { u: number; v: number } | null {
     const extentX = meta.max.x - meta.min.x;
     const extentZ = meta.max.z - meta.min.z;
     if (!Number.isFinite(extentX) || !Number.isFinite(extentZ) || extentX <= 0 || extentZ <= 0) {
       return null;
     }
+    const u = (worldX - meta.min.x) / extentX;
+    const v = (worldZ - meta.min.z) / extentZ;
+    if (!Number.isFinite(u) || !Number.isFinite(v) || u < 0 || u > 1 || v < 0 || v > 1) {
+      return null;
+    }
+    return { u, v };
+  }
 
-    const rawColCount = Math.max(1, zmat[0]?.length ?? meta.nx);
-    const rawRowCount = Math.max(1, zmat.length || meta.nz);
-    const colMax = rawColCount - 1;
-    const rowMax = rawRowCount - 1;
-    const relX = ((worldX - meta.min.x) / extentX) * colMax;
-    const relZ = ((worldZ - meta.min.z) / extentZ) * rowMax;
+  /**
+   * Map baked-texture mesh UV → z[j][i] continuous indices (inverse of Plotly PNG + flipV chain).
+   *
+   *   meshV  --vScale/vOffset-->  texV (PNG sample coord)
+   *     flipV=true  : texV = 1 - meshV
+   *     flipV=false : texV = meshV
+   *
+   *   texV  --Plotly layout-->  matrix row j
+   *     reverseY=true  : z[0] at PNG top    → j_norm = texV
+   *     reverseY=false : z[0] at PNG bottom → j_norm = 1 - texV
+   */
+  private heatmapMeshUvToMatrixFrac(
+    meshU: number,
+    meshV: number,
+    meta?: NonNullable<typeof this.plotlyHoverMeta> | null
+  ): { colFrac: number; rowFrac: number } {
+    const flipV =
+      meta?.textureFlipV ?? (window as any).__hmFlipV ?? false;
+    const reverseY =
+      meta?.plotlyReverseY ?? (window as any).__hmPlotlyReverseY ?? true;
+    const texV = flipV ? 1 - meshV : meshV;
+    const rowFrac = reverseY ? texV : 1 - texV;
+    return { colFrac: meshU, rowFrac };
+  }
 
-    const rawI = Math.floor(relX);
-    const rawJ = Math.floor(relZ);
+  /** Ray-pick heatmap plane for mesh UV (preferred over analytic ray–plane for hover). */
+  private intersectHeatmapPlaneUv(
+    scene: Scene
+  ): { u: number; v: number; x: number; z: number } | null {
+    const pick = scene.pick(scene.pointerX, scene.pointerY, (mesh) =>
+      this.isHeatmapPlaneMesh(mesh as AbstractMesh)
+    );
+    if (!pick?.hit || !pick.pickedPoint) return null;
+    const uv = pick.getTextureCoordinates?.();
+    if (!uv) return null;
+    return { u: uv.x, v: uv.y, x: pick.pickedPoint.x, z: pick.pickedPoint.z };
+  }
 
-    const toGridJ = (rj: number): number => {
-      let j = Math.max(0, Math.min(rowMax, rj));
-      const reverseY = (window as any).__hmPlotlyReverseY ?? true;
-      if (!reverseY) {
-        j = rowMax - j;
-      }
-      return j;
-    };
+  /** Sample the same z matrix sent to Plotly at mesh UV with bilinear interpolation. */
+  private sampleHeatmapValueAtUv(
+    meta: NonNullable<typeof this.plotlyHoverMeta>,
+    zmat: number[][],
+    meshU: number,
+    meshV: number
+  ): { i: number; j: number; value: number; linearIndex: number } | null {
+    const colCount = Math.max(1, zmat[0]?.length ?? meta.nx);
+    const rowCount = Math.max(1, zmat.length || meta.nz);
+    const colMax = colCount - 1;
+    const rowMax = rowCount - 1;
 
-    const i = Math.max(0, Math.min(colMax, rawI));
-    const j = toGridJ(rawJ);
+    const { colFrac, rowFrac } = this.heatmapMeshUvToMatrixFrac(meshU, meshV, meta);
+    const colCont = colFrac * colMax;
+    const rowCont = rowFrac * rowMax;
 
-    const readCell = (ii: number, rj: number): number | null => {
-      const iiClamped = Math.max(0, Math.min(colMax, ii));
-      const jj = toGridJ(rj);
-      const v = zmat[jj]?.[iiClamped];
+    const rawI = Math.floor(colCont);
+    const rawJ = Math.floor(rowCont);
+
+    const readCell = (ii: number, jj: number): number | null => {
+      const i = Math.max(0, Math.min(colMax, ii));
+      const j = Math.max(0, Math.min(rowMax, jj));
+      const v = zmat[j]?.[i];
       return typeof v === 'number' && !Number.isNaN(v) ? v : null;
     };
 
     const v00 = readCell(rawI, rawJ);
     if (v00 === null) return null;
 
-    const fx = Math.max(0, Math.min(1, relX - rawI));
-    const fz = Math.max(0, Math.min(1, relZ - rawJ));
+    const fx = Math.max(0, Math.min(1, colCont - rawI));
+    const fz = Math.max(0, Math.min(1, rowCont - rawJ));
 
     const v10 = readCell(rawI + 1, rawJ) ?? v00;
     const v01 = readCell(rawI, rawJ + 1) ?? v00;
@@ -15322,12 +15633,27 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       (1 - fx) * fz * v01 +
       fx * fz * v11;
 
+    const i = Math.max(0, Math.min(colMax, rawI));
+    const j = Math.max(0, Math.min(rowMax, rawJ));
+
     return {
       i,
       j,
       value,
-      linearIndex: j * rawColCount + i,
+      linearIndex: j * colCount + i,
     };
+  }
+
+  /** Sample heatmap matrix at world XZ (converts to mesh UV, then same path as baked PNG). */
+  private sampleHeatmapValueAtWorld(
+    meta: NonNullable<typeof this.plotlyHoverMeta>,
+    zmat: number[][],
+    worldX: number,
+    worldZ: number
+  ): { i: number; j: number; value: number; linearIndex: number } | null {
+    const uv = this.worldXZToHeatmapMeshUv(meta, worldX, worldZ);
+    if (!uv) return null;
+    return this.sampleHeatmapValueAtUv(meta, zmat, uv.u, uv.v);
   }
 
   private isHeatmapPlaneMesh(mesh: AbstractMesh | null | undefined): boolean {
@@ -15470,9 +15796,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const abs =
       hit.owner.getAbsolutePosition?.() ??
       (hit.pickedMesh.getAbsolutePosition?.() ?? (hit.owner as any).position);
-    const x = Math.round((abs?.x ?? 0) * 100) / 100;
-    const y = Math.round((abs?.y ?? 0) * 100) / 100;
-    const z = Math.round((abs?.z ?? 0) * 100) / 100;
+    const coords = this.heatmapTooltipCoordsFromWorld(
+      abs?.x ?? 0,
+      abs?.z ?? 0,
+      abs?.y ?? 0
+    );
 
     if (hit.kind === 'ue') {
       const ueIdx = this.resolveUeIndexFromSceneOwner(hit.owner);
@@ -15489,9 +15817,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         screenY: screen.y,
         tooltipKind: 'ue',
         objectName: `終端 ${ueIdx >= 0 ? ueIdx + 1 : ''}`.trim(),
-        positionX: x,
-        positionY: y,
-        positionZ: z,
+        ...coords,
         signalQuality: quality,
         latency: latencyMs,
         unit: 'dB',
@@ -15510,9 +15836,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       screenY: screen.y,
       tooltipKind: hit.kind,
       objectName: hit.kind === 'antenna' ? '天線' : '基站',
-      positionX: x,
-      positionY: y,
-      positionZ: z,
+      ...coords,
       txPower,
       txPowerUnit: 'dBm',
       unit: '',
@@ -15557,14 +15881,19 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         return;
       }
 
-      const world = this.intersectHeatmapPlaneXZ(scene);
+      const planeUv = this.intersectHeatmapPlaneUv(scene);
+      const world =
+        planeUv ??
+        this.intersectHeatmapPlaneXZ(scene);
       if (!world) {
         this.hideHeatmapTooltip();
         this.plotlyLastHoverGridIndex = -1;
         return;
       }
 
-      const sample = this.sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z);
+      const sample = planeUv
+        ? this.sampleHeatmapValueAtUv(meta, zmat, planeUv.u, planeUv.v)
+        : this.sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z);
       if (!sample) {
         if (this.distMode === 'coverage') {
           this.clearHoverTimer();
@@ -15595,9 +15924,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         screenX: screen.x,
         screenY: screen.y,
         tooltipKind: 'heatmap',
-        positionX: Math.round(world.x * 100) / 100,
-        positionY: meta.sliceY ?? this.plotlyHeatmapSliceHeight,
-        positionZ: Math.round(world.z * 100) / 100,
+        ...this.heatmapTooltipCoordsFromWorld(
+          world.x,
+          world.z,
+          meta.sliceY ?? this.plotlyHeatmapSliceHeight
+        ),
         value,
         unit: this.plotlyHoverUnit,
         valueLabel,
@@ -15671,11 +16002,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private showPlotlyHoverTooltipAtCell(worldPos: Vector3, value: number, ev: PointerEvent): void {
+    const coords = this.heatmapTooltipCoordsFromWorld(worldPos.x, worldPos.z, worldPos.y);
     this.tooltipData = {
       ...(this.tooltipData as any),
-      positionX: Math.round(worldPos.x * 10) / 10,
-      positionY: Math.round(worldPos.y * 100) / 100,
-      positionZ: Math.round(worldPos.z * 10) / 10,
+      ...coords,
       value: Math.round(value * 10) / 10,
       unit: this.plotlyHoverUnit,
       valueLabel: this.getTooltipValueLabelByMode(this.distMode),
@@ -15698,12 +16028,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.hoverTimer = null;
     }
     this.hoverTimer = setTimeout(() => {
+      const coords = this.heatmapTooltipCoordsFromWorld(
+        worldPos.x,
+        worldPos.z,
+        worldPos.y
+      );
       // Update tooltip data after 0.5s delay
       this.tooltipData = {
         ...(this.tooltipData as any),
-        positionX: Math.round(worldPos.x * 10) / 10,
-        positionY: Math.round(worldPos.y * 100) / 100,
-        positionZ: Math.round(worldPos.z * 10) / 10,
+        ...coords,
         value: Math.round(value * 10) / 10,
         unit: this.plotlyHoverUnit,
         valueLabel: this.getTooltipValueLabelByMode(this.distMode),
@@ -15754,8 +16087,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           visible: true,
           screenX: Math.min(this.lastMouseClient.x, maxX),
           screenY: Math.min(this.lastMouseClient.y, maxY),
-          positionX: Math.round(gridPoint.x * 10) / 10,
-          positionZ: Math.round(gridPoint.z * 10) / 10,
+          ...this.heatmapTooltipCoordsFromWorld(
+            gridPoint.x,
+            gridPoint.z,
+            gridPoint.y
+          ),
           value: Math.round(value * 10) / 10,
           unit: this.plotlyHoverUnit,
           valueLabel: this.getTooltipValueLabelByMode(this.distMode),
@@ -16442,10 +16778,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       meta.nx,
       meta.nz,
       cellSize,
-      { zmin: range.min, zmax: range.max }
+      { zmin: range.min, zmax: range.max, zsmooth: 'best' }
     );
 
-    this.plotlyHoverZ = zFinal;
+    this.plotlyHoverZ = zForPlotly as any;
     this.plotlyHoverUnit = modeMeta.unit;
     this.dbgCompareZMatrixWithWorld();
 
@@ -16821,25 +17157,27 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return;
     }
 
+    // z[j][i]: Plotly row=j (world Z), col=i (world X). Do not transpose — transpose
+    // swaps X/Z on the ground texture and desyncs hover from plotlyHoverZ.
     const host = this.plotlyHostRef.nativeElement;
 
     const DBG_PLOTLY_REVERSE_Y = (window as any).__hmPlotlyReverseY ?? true;
+    const plotlyYReversed = DBG_PLOTLY_REVERSE_Y === true;
     const meta = this.DIST_MODE_META[this.distMode] ?? this.DIST_MODE_META.rsrp;
 
     if (this.DEBUG_HEATMAP) {
       console.log('[HEATMAP][ORIENTATION][PLOTLY]', {
-        yaxis_autorange: 'reversed',
-        effect:
-          "Plotly draws z[0] (first row, j=0) at the TOP of the heatmap / PNG; z[nz-1] at the BOTTOM. x[i] increases left→right (i=0 left).",
+        yaxis_autorange: plotlyYReversed ? 'reversed' : 'normal',
+        effect: plotlyYReversed
+          ? 'Plotly draws z[0] (field y=0) at TOP of PNG; combine with flipV for floor min-Z alignment.'
+          : 'Plotly draws z[0] at BOTTOM of PNG (set __hmPlotlyReverseY=true + __hmFlipV=true for default alignment).',
         displayMatrixRowsCols: { nz, nx },
         worldRasterForPixelAspect: plotWorldRaster
           ? { rawNx: plotWorldRaster.rawNx, rawNz: plotWorldRaster.rawNz }
           : 'zDims_used_when_plotWorldRaster_absent',
         phase2_displayPath:
-          'z passed here is displayMatrix; row/col semantics match raw z[j][i] (j=row, i=col), only subsampled.',
+          'z passed here is displayMatrix; row/col semantics match raw z[j][i] (j=field-y/0=bottom, i=field-x/0=left).',
         windowFlag___hmPlotlyReverseY: DBG_PLOTLY_REVERSE_Y,
-        note_windowFlagUnused:
-          '__hmPlotlyReverseY is read but layout always sets yaxis.autorange=reversed; change requires code edit.',
       });
     }
 
@@ -16910,7 +17248,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       reversescale: false,
       showscale: range.showscale ?? false,
       hoverinfo: 'skip',
-      zsmooth: range.zsmooth ?? 'best',
+      zsmooth: 'best',
     } as any;
 
     const layout: any = {
@@ -16922,7 +17260,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       width: pxW,
       height: pxH,
       xaxis: { visible: false, showgrid: false, zeroline: false, showticklabels: false },
-      yaxis: { visible: false, showgrid: false, zeroline: false, showticklabels: false, autorange: 'reversed' },
+      yaxis: {
+        visible: false,
+        showgrid: false,
+        zeroline: false,
+        showticklabels: false,
+        autorange: plotlyYReversed ? 'reversed' : true,
+      },
     };
 
     const config: any = {
@@ -16962,9 +17306,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           zmin: range.zmin,
           zmax: range.zmax,
         });
-        console.log('[HEATMAP][PLOTLY_Y_REVERSED] enabled');
+        console.log('[HEATMAP][PLOTLY_Y_REVERSED]', plotlyYReversed);
       }
       await (Plotly as any).newPlot(host, [heatTrace], layout, config);
+      if (this.plotlyHoverMeta) {
+        this.plotlyHoverMeta.plotlyReverseY = plotlyYReversed;
+      }
       if (this.DEBUG_HEATMAP) {
         console.log('[HEATMAP][PLOTLY] render called');
         console.log('[HEATMAP][PLOTLY] render success');
@@ -16992,7 +17339,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           extentNx,
           extentNz,
           coverage: `${(extentNx * cellSize / 1000).toFixed(1)}km × ${(extentNz * cellSize / 1000).toFixed(1)}km`,
-          zsmooth: range.zsmooth ?? 'best',
+          zsmooth: 'best',
           colorNodes: Array.isArray(range.colorscale) ? range.colorscale.length : 11,
         });
         console.log('[Heatmap][Plotly] rendered', {
@@ -17203,8 +17550,16 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     // Phase 5.4: Semi-transparent overlay (default 0.45) to avoid occluding buildings/antennas
     this.heatmapMat.alpha = 0.45;
 
-    // Phase 5.3: Dev-only flipV control for orientation testing
+    // Phase 5.3: Dev-only flipV control for orientation testing.
+    // Default is FALSE so texV = meshV — keeps z[0] (field Y=0) aligned with world minZ
+    // (= floor-local Y=0, the "lower-left origin" the hover tooltip already reports).
     const DBG_TEX_FLIP_V = (window as any).__hmFlipV ?? false;
+    if (this.plotlyHoverMeta) {
+      this.plotlyHoverMeta.textureFlipV = DBG_TEX_FLIP_V;
+      if (this.plotlyHoverMeta.plotlyReverseY == null) {
+        this.plotlyHoverMeta.plotlyReverseY = (window as any).__hmPlotlyReverseY ?? true;
+      }
+    }
     if (DBG_TEX_FLIP_V) {
       tex.vScale = -1;
       tex.vOffset = 1;
@@ -18216,9 +18571,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
 
-  // Legacy sinr raw grid resolution — always via getHeatmap protocol block first.
+  // Legacy sinr/snr raw grid resolution — always via getHeatmap protocol block first.
   private pickLegacySinrRawMapFromResult(result: any): any[][] | null {
-    return resolveProtocolHeatmapLegacyRawMap(result, this.resultProtocol, 'sinrMap');
+    const mapKey = heatmapMapKeyForDistributionMode('sinr', this.resultProtocol);
+    return mapKey ? resolveProtocolHeatmapLegacyRawMap(result, this.resultProtocol, mapKey) : null;
   }
 
   private parseBackendZValues(raw: unknown): number[] {
@@ -18249,9 +18605,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   // Backend raw 2D grid → canonical heatmap matrix z[j][i] (mode-agnostic).
+  // skipOrient: ray-tracing radioMap.values[slice] is already raw[x][y], bottom-left (0,0).
   private extractBackendHeatmapMatrix(
     rawMap: any,
-    result: any
+    result: any,
+    skipOrient = false
   ): {
     z: (number | null)[][];
     nx: number;
@@ -18270,11 +18628,31 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const inputMeta = result?.input ?? result ?? {};
 
+    const resolutionNum =
+      Number(inputMeta?.resolution) ||
+      Number(result?.input?.resolution) ||
+      1;
+    const cellSizeForOrient =
+      Number.isFinite(resolutionNum) && resolutionNum > 0 ? resolutionNum : 1;
+
+    const widthMetaForOrient = Number(inputMeta?.width);
+    const heightMetaForOrient = Number(inputMeta?.height);
+    // skipOrient=true means the caller already guarantees raw[fieldX][fieldY] with bottom-left
+    // origin (ray tracing backend always sends this layout — no per-slice guessing needed).
+    const orientedRawMap = skipOrient
+      ? (rawMap as any[][])
+      : orientHeatmapRawToFieldAxes(
+          rawMap as any[][],
+          widthMetaForOrient,
+          heightMetaForOrient,
+          cellSizeForOrient
+        );
+
     // Step 1: dimensions (iterative). Backend layout: raw[i][j] where i = X-axis, j = Z-axis.
-    const nx_raw = rawMap.length;
+    const nx_raw = orientedRawMap.length;
     let nz_raw = 0;
     for (let i = 0; i < nx_raw; i++) {
-      const row = rawMap[i];
+      const row = orientedRawMap[i];
       const len = Array.isArray(row) ? row.length : 0;
       if (len > nz_raw) nz_raw = len;
     }
@@ -18287,14 +18665,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return null;
     }
 
-    // Step 1.5: resolve z-level index from input.zValue + current sliceHeight
+    // Step 1.5: z-level — ray tracing passes a pre-sliced 2D grid; pathloss may still be 3D per cell.
     const zLevels = this.parseBackendZValues(result?.input?.zValue);
-    const zIndex = this.resolveHeatmapZIndex(zLevels, this.sliceHeight);
+    const zIndex = skipOrient
+      ? -1
+      : this.resolveHeatmapZIndex(zLevels, this.heatmapSliceHeight);
 
-    // Step 2: parse cells (iterative only; same rules as legacy map path).
+    // Step 2: parse cells.
+    // Backend layout: raw[x][y], origin bottom-left. Plotly needs z[y][x] (row=y, col=x).
     const parsed: (number | null)[][] = new Array(nx_raw);
     for (let i = 0; i < nx_raw; i++) {
-      const row = rawMap[i];
+      const row = orientedRawMap[i];
       const safeRow = Array.isArray(row) ? row : [];
       const outRow: (number | null)[] = new Array(nz_raw);
       for (let j = 0; j < nz_raw; j++) {
@@ -18302,7 +18683,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           const cell = safeRow[j];
           if (typeof cell === 'number' && Number.isFinite(cell)) {
             outRow[j] = cell;
-          } else if (Array.isArray(cell)) {
+          } else if (!skipOrient && Array.isArray(cell)) {
             const picked = cell[zIndex];
             const num = Number(picked);
             outRow[j] = Number.isFinite(num) ? num : null;
@@ -18317,7 +18698,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       parsed[i] = outRow;
     }
 
-    // Step 3: transpose to z[j][i] (outer j = Z-axis, inner i = X-axis); Plotly row = Z, col = X.
+    // Step 3: raw[x][y] → z[y][x] for Plotly (row=field-Y, col=field-X); same for every slice.
     const z: (number | null)[][] = new Array(nz_raw);
     for (let j = 0; j < nz_raw; j++) {
       const zRow: (number | null)[] = new Array(nx_raw);
@@ -18359,15 +18740,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       max = 0;
     }
 
-    const resolutionNum =
-      Number(inputMeta?.resolution) ||
-      Number(result?.input?.resolution) ||
-      1;
-    const cellSize = Number.isFinite(resolutionNum) && resolutionNum > 0 ? resolutionNum : 1;
+    const cellSize = cellSizeForOrient;
 
-    const sliceY = Number.isFinite(zLevels[zIndex])
-      ? zLevels[zIndex]
-      : (Number(this.plotlyHeatmapSliceHeight) || 1.5);
+    const sliceY = skipOrient
+      ? Number(this.heatmapSliceHeight)
+      : Number.isFinite(zLevels[zIndex])
+        ? zLevels[zIndex]
+        : (Number(this.plotlyHeatmapSliceHeight) || 1.5);
 
     if (this.DEBUG_HEATMAP) {
       console.log('[HEATMAP][Z_SELECTOR]', {
@@ -18375,8 +18754,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         zLevels,
         resolvedZIndex: zIndex,
         resolvedSliceY: sliceY,
-        sampleCellRaw: Array.isArray(rawMap?.[0]?.[0]) ? rawMap[0][0] : rawMap?.[0]?.[0],
-        samplePickedValue: Array.isArray(rawMap?.[0]?.[0]) ? rawMap[0][0][zIndex] : rawMap?.[0]?.[0],
+        sampleCellRaw: Array.isArray((rawMap as any[][])?.[0]?.[0]) ? (rawMap as any[][])[0][0] : (rawMap as any[][])?.[0]?.[0],
+        samplePickedValue: Array.isArray((rawMap as any[][])?.[0]?.[0]) ? (rawMap as any[][])[0][0][zIndex] : (rawMap as any[][])?.[0]?.[0],
       });
     }
 
@@ -18611,11 +18990,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     return extracted;
   }
 
-  /**
-   * Coverage heatmap: binary z[j][i] in {0,1} ∪ {null} from backend rsrpMap / sinrMap only.
-   * Uses the same extractBackendHeatmapMatrix canonical layout as other modes.
-   */
-  private buildCoverageHeatmapMatrix(
+  private buildRayTracingCoverageHeatmapMatrix(
     result: any,
     threshold: string
   ): {
@@ -18634,30 +19009,194 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ? threshold
         : 'rsrp_minus_120';
 
-    const out5g = this.getActiveProtocolOutput(result);
-    const hasRsrpMap =
-      Array.isArray(out5g?.rsrpMap) && out5g.rsrpMap.length > 0;
-    const hasSinrMap =
-      Array.isArray(out5g?.sinrMap) && out5g.sinrMap.length > 0;
+    const metricMode = th === 'sinr_15' ? 'sinr' : 'rsrp';
+    const rtSliceIndex = resolveRayTracingSliceIndex(result, this.heatmapSliceHeight);
+    const section = resolveRayTracingHeatmapLegacyRaw(result, metricMode, rtSliceIndex);
+    if (!section?.raw?.length) {
+      console.warn('[HEATMAP][RAY_TRACING_COVERAGE] missing radioMap section', { threshold: th });
+      return null;
+    }
 
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][COVERAGE_SOURCE]', { threshold: th, hasRsrpMap, hasSinrMap }); }
+    // Ray tracing data: backend always sends raw[fieldX][fieldY], bottom-left origin → skipOrient.
+    const metricExtracted = this.extractBackendHeatmapMatrix(section.raw, result, true);
+    if (!metricExtracted) return null;
+
+    const { z: zMetric, nx, nz } = metricExtracted;
+    const zOut: (number | null)[][] = [];
+
+    for (let j = 0; j < nz; j++) {
+      const row: (number | null)[] = [];
+      for (let i = 0; i < nx; i++) {
+        const v = zMetric[j]?.[i];
+        if (v == null || !Number.isFinite(Number(v))) {
+          row.push(null);
+          continue;
+        }
+        const vn = Number(v);
+        let covered: boolean;
+        if (th === 'sinr_15') {
+          covered = vn >= 15;
+        } else if (th === 'rsrp_minus_90') {
+          covered = vn >= -90;
+        } else {
+          covered = vn >= -120;
+        }
+        row.push(covered ? 1 : 0);
+      }
+      zOut.push(row);
+    }
+
+    return {
+      z: zOut,
+      nx,
+      nz,
+      cellSize: metricExtracted.cellSize,
+      sliceY: metricExtracted.sliceY,
+      width: metricExtracted.width,
+      height: metricExtracted.height,
+      min: 0,
+      max: 1,
+    };
+  }
+
+  /**
+   * Coverage heatmap from backend `coverageMap` (BS ID per cell; null = no signal).
+   */
+  private buildCoverageHeatmapFromCoverageMap(result: any): {
+    z: (number | null)[][];
+    nx: number;
+    nz: number;
+    cellSize: number;
+    sliceY: number;
+    width: number;
+    height: number;
+    min: number;
+    max: number;
+  } | null {
+    const rawMap = this.getBackendHeatmapSourceByMode(result, 'coverage');
+    if (!rawMap) return null;
+
+    const metricExtracted = this.extractBackendHeatmapMatrix(rawMap, result);
+    if (!metricExtracted) return null;
+
+    const { z: zMetric, nx, nz } = metricExtracted;
+    const zOut: (number | null)[][] = [];
+    let coveredCount = 0;
+    let uncoveredCount = 0;
+
+    for (let j = 0; j < nz; j++) {
+      const row: (number | null)[] = [];
+      for (let i = 0; i < nx; i++) {
+        const v = zMetric[j]?.[i];
+        if (v == null || !Number.isFinite(Number(v))) {
+          row.push(0);
+          uncoveredCount++;
+          continue;
+        }
+        const vn = Number(v);
+        if (vn > 0) {
+          row.push(1);
+          coveredCount++;
+        } else {
+          row.push(0);
+          uncoveredCount++;
+        }
+      }
+      zOut.push(row);
+    }
+
+    if (this.DEBUG_HEATMAP) {
+      console.log('[HEATMAP][COVERAGE_BUILD][coverageMap]', {
+        coveredCount,
+        uncoveredCount,
+        nx,
+        nz,
+        protocol: this.resultProtocol,
+      });
+    }
+
+    return {
+      z: zOut,
+      nx,
+      nz,
+      cellSize: metricExtracted.cellSize,
+      sliceY: metricExtracted.sliceY,
+      width: metricExtracted.width,
+      height: metricExtracted.height,
+      min: 0,
+      max: 1,
+    };
+  }
+
+  /**
+   * Coverage heatmap: prefer backend `coverageMap`; fallback to threshold on RF metric maps.
+   */
+  private buildCoverageHeatmapMatrix(
+    result: any,
+    threshold: string
+  ): {
+    z: (number | null)[][];
+    nx: number;
+    nz: number;
+    cellSize: number;
+    sliceY: number;
+    width: number;
+    height: number;
+    min: number;
+    max: number;
+  } | null {
+    const fromCoverageMap = this.buildCoverageHeatmapFromCoverageMap(result);
+    if (fromCoverageMap) {
+      return fromCoverageMap;
+    }
+
+    const th: CoverageFilter =
+      threshold === 'rsrp_minus_90' || threshold === 'sinr_15' || threshold === 'rsrp_minus_120'
+        ? threshold
+        : 'rsrp_minus_120';
+
+    const out = this.getActiveProtocolOutput(result);
+    const isWifi = this.resultProtocol === 'Wi-Fi';
+    const qualityKey = isWifi ? 'snrMap' : 'sinrMap';
+    const strengthKey = isWifi ? 'rssiMap' : 'rsrpMap';
+    const qualityMap = out?.[qualityKey] ?? out?.sinrMap;
+    const strengthMap = out?.[strengthKey] ?? out?.rsrpMap;
+    const hasQualityMap = Array.isArray(qualityMap) && qualityMap.length > 0;
+    const hasStrengthMap = Array.isArray(strengthMap) && strengthMap.length > 0;
+
+    if (this.DEBUG_HEATMAP) {
+      console.log('[HEATMAP][COVERAGE_SOURCE]', {
+        threshold: th,
+        protocol: this.resultProtocol,
+        hasQualityMap,
+        hasStrengthMap,
+        qualityKey,
+        strengthKey,
+      });
+    }
 
     let metricExtracted: ReturnType<
       EditSceneComponent['extractBackendHeatmapMatrix']
     > | null = null;
 
     if (th === 'sinr_15') {
-      if (!hasSinrMap) {
-        if (this.DEBUG_HEATMAP) { console.warn('[HEATMAP][COVERAGE_BUILD] sinr_15 requires 5GOutput.sinrMap'); }
+      if (!hasQualityMap) {
+        if (this.DEBUG_HEATMAP) {
+          console.warn('[HEATMAP][COVERAGE_BUILD] sinr_15 requires quality map', { qualityKey });
+        }
         return null;
       }
-      metricExtracted = this.extractBackendHeatmapMatrix(out5g.sinrMap, result);
+      metricExtracted = this.extractBackendHeatmapMatrix(qualityMap, result);
     } else {
-      if (!hasRsrpMap) {
-        if (this.DEBUG_HEATMAP) { console.warn('[HEATMAP][COVERAGE_BUILD] RSRP thresholds require 5GOutput.rsrpMap'); }
+      if (!hasStrengthMap) {
+        if (this.DEBUG_HEATMAP) {
+          console.warn('[HEATMAP][COVERAGE_BUILD] strength thresholds require strength map', {
+            strengthKey,
+          });
+        }
         return null;
       }
-      metricExtracted = this.extractBackendHeatmapMatrix(out5g.rsrpMap, result);
+      metricExtracted = this.extractBackendHeatmapMatrix(strengthMap, result);
     }
 
     if (!metricExtracted) {
@@ -18722,7 +19261,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mode: DistributionMode,
     protocol: ResultProtocolKey = this.resultProtocol
   ): any[][] | null {
-    const mapKey = heatmapMapKeyForDistributionMode(mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage');
+    const mapKey = heatmapMapKeyForDistributionMode(
+      mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage',
+      protocol
+    );
     if (!mapKey) {
       if (this.DEBUG_HEATMAP) {
         console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'coverage-or-unknown' });
@@ -18815,7 +19357,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return null;
     }
     const title =
-      mode === 'sinr' && this.resultProtocol === 'Wi-Fi' ? 'SNR (dB)' : meta.title;
+      mode === 'sinr' && this.resultProtocol === 'Wi-Fi'
+        ? 'SNR (dB)'
+        : mode === 'rsrp' && this.resultProtocol === 'Wi-Fi'
+          ? 'RSSI (dBm)'
+          : meta.title;
     return {
       mode,
       min: range.min,
@@ -18831,19 +19377,6 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (mode === 'coverage') {
       this.renderPlotlyColorbar();
       return;
-    }
-
-    if (
-      mode === 'sinr' &&
-      (this.committedRangeByMode.sinr.min >= this.committedRangeByMode.sinr.max)
-    ) {
-      const extracted = this.extractBackendRangeForMode('sinr', this.resultProtocol);
-      if (extracted && extracted.min < extracted.max) {
-        this.committedRangeByMode.sinr = extracted;
-        if (this.distMode === 'sinr') {
-          this.bannerDynamicRange = { ...extracted };
-        }
-      }
     }
 
     const snap = this.buildColorbarStateForMode(mode);
@@ -18862,8 +19395,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   private buildHeatmapCacheKey(mode: DistributionMode): string {
     const slice = Number(this.heatmapSliceHeight);
     const proto = this.resultProtocol;
+    const engine = this.computeEngineMode;
     if (mode === 'coverage') {
-      return `v2|${proto}|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
+      return `v6|${proto}|${engine}|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
     }
     const r =
       mode === 'sinr'
@@ -18874,7 +19408,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
             ? this.committedRangeByMode.dl_rate
             : this.committedRangeByMode.ul_rate;
     const rm = r ?? { min: 0, max: 0 };
-    return `v2|${proto}|${mode}|r:${rm.min}:${rm.max}|slice:${slice}`;
+    return `v6|${proto}|${engine}|${mode}|r:${rm.min}:${rm.max}|slice:${slice}`;
   }
 
   private cloneHeatmapZForCache(z: (number | null)[][]): (number | null)[][] {
@@ -19159,7 +19693,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     console.log('[NS_PROBE][B][PLOTLY_YAXIS]', {
       autorangeReversed: true,
       meaning:
-        "Plotly yaxis.autorange='reversed' → first row of z (j=0) draws at TOP of heatmap subplot (image top).",
+        "Plotly yaxis reversed (default) + flipV → field y=0 / bottom-left aligns with floor min-Z.",
     });
     console.log('[NS_PROBE][B][BABYLON_TEXTURE_FLIPV]', {
       __hmFlipV: w.__hmFlipV === true,
@@ -19191,9 +19725,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       sample_building_top3_centerZ: top3.map((s) => s.cz),
       sample_building_bottom3_centerZ: bottom3.map((s) => s.cz),
       heatmap_row0_maps_to: {
-        plotly_subplot: 'TOP of PNG (j=0 row) when yaxis.autorange=reversed',
+        plotly_subplot: 'TOP of PNG (j=0, field y=0) when yaxis reversed (default)',
         babylon_uv:
-          'Ground default UV: check v=0 vs v=1 edge vs world +Z; __hmFlipV swaps vScale if true.',
+          'flipV=true (default) maps PNG top row to floor min-Z for bottom-left (0,0) origin.',
       },
       how_to_read:
         'If geodetic north has SMALLER world z than south but buildings with high lat appear at high z, suspect coord/geo. If north z order matches buildings but heatmap looks flipped vs buildings, suspect Plotly row order or Babylon flipV.',
@@ -19204,7 +19738,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         backendRawLayout: 'rawMap[outer_i][inner_j] = X index × Z index (see extractBackendHeatmapMatrix).',
         canonicalZ: 'z[j][i]: j = Z/Lon-lat axis row (nz), i = X axis col (nx); transpose from raw.',
         sceneXZ_via_getHeatmapSamplePoint:
-          'World X = floorMin.x + (i+0.5)*cellSize; World Z = floorMin.z + (j+0.5)*cellSize (grid hover / sampling).',
+          'Field (0,0)=bottom-left: worldX=floorMin.x+(i+0.5)*cellSize; worldZ=floorMin.z+(j+0.5)*cellSize.',
         cellSize_m: params.cellSize,
         backendWorldWidth_m: params.backendWorldWidth,
         backendWorldDepth_m: params.backendWorldDepth,
@@ -19235,9 +19769,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         displayMatrix_sameRowColMeaning:
           'Subsampled only; j=0 and i=0 still anchor the same world edges as raw.',
         plotly_then_png: {
-          pngTopRow: `matrix row j=0 → ${zLowEndCardinal} (yaxis reversed)`,
+          pngTopRow: `matrix row j=0 (field y=0) → ${zLowEndCardinal}`,
           pngBottomRow: `matrix row j=nz-1 → ${zHighEndCardinal}`,
-          pngLeftColumn: `col i=0 → ${xLowEndCardinal}`,
+          pngLeftColumn: `col i=0 (field x=0) → ${xLowEndCardinal}`,
           pngRightColumn: `col i=nx-1 → ${xHighEndCardinal}`,
         },
         babylon_texture_chain_diagnosisOnly: {
@@ -19364,6 +19898,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       let committedRange: { min: number; max: number };
 
       if (mode === 'coverage') {
+        if (this.computeEngineMode === 'rayTracing') {
+          const cov = this.buildRayTracingCoverageHeatmapMatrix(result, this.coverageThreshold);
+          if (!cov) {
+            if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:rayTracing-coverage:failed'); }
+            return false;
+          }
+          backend = cov;
+          actualSourceLabel = 'getHeatmap.rayTracing.radioMap (coverage derived)';
+        } else {
         if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:coverage:start'); }
         const cov = this.buildCoverageHeatmapMatrix(result, this.coverageThreshold);
         if (!cov) {
@@ -19373,7 +19916,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         backend = cov;
         if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:coverage:success'); }
         actualSourceLabel =
-          'frontend-derived coverage from 5GOutput.rsrpMap / sinrMap (renderBackendHeatmapFromCompleteCalcResult)';
+          'backend coverageMap (renderBackendHeatmapFromCompleteCalcResult)';
+        }
         committedRange = { min: 0, max: 1 };
         this.applyHeatmapExtractedRange('coverage', 0, 1);
         plotlyHeatmapExtra = {
@@ -19391,6 +19935,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         if (this.DEBUG_HEATMAP) {
           console.log('[HEATMAP][MODE_SOURCE]', {
             mode: 'coverage',
+            computeEngine: this.computeEngineMode,
             hasSinrMap: !!completeCalcResult?.['5GOutput']?.sinrMap,
             hasRsrpMap: !!completeCalcResult?.['5GOutput']?.rsrpMap,
             hasThroughputMap: !!completeCalcResult?.['5GOutput']?.throughputMap,
@@ -19400,24 +19945,37 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           });
         }
       } else {
+        let rawForMatrix: any[][] | null = null;
+        let raySectionMeta: { min: number; max: number; title: string; unit: string } | null = null;
+
+        if (this.computeEngineMode === 'rayTracing') {
+          const zIndex = resolveRayTracingSliceIndex(result, this.heatmapSliceHeight);
+          const rtSection = resolveRayTracingHeatmapLegacyRaw(
+            result,
+            mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage',
+            zIndex
+          );
+          rawForMatrix = rtSection?.raw ?? null;
+          raySectionMeta = rtSection;
+          actualSourceLabel = 'getHeatmap.rayTracing.radioMap';
+        } else {
         const rawMap = this.getBackendHeatmapSourceByMode(result, mode);
 
-        const rawForMatrix =
+        rawForMatrix =
           mode === 'sinr'
             ? rawMap != null && Array.isArray(rawMap) && rawMap.length > 0
               ? rawMap
               : this.pickLegacySinrRawMapFromResult(result)
             : rawMap;
-
-        const modeMeta = this.DIST_MODE_META[mode] ?? this.DIST_MODE_META.rsrp;
         actualSourceLabel =
           mode === 'sinr'
-            ? 'backend 5GOutput.sinrMap (renderBackendHeatmapFromCompleteCalcResult)'
+            ? `backend ${this.resultProtocol} ${heatmapMapKeyForDistributionMode('sinr', this.resultProtocol)}`
             : mode === 'rsrp'
-              ? 'backend 5GOutput.rsrpMap (renderBackendHeatmapFromCompleteCalcResult)'
+              ? `backend ${this.resultProtocol} ${heatmapMapKeyForDistributionMode('rsrp', this.resultProtocol)}`
               : mode === 'dl_rate'
-                ? 'backend 5GOutput.throughputMap (renderBackendHeatmapFromCompleteCalcResult)'
-                : 'backend 5GOutput.ulThroughputMap (renderBackendHeatmapFromCompleteCalcResult)';
+                ? 'backend dlThroughputMap (renderBackendHeatmapFromCompleteCalcResult)'
+                : 'backend ulThroughputMap (renderBackendHeatmapFromCompleteCalcResult)';
+        }
 
         const mapDebugTag =
           mode === 'sinr'
@@ -19441,13 +19999,28 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         }
 
         if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:start'); }
-        const extracted = this.extractBackendHeatmapMatrix(rawForMatrix, result);
+        // Ray tracing: backend always sends raw[fieldX][fieldY], bottom-left origin → skipOrient.
+        const skipOrient = this.computeEngineMode === 'rayTracing';
+        const extracted = this.extractBackendHeatmapMatrix(rawForMatrix, result, skipOrient);
         if (!extracted) {
           if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:failed'); }
           return false;
         }
         backend = extracted;
         if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:success'); }
+
+        if (
+          raySectionMeta &&
+          Number.isFinite(raySectionMeta.min) &&
+          Number.isFinite(raySectionMeta.max) &&
+          raySectionMeta.min < raySectionMeta.max
+        ) {
+          backend = {
+            ...backend,
+            min: raySectionMeta.min,
+            max: raySectionMeta.max,
+          };
+        }
 
         if (this.DEBUG_HEATMAP) {
           console.log(
@@ -19456,7 +20029,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           );
         }
 
-        this.applyHeatmapExtractedRange(mode, backend.min, backend.max);
+        if (this.computeEngineMode !== 'rayTracing') {
+          this.applyHeatmapExtractedRange(mode, backend.min, backend.max);
+        }
         // Use the committed range (respects user-adjusted range when allowHeatmapExtractedRangeSync=false)
         committedRange =
           this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate'] ??
@@ -19599,7 +20174,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         }
       }
 
-      this.plotlyHoverZ = z as any;
+      // Hover must sample the same matrix/dimensions Plotly baked into the PNG (display grid, not raw).
+      this.plotlyHoverZ = displayMatrix as any;
       this.plotlyHeatmapCellSize = cellSize;
       this.plotlyHeatmapSliceHeight = sliceY;
       this.plotlyHoverUnit =
@@ -19619,8 +20195,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.plotlyHoverMeta = {
         min: floorMin.clone(),
         max: floorMax.clone(),
-        nx,
-        nz,
+        nx: displayNx,
+        nz: displayNz,
         cellSize,
         cellSizeX: displayCellSizeX,
         cellSizeZ: displayCellSizeZ,
@@ -20148,7 +20724,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
         const cacheEntry: CachedHeatmapRender = {
           imageBase64: pngUrl,
-          hoverZ: this.cloneHeatmapZForCache(z as (number | null)[][]),
+          hoverZ: this.cloneHeatmapZForCache(
+            (this.plotlyHoverZ ?? displayMatrix) as (number | null)[][]
+          ),
           hoverMeta: this.snapshotPlotlyHoverMetaForCache(),
           unit: this.plotlyHoverUnit,
           mode,
@@ -20417,7 +20995,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       .slice(0, 3)
       .map((v: number) => String(v));
 
-    const projectName = String(detail?.taskName ?? '').trim() || '未命名專案';
+    const projectName =
+      String(
+        resolveTaskOutputMetadata(detail).taskName || detail?.taskName || ''
+      ).trim() || '未命名專案';
     const band = String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78';
 
     const meta = {
@@ -20563,6 +21144,29 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return Color3.FromHexString(hex);
     } catch {
       return Color3.FromHexString(fallback);
+    }
+  }
+
+  private applyObstacleColorToScene(target: any, color: unknown): void {
+    const hex = String(color ?? '').trim();
+    if (!hex) return;
+
+    const applyToMesh = (mesh: AbstractMesh | null | undefined) => {
+      if (!mesh || !mesh.isVisible) return;
+      const mat = mesh.material;
+      if (!(mat instanceof StandardMaterial)) return;
+      const nextColor = this.color3FromRegionColor(hex, '#73805c');
+      mat.diffuseColor = nextColor;
+      mat.emissiveColor = nextColor.scale(0.15);
+    };
+
+    if (target instanceof AbstractMesh) {
+      applyToMesh(target);
+    }
+
+    const children = target?.getChildMeshes ? target.getChildMeshes(false) : [];
+    for (const child of children) {
+      applyToMesh(child as AbstractMesh);
     }
   }
 
@@ -21536,12 +22140,52 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private extractProgressValue(res: any): number | null {
+    const dual = this.extractDualProgressValues(res);
+    if (dual.pathLoss != null && dual.rayTracing != null) {
+      return Math.min(dual.pathLoss, dual.rayTracing);
+    }
+    if (dual.pathLoss != null) return dual.pathLoss;
+    if (dual.rayTracing != null) return dual.rayTracing;
+
     const n = Number(
       res?.progress ??
       res?.data?.progress ??
       res?.result?.progress
     );
     return Number.isFinite(n) ? n : null;
+  }
+
+  private extractDualProgressValues(res: any): {
+    pathLoss: number | null;
+    rayTracing: number | null;
+  } {
+    if (res?.pathLoss && typeof res.pathLoss === 'object') {
+      const pathLoss = Number(res.pathLoss.progress);
+      const rayTracing =
+        res.rayTracing == null ? null : Number(res.rayTracing?.progress);
+      return {
+        pathLoss: Number.isFinite(pathLoss) ? pathLoss : null,
+        rayTracing:
+          rayTracing == null || !Number.isFinite(rayTracing) ? null : rayTracing,
+      };
+    }
+    const legacy = Number(res?.progress);
+    return {
+      pathLoss: Number.isFinite(legacy) ? legacy : null,
+      rayTracing: null,
+    };
+  }
+
+  private isProgressLegComplete(progress: number | null): boolean {
+    return progress === 100 || progress === -1;
+  }
+
+  private isDualSimulationProgressComplete(res: any): boolean {
+    const { pathLoss, rayTracing } = this.extractDualProgressValues(res);
+    const pathLossDone = this.isProgressLegComplete(pathLoss);
+    const rayTracingDone =
+      rayTracing === null || this.isProgressLegComplete(rayTracing);
+    return pathLossDone && rayTracingDone;
   }
 
 private analyzeCompleteCalcResult(completeRes: any): {
@@ -21605,14 +22249,27 @@ private analyzeCompleteCalcResult(completeRes: any): {
         });
 
         const p = this.extractProgressValue(res);
+        const dual = this.extractDualProgressValues(res);
 
-        if (p === -1) {
+        if (dual.pathLoss === -1 || dual.rayTracing === -1) {
           throw new Error('Simulation progress reported error (progress: -1)');
+        }
+
+        if (this.isDualSimulationProgressComplete(res)) {
+          console.log('[SIM_API_PHASE3][progress] completed', {
+            taskId,
+            sessionId,
+            attempt,
+            pathLoss: dual.pathLoss,
+            rayTracing: dual.rayTracing,
+          });
+          this.computeProgressPercent = 100;
+          return 'completed';
         }
 
         const progressCompleted = this.isSimulationProgressComplete(p);
         if (progressCompleted) {
-          console.log('[SIM_API_PHASE3][progress] completed', {
+          console.log('[SIM_API_PHASE3][progress] completed (legacy)', {
             taskId,
             sessionId,
             attempt,
@@ -21631,6 +22288,8 @@ private analyzeCompleteCalcResult(completeRes: any): {
           sessionId,
           attempt,
           progress: p,
+          pathLoss: dual.pathLoss,
+          rayTracing: dual.rayTracing,
         });
 
         await this.sleep(intervalMs);
@@ -21690,11 +22349,11 @@ private analyzeCompleteCalcResult(completeRes: any): {
     const normalized = normalizeCompleteCalcResultResponse(completeRaw);
     const merged = mergeHeatmapIntoCompleteCalcResult(normalized, heatmapRaw);
     this.resultProtocolOptions = resolveAvailableResultProtocols(merged);
-    this.resultProtocol = pickDefaultResultProtocol(this.resultProtocolOptions);
+    this.resultProtocol = this.pickResultProtocolForProject(this.resultProtocolOptions);
     this.distMode = 'sinr';
     this.heatmapMode = 'sinr';
     this.heatmapCurrentMode = 'sinr';
-    this.allowHeatmapExtractedRangeSync = true;
+    this.allowHeatmapExtractedRangeSync = false;
     this.resetCommittedRangesToDefaults();
     this.syncBannerDynamicRangeFromMode('sinr');
 
@@ -21717,14 +22376,16 @@ private analyzeCompleteCalcResult(completeRes: any): {
     }
 
     this.resultProtocolOptions = resolveAvailableResultProtocols(completeRes);
-    this.resultProtocol = pickDefaultResultProtocol(this.resultProtocolOptions);
+    this.resultProtocol = this.pickResultProtocolForProject(this.resultProtocolOptions);
     this.distMode = 'sinr';
     this.heatmapMode = 'sinr';
     this.heatmapCurrentMode = 'sinr';
-    this.allowHeatmapExtractedRangeSync = true;
+    this.allowHeatmapExtractedRangeSync = false;
     this.resetCommittedRangesToDefaults();
     this.syncBannerDynamicRangeFromMode('sinr');
     this.clearHeatmapRenderCache();
+    this.computeEngineMode = 'pathLoss';
+    this.clearRayTracingPathMeshes();
 
     this.completeCalcResult = completeRes;
     this.lastCompleteCalcResult = completeRes;
@@ -23226,6 +23887,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
       });
 
       // ===== [SIM_API_PHASE4–7][BACKEND_HEATMAP_AFTER_COMPLETE] sinr / rsrp / dl / ul / coverage =====
+      this.computeEngineMode = 'pathLoss';
+      this.clearRayTracingPathMeshes();
+
       const distributionMode = (this as any).distributionMode ?? this.distMode;
       if (
         distributionMode === 'sinr' ||
@@ -23240,16 +23904,15 @@ private analyzeCompleteCalcResult(completeRes: any): {
           distributionMode,
           rendered,
         });
-
-        if (rendered === true) {
-          // ===== [SIM_API_PHASE6][ENTER_RESULT_MODE] =====
-          this.resultService.setResultMvp(RESULT_MVP_MOCK);
-          this.rightPanelType = null;
-          console.log('[SIM_API_PHASE6][ENTER_RESULT_MODE]', {
-            viewMode: this.resultService.viewMode?.() ?? 'unknown'
-          });
-        }
       }
+
+      // 即使熱力圖渲染失敗，仍進入結果模式並顯示上方工具列。
+      this.isSimulationDone = true;
+      this.resultService.setResultMvp(RESULT_MVP_MOCK);
+      this.rightPanelType = null;
+      console.log('[SIM_API_PHASE6][ENTER_RESULT_MODE]', {
+        viewMode: this.resultService.viewMode?.() ?? 'unknown',
+      });
 
       console.log('[SIM_API_PHASE3][runSimulationApiFlow] SUCCESS');
     } catch (err) {

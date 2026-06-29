@@ -12,6 +12,13 @@ import { tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 import type { TaskOutputPayload } from '../models/store-task-v2.model';
 
+export type SimulationProgressResponse = {
+  pathLoss?: { progress?: number };
+  rayTracing?: { progress?: number } | null;
+  /** @deprecated legacy flat progress */
+  progress?: number;
+};
+
 @Injectable({
   providedIn: 'root',
 })
@@ -21,14 +28,15 @@ export class ResultApiService {
   /**
    * GET /api/progress/{taskId}/{sessionId}
    */
-  getProgress(taskId: string, sessionId: string): Observable<{ progress?: number }> {
+  getProgress(taskId: string, sessionId: string): Observable<SimulationProgressResponse> {
     const url = this.buildProgressUrl(taskId, sessionId);
     console.log('[SIM_API_PHASE2][progress][request]', { taskId, sessionId, url });
-    return this.http.get<{ progress?: number }>(url).pipe(
+    return this.http.get<SimulationProgressResponse>(url).pipe(
       tap((resp) => {
         console.log('[SIM_API_PHASE2][progress][response]', {
           taskId,
-          progress: resp?.progress,
+          pathLoss: resp?.pathLoss?.progress,
+          rayTracing: resp?.rayTracing?.progress ?? null,
         });
       })
     );

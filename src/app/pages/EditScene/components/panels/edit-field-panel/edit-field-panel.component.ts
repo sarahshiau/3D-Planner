@@ -13,6 +13,7 @@ import { take } from 'rxjs/operators';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import { FieldSizeMeters } from 'src/app/services/glb-bounds.service';
 import { MaterialService } from 'src/app/services/material.service';
+import { ObstacleMasterService } from 'src/app/services/obstacle-master.service';
 import { PathLossModelService, PathlossRow } from 'src/app/services/pathloss-model.service';
 import { AuthService } from 'src/app/services/auth.service';
 import {
@@ -28,6 +29,7 @@ import {
 import { ExistingBsSettingsConfirmPayload } from 'src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
 import { IntelligentPanelSettingsConfirmPayload } from 'src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
 import { MaterialRow } from 'src/app/models/material.model';
+import { resolveObstacleMaterialFields } from 'src/app/utils/obstacle-material.util';
 import {
   FieldDomainState,
   ObstacleFieldRow,
@@ -98,6 +100,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   stopCardClickPropagation(event: Event): void {
     event.stopPropagation();
+  }
+
+  /**
+   * *ngFor trackBy：以 row.id 追蹤，避免 store 不可變更新（每次產生新 row 物件）
+   * 造成整個 DOM 節點被重建，導致輸入框打一個字就失焦。
+   */
+  trackByRowId(_index: number, row: { id: string }): string {
+    return row.id;
   }
 
   /** 避免同一組 (action, rowId) 在輸入反覆變更時重複 auto-open；pending 清空時會重設 */
@@ -281,8 +291,8 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   /* -------------------- 障礙物資訊 -------------------- */
 
-  /** 材質下拉：value = obstacle row 的 material（後端 name key），label = 顯示名；不暴露 materialId */
-  obstacleMaterialOptions: Array<{ value: string; label: string }> = [];
+  /** 材質下拉：value = obstacle row 的 material（後端 name key），label = 顯示名 */
+  obstacleMaterialOptions: Array<{ value: string; label: string; id: number; decay: number }> = [];
 
   private obstacleMaterialOptionsReady = false;
 
@@ -302,6 +312,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   constructor(
     private readonly fieldDomainStore: FieldDomainStoreService,
     private readonly materialService: MaterialService,
+    private readonly obstacleMasterService: ObstacleMasterService,
     private readonly pathLossModelService: PathLossModelService,
     public readonly auth: AuthService
   ) {}
@@ -315,12 +326,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
         this.obstacleMaterialOptions = (rows ?? []).map((row) => ({
           value: row.name,
           label: row.name.trim(),
+          id: row.id,
+          decay: row.decay,
         }));
 
         if (this.obstacleMaterialOptions.length === 0) {
           this.obstacleMaterialOptions = [
-            { value: 'Wall', label: '牆壁' },
-            { value: 'Wood', label: '木頭' },
+            { value: 'Wall', label: '牆壁', id: 0, decay: 0 },
+            { value: 'Wood', label: '木頭', id: 1, decay: 3 },
           ];
           console.warn('[EditFieldPanel][ObstacleMaterial] empty options, using fallback');
         }
@@ -330,12 +343,26 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
       },
       error: (error) => {
         console.error('[EditFieldPanel][ObstacleMaterial] failed to load', error);
-        this.obstacleMaterialOptions = [
-          { value: 'Wall', label: '牆壁' },
-          { value: 'Wood', label: '木頭' },
-        ];
-        this.obstacleMaterialOptionsReady = true;
-        this.syncObstacleMaterialDefaultsFromStore();
+        this.obstacleMasterService.getObstacles().pipe(take(1)).subscribe({
+          next: (rows) => {
+            this.obstacleMaterialOptions = (rows ?? []).map((row) => ({
+              value: row.name,
+              label: row.name.trim(),
+              id: row.id,
+              decay: row.decayCoefficient,
+            }));
+            this.obstacleMaterialOptionsReady = true;
+            this.syncObstacleMaterialDefaultsFromStore();
+          },
+          error: () => {
+            this.obstacleMaterialOptions = [
+              { value: 'Wall', label: '牆壁', id: 0, decay: 0 },
+              { value: 'Wood', label: '木頭', id: 1, decay: 3 },
+            ];
+            this.obstacleMaterialOptionsReady = true;
+            this.syncObstacleMaterialDefaultsFromStore();
+          },
+        });
       },
     });
 
@@ -367,21 +394,42 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     const valid = new Set(this.obstacleMaterialOptions.map((o) => o.value));
-    const defaultMaterial = this.obstacleMaterialOptions[0].value;
+    const defaultOption = this.obstacleMaterialOptions[0];
     const rows = this.fieldDomainStore.snapshot.obstacles;
 
     for (const obs of rows) {
       const m = obs.material;
       if (m != null && m !== '' && valid.has(m)) {
+        const matched = this.obstacleMaterialOptions.find((o) => o.value === m);
+        if (matched && obs.materialId !== matched.id) {
+          this.fieldDomainStore.updateObstacle(obs.id, {
+            materialId: matched.id,
+            materialName: matched.value,
+          });
+        }
         continue;
       }
 
-      this.fieldDomainStore.updateObstacle(obs.id, { material: defaultMaterial });
+      const resolved = resolveObstacleMaterialFields(
+        {
+          material: defaultOption.value,
+          materialName: defaultOption.value,
+          materialId: defaultOption.id > 0 ? defaultOption.id : null,
+          materialDecay: defaultOption.decay,
+        },
+        { fallbackId: defaultOption.id > 0 ? defaultOption.id : undefined }
+      );
+      this.fieldDomainStore.updateObstacle(obs.id, {
+        material: resolved.material,
+        materialId: resolved.materialId,
+        materialName: resolved.materialName,
+      });
       console.log('[FieldSettings][ObstacleForm] applied', {
         rowId: obs.id,
         startHeight: obs.startHeight,
         height: obs.height,
-        material: defaultMaterial,
+        material: resolved.material,
+        materialId: resolved.materialId,
       });
     }
   }
@@ -521,14 +569,32 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.logObstacleFormApplied({ ...row, [key]: nextNum } as ObstacleFieldRow);
   }
 
-  /** 僅寫入 row.material（API name key）；不透過此表單寫入 materialId */
+  /** 寫入 row.material 與對應 materialId，供儲存 payload 使用 */
   onObstacleMaterialChange(row: ObstacleFieldRow, materialKey: string): void {
     const nextMaterial = (materialKey ?? '').trim();
-    this.fieldDomainStore.updateObstacle(row.id, {
-      material: nextMaterial,
-    } as Partial<ObstacleFieldRow>);
+    const matched = this.obstacleMaterialOptions.find((o) => o.value === nextMaterial);
+    const resolved = resolveObstacleMaterialFields(
+      {
+        material: nextMaterial,
+        materialName: nextMaterial,
+        materialId: matched?.id ?? row.materialId ?? null,
+        materialDecay: matched?.decay ?? null,
+      },
+      { fallbackId: matched?.id }
+    );
 
-    this.logObstacleFormApplied({ ...row, material: nextMaterial } as ObstacleFieldRow);
+    this.fieldDomainStore.updateObstacle(row.id, {
+      material: resolved.material,
+      materialId: resolved.materialId,
+      materialName: resolved.materialName,
+    });
+
+    this.logObstacleFormApplied({
+      ...row,
+      material: resolved.material,
+      materialId: resolved.materialId,
+      materialName: resolved.materialName,
+    } as ObstacleFieldRow);
   }
 
   // Existing BS

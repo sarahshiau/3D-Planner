@@ -443,6 +443,54 @@
   white-space: nowrap;
 }
 
+.compute-engine-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.compute-engine-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.compute-engine-capsule .capsule-btn {
+  border: none;
+  background: transparent;
+  color: #e6e6e6;
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  &.active {
+    background: rgba(76, 125, 194, 0.55);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.compute-engine-hint {
+  font-size: 10px;
+  color: rgba(255, 200, 120, 0.9);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dist-toolbar__left,
 .dist-toolbar__right {
   display: flex;

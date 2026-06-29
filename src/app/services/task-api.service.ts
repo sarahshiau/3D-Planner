@@ -29,6 +29,16 @@ export type DeleteTaskGroupResponse = {
 };
 
 export type HistoryDetailResponse = {
+  metadata?: {
+    taskId?: string;
+    sessionId?: string;
+    taskName?: string;
+    result?: number;
+    userId?: string;
+    groupId?: number | null;
+    createTime?: string;
+    finishTime?: string | null;
+  };
   taskId?: string;
   sessionId?: string;
   taskName?: string;

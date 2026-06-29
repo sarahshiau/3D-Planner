@@ -4,6 +4,79 @@
 
 export type ResultProtocolKey = '5G' | 'Wi-Fi';
 
+export type TaskOutputMetadata = {
+  taskId: string;
+  sessionId: string;
+  taskName: string;
+  result: number | null;
+  userId: string;
+  groupId: number | null;
+  createTime: string;
+  finishTime: string | null;
+};
+
+/** Resolve task metadata from v2 `metadata` block or legacy flat fields. */
+export function resolveTaskOutputMetadata(raw: unknown): TaskOutputMetadata {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      taskId: '',
+      sessionId: '',
+      taskName: '',
+      result: null,
+      userId: '',
+      groupId: null,
+      createTime: '',
+      finishTime: null,
+    };
+  }
+
+  const src = raw as Record<string, unknown>;
+  const meta =
+    src['metadata'] && typeof src['metadata'] === 'object'
+      ? (src['metadata'] as Record<string, unknown>)
+      : {};
+
+  const resultRaw = meta['result'] ?? src['result'];
+  const resultNum = resultRaw == null ? null : Number(resultRaw);
+  const groupRaw = meta['groupId'] ?? src['groupId'];
+  const groupNum = groupRaw == null ? null : Number(groupRaw);
+
+  return {
+    taskId: String(meta['taskId'] ?? src['taskId'] ?? '').trim(),
+    sessionId: String(meta['sessionId'] ?? src['sessionId'] ?? '').trim(),
+    taskName: String(meta['taskName'] ?? src['taskName'] ?? '').trim(),
+    result: Number.isFinite(resultNum as number) ? (resultNum as number) : null,
+    userId: String(meta['userId'] ?? src['userId'] ?? '').trim(),
+    groupId: Number.isFinite(groupNum as number) ? (groupNum as number) : null,
+    createTime: String(meta['createTime'] ?? src['createTime'] ?? '').trim(),
+    finishTime:
+      meta['finishTime'] == null && src['finishTime'] == null
+        ? null
+        : String(meta['finishTime'] ?? src['finishTime'] ?? '').trim() || null,
+  };
+}
+
+/** Flatten metadata onto root for legacy consumers (`taskId`, `result`, etc.). */
+export function flattenTaskOutputMetadata(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const meta = resolveTaskOutputMetadata(raw);
+  const flat: Record<string, unknown> = { ...src };
+  if (meta.taskId) flat['taskId'] = meta.taskId;
+  if (meta.sessionId) flat['sessionId'] = meta.sessionId;
+  if (meta.taskName) flat['taskName'] = meta.taskName;
+  if (meta.result != null) flat['result'] = meta.result;
+  if (meta.userId) flat['userId'] = meta.userId;
+  if (meta.groupId != null) flat['groupId'] = meta.groupId;
+  if (meta.createTime) flat['createTime'] = meta.createTime;
+  if (meta.finishTime != null) flat['finishTime'] = meta.finishTime;
+  return flat;
+}
+
+export type ComputeEngineMode = 'pathLoss' | 'rayTracing';
+
+export type RayTracingRadioMapMetric = 'rss' | 'sinr';
+
 type PerFloorV2Heatmap = Record<string, number[][][] | null> | null | undefined;
 
 /** v2 getHeatmap per-floor `[sliceHeight][x][y]` → legacy `raw[x][z]` (cell may be multi-height array). */
@@ -66,6 +139,377 @@ export function pickProtocolBlock(src: Record<string, unknown> | null, protocol:
   return src['Wi-Fi'] ?? src['WiFi'] ?? src['wifi'];
 }
 
+/** Resolve v2 getHeatmap `pathLoss` root (falls back to legacy flat heatmap). */
+export function getHeatmapPathLossRoot(heatmap: unknown): Record<string, unknown> | null {
+  if (!heatmap || typeof heatmap !== 'object') return null;
+  const hm = heatmap as Record<string, unknown>;
+  if (hm['pathLoss'] && typeof hm['pathLoss'] === 'object') {
+    return hm['pathLoss'] as Record<string, unknown>;
+  }
+  return hm;
+}
+
+/** Ray tracing block from merged `completeCalcResult.heatmap.rayTracing`. */
+export function getRayTracingHeatmapBlock(completeRes: unknown): Record<string, unknown> | null {
+  if (!completeRes || typeof completeRes !== 'object') return null;
+  const heatmap = (completeRes as Record<string, unknown>)['heatmap'];
+  if (!heatmap || typeof heatmap !== 'object') return null;
+  const rt = (heatmap as Record<string, unknown>)['rayTracing'];
+  return rt && typeof rt === 'object' ? (rt as Record<string, unknown>) : null;
+}
+
+/** `output.rayTracing` from completeCalcResult / historyDetail (5G-only; may be null). */
+export function getRayTracingOutput(completeRes: unknown): Record<string, unknown> | null {
+  if (!completeRes || typeof completeRes !== 'object') return null;
+  const src = completeRes as Record<string, unknown>;
+  const output =
+    src['output'] && typeof src['output'] === 'object'
+      ? (src['output'] as Record<string, unknown>)
+      : null;
+  const rt = output?.['rayTracing'];
+  return rt && typeof rt === 'object' ? (rt as Record<string, unknown>) : null;
+}
+
+export function isRayTracingOutputAvailable(completeRes: unknown): boolean {
+  const rt = getRayTracingOutput(completeRes);
+  if (!rt) return false;
+  const paths = rt['paths'];
+  if (paths && typeof paths === 'object') {
+    const items = (paths as Record<string, unknown>)['items'];
+    const segments = (paths as Record<string, unknown>)['segments'];
+    if (Array.isArray(items) && items.length > 0) return true;
+    if (Array.isArray(segments) && segments.length > 0) return true;
+  }
+  return rt['statusCode'] === '200' || rt['channel'] != null;
+}
+
+/** Map distribution mode → rayTracing radioMap metric key. */
+export function rayTracingMetricForDistributionMode(
+  mode: HeatmapDistributionModeKey
+): RayTracingRadioMapMetric {
+  if (mode === 'rsrp') return 'rss';
+  return 'sinr';
+}
+
+function readHeatmapSliceCell(
+  slice: unknown[],
+  x: number,
+  z: number,
+  layout: 'xz' | 'zx'
+): number | null {
+  const v =
+    layout === 'xz'
+      ? (slice[x] as unknown[] | undefined)?.[z]
+      : (slice[z] as unknown[] | undefined)?.[x];
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Transpose raw[x][z] when first storage axis is field-Y instead of field-X. */
+export function transposeHeatmapRawXZ(raw: any[][]): any[][] {
+  const outer = raw.length;
+  const inner = Array.isArray(raw[0]) ? raw[0].length : 0;
+  if (outer <= 0 || inner <= 0) return raw;
+  const out: any[][] = new Array(inner);
+  for (let x = 0; x < inner; x++) {
+    out[x] = new Array(outer);
+    for (let z = 0; z < outer; z++) {
+      out[x][z] = raw[z]?.[x];
+    }
+  }
+  return out;
+}
+
+/**
+ * Ensure raw[x][z]: x aligns with input.width, z with input.height (field bottom-left origin).
+ */
+export function orientHeatmapRawToFieldAxes(
+  rawMap: any[][],
+  fieldWidth: unknown,
+  fieldHeight: unknown,
+  cellSize: number
+): any[][] {
+  if (!Array.isArray(rawMap) || rawMap.length === 0) return rawMap;
+
+  const w = Number(fieldWidth);
+  const h = Number(fieldHeight);
+  const res = Number.isFinite(cellSize) && cellSize > 0 ? cellSize : 1;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return rawMap;
+
+  const len0 = rawMap.length;
+  const len1 = Array.isArray(rawMap[0]) ? rawMap[0].length : 0;
+  if (len0 <= 0 || len1 <= 0) return rawMap;
+
+  const expNx = Math.round(w / res);
+  const expNz = Math.round(h / res);
+  const tol = Math.max(2, Math.floor(Math.min(expNx, expNz) * 0.05));
+
+  const direct = Math.abs(len0 - expNx) <= tol && Math.abs(len1 - expNz) <= tol;
+  const swapped = Math.abs(len0 - expNz) <= tol && Math.abs(len1 - expNx) <= tol;
+
+  if (swapped && !direct) {
+    return transposeHeatmapRawXZ(rawMap);
+  }
+  return rawMap;
+}
+
+/**
+ * Parse `input.zValue` height levels in backend order (= radioMap `values[]` index order).
+ */
+export function parseBackendZValueLevels(raw: unknown): number[] {
+  if (Array.isArray(raw)) {
+    return raw.map(Number).filter((n) => Number.isFinite(n));
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(Number).filter((n) => Number.isFinite(n));
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return [];
+}
+
+/** Ray-tracing slice-height options: preserve backend `zValue` order (do not sort). */
+export function parseRayTracingSliceHeightOptions(completeRes: unknown): number[] {
+  const input =
+    completeRes && typeof completeRes === 'object'
+      ? (completeRes as Record<string, unknown>)['input']
+      : null;
+  const zRaw =
+    input && typeof input === 'object'
+      ? (input as Record<string, unknown>)['zValue']
+      : null;
+  return parseBackendZValueLevels(zRaw);
+}
+
+function rayTracingRadioMapValuesLength(completeRes: unknown): number {
+  const rtBlock = getRayTracingHeatmapBlock(completeRes);
+  const radioMap =
+    rtBlock?.['radioMap'] && typeof rtBlock['radioMap'] === 'object'
+      ? (rtBlock['radioMap'] as Record<string, unknown>)
+      : null;
+  if (!radioMap) return 0;
+  for (const key of ['sinr', 'rss'] as const) {
+    const section = radioMap[key];
+    if (!section || typeof section !== 'object') continue;
+    const values = (section as Record<string, unknown>)['values'];
+    if (Array.isArray(values) && values.length > 0) return values.length;
+  }
+  return 0;
+}
+
+/**
+ * Map UI sliceHeight → `radioMap.*.values` index.
+ * Contract: `values[i]` aligns with `input.zValue[i]` (same order, bottom-left origin).
+ */
+export function resolveRayTracingSliceIndex(
+  completeRes: unknown,
+  sliceHeight: number
+): number {
+  const input =
+    completeRes && typeof completeRes === 'object'
+      ? (completeRes as Record<string, unknown>)['input']
+      : null;
+  const zRaw =
+    input && typeof input === 'object'
+      ? (input as Record<string, unknown>)['zValue']
+      : null;
+  const zLevels = parseBackendZValueLevels(zRaw);
+  const target = Number(sliceHeight);
+  const valuesLen = rayTracingRadioMapValuesLength(completeRes);
+
+  if (!Number.isFinite(target) || zLevels.length === 0) {
+    console.log('[HEATMAP][RT_SLICE_INDEX]', {
+      sliceHeight: target,
+      zLevels,
+      valuesLen,
+      resolvedIndex: 0,
+      reason: 'empty-zLevels-or-invalid-target',
+    });
+    return 0;
+  }
+
+  let idx = zLevels.findIndex((v) => Number(v) === target);
+  let matchMode: 'exact' | 'fuzzy' | 'fallback-0' = 'exact';
+  if (idx < 0) {
+    idx = zLevels.findIndex((v) => Math.abs(Number(v) - target) < 0.05);
+    matchMode = 'fuzzy';
+  }
+  if (idx < 0) {
+    console.warn('[HEATMAP][RT_SLICE_INDEX] sliceHeight not in input.zValue; fallback 0', {
+      sliceHeight: target,
+      zLevels,
+    });
+    idx = 0;
+    matchMode = 'fallback-0';
+  }
+
+  if (valuesLen > 0 && idx >= valuesLen) {
+    console.warn('[HEATMAP][RT_SLICE_INDEX] zIndex clamped to values.length - 1', {
+      zIndex: idx,
+      valuesLen,
+      sliceHeight: target,
+    });
+    idx = valuesLen - 1;
+  }
+
+  console.log('[HEATMAP][RT_SLICE_INDEX]', {
+    sliceHeight: target,
+    zLevels,
+    valuesLen,
+    resolvedIndex: idx,
+    matchMode,
+  });
+
+  return idx;
+}
+
+/**
+ * Backend contract (RadioMapSection): `values[slice][x][y]`, shape `[S, X, Y]`.
+ * Index 0 along x and y = field bottom-left origin (0,0). No transpose or orientation guessing.
+ */
+export function convertRayTracingSliceToLegacyRaw(
+  slice: unknown[],
+  _shape?: unknown,
+  _diagTag?: string
+): any[][] | null {
+  if (!Array.isArray(slice) || slice.length === 0) return null;
+
+  const dimX = slice.length;
+  const dimY = Array.isArray(slice[0]) ? (slice[0] as unknown[]).length : 0;
+  if (dimX <= 0 || dimY <= 0) return null;
+
+  const raw: any[][] = new Array(dimX);
+  for (let x = 0; x < dimX; x++) {
+    raw[x] = new Array(dimY);
+    const row = slice[x] as unknown[] | undefined;
+    for (let y = 0; y < dimY; y++) {
+      const cell = row?.[y];
+      if (cell == null) {
+        raw[x][y] = null;
+        continue;
+      }
+      const n = Number(cell);
+      raw[x][y] = Number.isFinite(n) ? n : null;
+    }
+  }
+  return raw;
+}
+
+/**
+ * Convert `[slice][x][y]` (or `[slice][y][x]`) to legacy `raw[x][z]`.
+ * Index 0 along x/z = field bottom-left origin (0,0).
+ */
+export function convertHeatmapSliceToLegacyRaw(
+  slice: unknown[],
+  shape?: unknown
+): any[][] | null {
+  if (!Array.isArray(slice) || slice.length === 0) return null;
+
+  const actualRows = slice.length;
+  const actualCols = Array.isArray(slice[0]) ? (slice[0] as unknown[]).length : 0;
+  if (actualRows <= 0 || actualCols <= 0) return null;
+
+  let dimX = actualRows;
+  let dimZ = actualCols;
+  if (Array.isArray(shape) && shape.length >= 3) {
+    const shapeX = Number(shape[1]);
+    const shapeZ = Number(shape[2]);
+    if (Number.isFinite(shapeX) && shapeX > 0) dimX = shapeX;
+    if (Number.isFinite(shapeZ) && shapeZ > 0) dimZ = shapeZ;
+  }
+
+  const storedAsXZ = actualRows === dimX && actualCols === dimZ;
+  const storedAsZX = actualRows === dimZ && actualCols === dimX;
+  const layout: 'xz' | 'zx' = storedAsZX && !storedAsXZ ? 'zx' : 'xz';
+  if (dimX <= 0 || dimZ <= 0) return null;
+
+  const raw: any[][] = new Array(dimX);
+  for (let x = 0; x < dimX; x++) {
+    raw[x] = new Array(dimZ);
+    for (let z = 0; z < dimZ; z++) {
+      if (storedAsXZ || storedAsZX) {
+        raw[x][z] = readHeatmapSliceCell(slice, x, z, layout);
+      } else {
+        const fallback =
+          (slice[x] as unknown[] | undefined)?.[z] ??
+          (slice[z] as unknown[] | undefined)?.[x];
+        raw[x][z] =
+          fallback == null
+            ? null
+            : Number.isFinite(Number(fallback))
+              ? Number(fallback)
+              : null;
+      }
+    }
+  }
+  return raw;
+}
+
+/**
+ * Convert rayTracing `radioMap.rss|sinr` section (`values` = [slice][x][y]) to legacy raw[x][z].
+ */
+export function convertRayTracingRadioMapSectionToLegacyRaw(
+  section: unknown,
+  sliceIndex = 0
+): { raw: any[][]; min: number; max: number; title: string; unit: string } | null {
+  if (!section || typeof section !== 'object') return null;
+  const sec = section as Record<string, unknown>;
+  const values = sec['values'];
+  if (!Array.isArray(values) || values.length === 0) return null;
+
+  const sliceIdx = Math.max(0, Math.min(sliceIndex, values.length - 1));
+  const slice = values[sliceIdx];
+  if (!Array.isArray(slice) || slice.length === 0) return null;
+
+  const raw = convertRayTracingSliceToLegacyRaw(slice, sec['shape']);
+  if (!raw) return null;
+
+  console.log('[HEATMAP][RT_SLICE_RESOLVED]', {
+    requestedSliceIndex: sliceIndex,
+    actualSliceIndex: sliceIdx,
+    valuesLength: values.length,
+    sectionTitle: sec['title'],
+    sectionUnit: sec['unit'],
+    shape: sec['shape'],
+    rawDims: { x: raw.length, z: raw[0]?.length ?? 0 },
+    requestedIndexClampedToLastSlice:
+      sliceIndex > sliceIdx ? `WARNING: requested ${sliceIndex} > valuesLen-1=${values.length - 1}` : 'ok',
+  });
+
+  const min = Number(sec['min']);
+  const max = Number(sec['max']);
+  return {
+    raw,
+    min: Number.isFinite(min) ? min : 0,
+    max: Number.isFinite(max) ? max : 1,
+    title: String(sec['title'] ?? ''),
+    unit: String(sec['unit'] ?? 'dB'),
+  };
+}
+
+export function resolveRayTracingHeatmapLegacyRaw(
+  completeRes: unknown,
+  mode: HeatmapDistributionModeKey,
+  sliceIndex = 0
+): { raw: any[][]; min: number; max: number; title: string; unit: string } | null {
+  const rtBlock = getRayTracingHeatmapBlock(completeRes);
+  const radioMap =
+    rtBlock?.['radioMap'] && typeof rtBlock['radioMap'] === 'object'
+      ? (rtBlock['radioMap'] as Record<string, unknown>)
+      : null;
+  if (!radioMap) return null;
+
+  const metric = rayTracingMetricForDistributionMode(mode);
+  const section = radioMap[metric];
+  return convertRayTracingRadioMapSectionToLegacyRaw(section, sliceIndex);
+}
+
 /** Per-protocol block from merged `completeCalcResult.heatmap` (v2 getHeatmap). */
 export function getProtocolHeatmapBlock(
   completeRes: unknown,
@@ -74,27 +518,32 @@ export function getProtocolHeatmapBlock(
   if (!completeRes || typeof completeRes !== 'object') return null;
   const heatmap = (completeRes as Record<string, unknown>)['heatmap'];
   if (!heatmap || typeof heatmap !== 'object') return null;
-  const block = pickProtocolBlock(heatmap as Record<string, unknown>, protocol);
+  const pathLossRoot = getHeatmapPathLossRoot(heatmap);
+  const block = pickProtocolBlock(pathLossRoot, protocol);
   return block && typeof block === 'object' ? (block as Record<string, unknown>) : null;
 }
 
 export type HeatmapLegacyMapKey =
   | 'sinrMap'
   | 'rsrpMap'
+  | 'snrMap'
+  | 'rssiMap'
   | 'dlThroughputMap'
   | 'ulThroughputMap'
   | 'coverageMap';
 
 export type HeatmapDistributionModeKey = 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate' | 'coverage';
 
+/** Map UI distribution mode → backend heatmap field (protocol-specific for RF metrics). */
 export function heatmapMapKeyForDistributionMode(
-  mode: HeatmapDistributionModeKey
+  mode: HeatmapDistributionModeKey,
+  protocol: ResultProtocolKey = '5G'
 ): HeatmapLegacyMapKey | null {
   switch (mode) {
     case 'sinr':
-      return 'sinrMap';
+      return protocol === 'Wi-Fi' ? 'snrMap' : 'sinrMap';
     case 'rsrp':
-      return 'rsrpMap';
+      return protocol === 'Wi-Fi' ? 'rssiMap' : 'rsrpMap';
     case 'dl_rate':
       return 'dlThroughputMap';
     case 'ul_rate':
@@ -103,6 +552,26 @@ export function heatmapMapKeyForDistributionMode(
       return 'coverageMap';
     default:
       return null;
+  }
+}
+
+function resolveHeatmapBlockField(
+  block: Record<string, unknown>,
+  mapKey: HeatmapLegacyMapKey
+): unknown {
+  switch (mapKey) {
+    case 'dlThroughputMap':
+      return block['dlThroughputMap'] ?? block['throughputMap'];
+    case 'snrMap':
+      return block['snrMap'] ?? block['sinrMap'];
+    case 'rssiMap':
+      return block['rssiMap'] ?? block['rsrpMap'];
+    case 'sinrMap':
+      return block['sinrMap'] ?? block['snrMap'];
+    case 'rsrpMap':
+      return block['rsrpMap'] ?? block['rssiMap'];
+    default:
+      return block[mapKey];
   }
 }
 
@@ -139,10 +608,7 @@ export function resolveProtocolHeatmapLegacyRawMap(
 
   const heatmapBlock = getProtocolHeatmapBlock(completeRes, protocol);
   if (heatmapBlock) {
-    const rawV2 =
-      mapKey === 'dlThroughputMap'
-        ? heatmapBlock['dlThroughputMap'] ?? heatmapBlock['throughputMap']
-        : heatmapBlock[mapKey];
+    const rawV2 = resolveHeatmapBlockField(heatmapBlock, mapKey);
     const fromHeatmap = convertV2PerFloorHeatmapToLegacyRaw(rawV2 as any, floorId);
     if (fromHeatmap?.length) return fromHeatmap;
   }
@@ -153,10 +619,7 @@ export function resolveProtocolHeatmapLegacyRawMap(
   const mergedOut = src[outputKey];
   if (mergedOut && typeof mergedOut === 'object') {
     const mo = mergedOut as Record<string, unknown>;
-    const rawLegacy =
-      mapKey === 'dlThroughputMap'
-        ? mo['throughputMap'] ?? mo['dlThroughputMap']
-        : mo[mapKey];
+    const rawLegacy = resolveHeatmapBlockField(mo, mapKey);
     if (Array.isArray(rawLegacy) && rawLegacy.length > 0) {
       return rawLegacy as any[][];
     }
@@ -204,8 +667,13 @@ export function resolveAvailableResultProtocols(completeRes: unknown): ResultPro
     src['heatmap'] && typeof src['heatmap'] === 'object'
       ? (src['heatmap'] as Record<string, unknown>)
       : null;
-  if (pickProtocolBlock(heatmap, '5G')) protocols.add('5G');
-  if (pickProtocolBlock(heatmap, 'Wi-Fi')) protocols.add('Wi-Fi');
+  const pathLossRoot = getHeatmapPathLossRoot(heatmap);
+  if (pickProtocolBlock(pathLossRoot, '5G')) protocols.add('5G');
+  if (pickProtocolBlock(pathLossRoot, 'Wi-Fi')) protocols.add('Wi-Fi');
+  if (!pathLossRoot && heatmap) {
+    if (pickProtocolBlock(heatmap, '5G')) protocols.add('5G');
+    if (pickProtocolBlock(heatmap, 'Wi-Fi')) protocols.add('Wi-Fi');
+  }
 
   return protocols.size > 0 ? Array.from(protocols) : ['5G'];
 }
@@ -409,10 +877,11 @@ function bridgeCalcOutputProtocol(proto: Record<string, unknown>): Record<string
   };
 }
 
-/** Bridge v2 `/api/completeCalcResult` (`output['5G']`) to legacy `5GOutput` consumers. */
+/** Bridge v2 `/api/completeCalcResult` (`output.pathLoss['5G']`) to legacy `5GOutput` consumers. */
 export function normalizeCompleteCalcResultResponse(raw: unknown): any {
   if (!raw || typeof raw !== 'object') return raw;
-  const src = raw as Record<string, unknown>;
+  const flattened = flattenTaskOutputMetadata(raw);
+  const src = (flattened ?? raw) as Record<string, unknown>;
   const out: Record<string, unknown> = { ...src };
 
   const output =
@@ -420,7 +889,12 @@ export function normalizeCompleteCalcResultResponse(raw: unknown): any {
       ? (src['output'] as Record<string, unknown>)
       : null;
 
-  const proto5g = output?.['5G'];
+  const pathLossRoot =
+    output?.['pathLoss'] && typeof output['pathLoss'] === 'object'
+      ? (output['pathLoss'] as Record<string, unknown>)
+      : output;
+
+  const proto5g = pathLossRoot?.['5G'] ?? output?.['5G'];
   if (proto5g && typeof proto5g === 'object') {
     out['5GOutput'] = {
       ...((out['5GOutput'] as Record<string, unknown>) ?? {}),
@@ -428,7 +902,7 @@ export function normalizeCompleteCalcResultResponse(raw: unknown): any {
     };
   }
 
-  const protoWifi = output?.['Wi-Fi'];
+  const protoWifi = pathLossRoot?.['Wi-Fi'] ?? output?.['Wi-Fi'];
   if (protoWifi && typeof protoWifi === 'object') {
     out['WiFiOutput'] = {
       ...((out['WiFiOutput'] as Record<string, unknown>) ?? {}),
@@ -469,21 +943,42 @@ export function mergeHeatmapIntoCompleteCalcResult(completeRes: any, heatmap: an
   const merged = { ...completeRes };
 
   const attachMaps = (targetKey: string, protocolKey: '5G' | 'Wi-Fi') => {
-    const protocolHeatmap =
+    const pathLossRoot =
       heatmap && typeof heatmap === 'object'
+        ? getHeatmapPathLossRoot(heatmap)
+        : null;
+    const protocolHeatmap = pathLossRoot
+      ? pickProtocolBlock(pathLossRoot, protocolKey)
+      : heatmap && typeof heatmap === 'object'
         ? pickProtocolBlock(heatmap as Record<string, unknown>, protocolKey)
         : null;
     if (!protocolHeatmap || typeof protocolHeatmap !== 'object') return;
     const protocolHeatmapObj = protocolHeatmap as Record<string, unknown>;
 
+    const sinrSource =
+      protocolKey === 'Wi-Fi'
+        ? protocolHeatmapObj['snrMap'] ?? protocolHeatmapObj['sinrMap']
+        : protocolHeatmapObj['sinrMap'];
+    const rsrpSource =
+      protocolKey === 'Wi-Fi'
+        ? protocolHeatmapObj['rssiMap'] ?? protocolHeatmapObj['rsrpMap']
+        : protocolHeatmapObj['rsrpMap'];
+
     const legacyMaps: Record<string, any[][] | null> = {
-      sinrMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['sinrMap'] as any),
-      rsrpMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['rsrpMap'] as any),
+      sinrMap: convertV2PerFloorHeatmapToLegacyRaw(sinrSource as any),
+      rsrpMap: convertV2PerFloorHeatmapToLegacyRaw(rsrpSource as any),
       dlThroughputMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['dlThroughputMap'] as any),
       ulThroughputMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['ulThroughputMap'] as any),
       throughputMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['dlThroughputMap'] as any),
       coverageMap: convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['coverageMap'] as any),
     };
+
+    if (protocolKey === 'Wi-Fi') {
+      const snrMap = convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['snrMap'] as any);
+      const rssiMap = convertV2PerFloorHeatmapToLegacyRaw(protocolHeatmapObj['rssiMap'] as any);
+      if (snrMap) legacyMaps['snrMap'] = snrMap;
+      if (rssiMap) legacyMaps['rssiMap'] = rssiMap;
+    }
 
     const patch = Object.fromEntries(
       Object.entries(legacyMaps).filter(([, value]) => value != null)

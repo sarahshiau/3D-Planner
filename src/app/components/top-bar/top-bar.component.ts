@@ -125,4 +125,8 @@ export class TopBarComponent {
     this.cdr.detectChanges();
   }
 
+  goToProjectList(): void {
+    this.router.navigate(['/project/new']);
+  }
+
 }

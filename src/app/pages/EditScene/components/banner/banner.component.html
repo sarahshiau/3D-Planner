@@ -26,6 +26,39 @@
           </select>
         </div>
 
+        <!-- 運算模型切換（衰減模型 / 射線追蹤） -->
+        <div
+          class="compute-engine-switch"
+          *ngIf="showRayTracingOption"
+          role="group"
+          aria-label="運算模型切換">
+          <label class="control-label">運算模型</label>
+          <div class="filter-capsule compute-engine-capsule">
+            <button
+              type="button"
+              class="capsule-btn"
+              [class.active]="computeEngineMode === 'pathLoss'"
+              (click)="onComputeEngineModeClick('pathLoss')">
+              衰減模型運算
+            </button>
+            <button
+              type="button"
+              class="capsule-btn"
+              [class.active]="computeEngineMode === 'rayTracing'"
+              [disabled]="!rayTracingAvailable"
+              [title]="!rayTracingAvailable ? rayTracingDisabledHint : '射線追蹤運算'"
+              (click)="onComputeEngineModeClick('rayTracing')">
+              射線追蹤運算
+            </button>
+          </div>
+          <span
+            class="compute-engine-hint"
+            *ngIf="!rayTracingAvailable"
+            [title]="rayTracingDisabledHint">
+            {{ rayTracingDisabledHint }}
+          </span>
+        </div>
+
         <!-- 分布圖模式（整段一起框：label + select + radios/inputs） -->
         <div class="dist-toolbar" role="group" aria-label="分布圖模式控制列">
           <!-- 左側：模式選擇 -->
@@ -37,10 +70,10 @@
               class="control-select"
             >
               <option value="sinr">訊號品質</option>
-              <option value="coverage">訊號覆蓋圖</option>
+              <option value="coverage" *ngIf="!isRayTracingEngine">訊號覆蓋圖</option>
               <option value="rsrp">訊號強度</option>
-              <option value="ul_rate">上行傳輸速率</option>
-              <option value="dl_rate">下行傳輸速率</option>
+              <option value="ul_rate" *ngIf="!isRayTracingEngine">上行傳輸速率</option>
+              <option value="dl_rate" *ngIf="!isRayTracingEngine">下行傳輸速率</option>
             </select>
           </div>
 

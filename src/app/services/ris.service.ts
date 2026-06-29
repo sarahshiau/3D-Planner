@@ -157,6 +157,40 @@ export class RisService {
   }
 
   /**
+   * Normalize RIS catalog DTO (v2 risId / legacy risID).
+   */
+  private normalizeRisApi(item: unknown): RisApi {
+    const raw = (item ?? {}) as Record<string, unknown>;
+    const risID = Number(raw['risID'] ?? raw['risId'] ?? 0);
+    const frequency = Array.isArray(raw['frequency'])
+      ? (raw['frequency'] as [number, number])
+      : ([0, 0] as [number, number]);
+    const elementNumber = Array.isArray(raw['elementNumber'])
+      ? (raw['elementNumber'] as [number, number])
+      : ([0, 0] as [number, number]);
+    const elementSize = Array.isArray(raw['elementSize'])
+      ? (raw['elementSize'] as [number, number])
+      : ([0, 0] as [number, number]);
+
+    return {
+      risID: Number.isFinite(risID) ? risID : 0,
+      risName: String(raw['risName'] ?? raw['name'] ?? ''),
+      type: String(raw['type'] ?? ''),
+      frequency,
+      materialId: Number(raw['materialId'] ?? 0),
+      materialName:
+        raw['materialName'] != null ? String(raw['materialName']) : undefined,
+      material: raw['material'] != null ? String(raw['material']) : undefined,
+      manufacturer: String(raw['manufacturer'] ?? ''),
+      elementNumber,
+      elementSize,
+      property: this.normalizeRisProperty(raw),
+      risEnergy: Number(raw['risEnergy'] ?? 0),
+      risCost: Number(raw['risCost'] ?? 0),
+    };
+  }
+
+  /**
    * Load RIS list from backend and sync into rows$.
    * GET /api/getRis/{session}
    */
@@ -171,7 +205,7 @@ export class RisService {
     console.log('[RisService] GET', url, { session });
 
     return this.http.get<unknown>(url).pipe(
-      map((res) => unwrapApiListResponse(res) as RisApi[]),
+      map((res) => unwrapApiListResponse(res).map((item) => this.normalizeRisApi(item))),
       tap((list) => {
         // 覆蓋 in-memory list（沿用你既有 refreshSync -> rows$ pipeline）
         this.mockApiList = Array.isArray(list) ? list : [];

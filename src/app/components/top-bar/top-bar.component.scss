@@ -43,7 +43,8 @@ button[mat-icon-button] {
   flex-shrink: 0;    
   transition: background 0.2s, transform 0.15s ease;
 
-  mat-icon {
+  mat-icon,
+  .material-symbols-outlined {
     font-size: 20px;            /* ✅ icon 大小 */
     display: flex;
     align-items: center;

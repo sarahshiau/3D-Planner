@@ -215,7 +215,7 @@
             <ng-container *ngIf="obstacles.length > 0; else emptyObstacle">
             <div
                 class="obstacle-item"
-                *ngFor="let obs of obstacles"
+                *ngFor="let obs of obstacles; trackBy: trackByRowId"
                 [class.is-selected]="selectedContextRowId === obs.id"
                 (click)="emitFieldCardSelect('obstacle', obs.id, 'obstacle')">
 
@@ -324,7 +324,7 @@
 
             <div *ngSwitchCase="'existingBs'" class="simple-item-list">
             <ng-container *ngIf="existingBsList.length > 0; else emptyExistingBs">
-            <div class="simple-item" *ngFor="let item of existingBsList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('existingBs', item.id, 'existingBs')">
+            <div class="simple-item" *ngFor="let item of existingBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('existingBs', item.id, 'existingBs')">
                 <div class="simple-item-header">
                 <span>基站 {{ item.seq }}</span>
 
@@ -364,7 +364,7 @@
 
             <div *ngSwitchCase="'availableBs'" class="simple-item-list">
             <ng-container *ngIf="availableBsList.length > 0; else emptyAvailableBs">
-            <div class="simple-item" *ngFor="let item of availableBsList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateBs', item.id, 'availableBs')">
+            <div class="simple-item" *ngFor="let item of availableBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateBs', item.id, 'availableBs')">
                 <div class="simple-item-header">
                 <span>可放置基站位置 {{ item.seq }}</span>
 
@@ -396,7 +396,7 @@
 
             <div *ngSwitchCase="'intelligentPanel'" class="simple-item-list">
             <ng-container *ngIf="intelligentPanelList.length > 0; else emptyIntelligentPanel">
-            <div class="simple-item" *ngFor="let item of intelligentPanelList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('intelligentPanel', item.id, 'intelligentPanel')">
+            <div class="simple-item" *ngFor="let item of intelligentPanelList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('intelligentPanel', item.id, 'intelligentPanel')">
                 <div class="simple-item-header">
                 <span>智慧反射面板 {{ item.seq }}</span>
 
@@ -436,7 +436,7 @@
 
             <div *ngSwitchCase="'availablePanel'" class="simple-item-list">
             <ng-container *ngIf="availablePanelList.length > 0; else emptyAvailablePanel">
-            <div class="simple-item" *ngFor="let item of availablePanelList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateRis', item.id, 'availablePanel')">
+            <div class="simple-item" *ngFor="let item of availablePanelList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateRis', item.id, 'availablePanel')">
                 <div class="simple-item-header">
                 <span>可放置RIS位置 {{ item.seq }}</span>
 
@@ -468,7 +468,7 @@
 
             <div *ngSwitchCase="'ueDistribution'" class="simple-item-list">
             <ng-container *ngIf="ueDistributionList.length > 0; else emptyUeDistribution">
-            <div class="simple-item" *ngFor="let item of ueDistributionList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('ue', item.id, 'ueDistribution')">
+            <div class="simple-item" *ngFor="let item of ueDistributionList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('ue', item.id, 'ueDistribution')">
                 <div class="simple-item-header">
                 <span>行動終端 {{ item.seq }}</span>
 
@@ -507,7 +507,7 @@
 
             <div *ngSwitchCase="'zone'" class="simple-item-list">
             <ng-container *ngIf="zoneList.length > 0; else emptyZone">
-            <div class="simple-item" *ngFor="let item of zoneList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('zone', item.id, 'zone')">
+            <div class="simple-item" *ngFor="let item of zoneList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('zone', item.id, 'zone')">
                 <div class="simple-item-header">
                 <span>分區 {{ item.seq }}</span>
 
@@ -559,7 +559,7 @@
 
             <div *ngSwitchCase="'observe'" class="simple-item-list">
             <ng-container *ngIf="observeList.length > 0; else emptyObserve">
-            <div class="simple-item" *ngFor="let item of observeList" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('observe', item.id, 'observe')">
+            <div class="simple-item" *ngFor="let item of observeList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('observe', item.id, 'observe')">
                 <div class="simple-item-header">
                 <span>觀測區 {{ item.seq }}</span>
 

@@ -189,6 +189,11 @@ export class MapGeneratorService {
 
       const cleaned = this.removeDuplicateClosingPoint(shape);
       if (cleaned.length < 3) continue;
+      const footprintVertices = cleaned.map((v) => ({
+        x: Number((v.x ?? 0).toFixed(4)),
+        z: Number((v.z ?? 0).toFixed(4)),
+      }));
+      const footprintBBox = this.computeFootprintBBox(footprintVertices);
       const footprintRect = this.computeBuildingRectFromFootprint(cleaned);
 
       // [2D2U4WJ6][Stage2-D] ✅ 檢查此 building 在「local meters」座標系下的範圍（用來定位是否 Z 方向相反或尺度爆掉）
@@ -248,6 +253,17 @@ export class MapGeneratorService {
         createdAtISO: new Date().toISOString(),
         /** Obstacle payload: tuple x = local x, tuple y = local z (aligned with extruded footprint). */
         finalLocalForMesh,
+        /** ExtrudePolygon footprint vertices in scene-local XZ (meters). */
+        footprintVertices,
+        /** Axis-aligned bbox of footprintVertices in scene-local XZ (meters). */
+        footprintBBox,
+        /** Axis-aligned bbox of OSM lat/lon footprint. */
+        footprintLatLonBBox: {
+          minLat: Number(rawMinLat.toFixed(7)),
+          maxLat: Number(rawMaxLat.toFixed(7)),
+          minLon: Number(rawMinLon.toFixed(7)),
+          maxLon: Number(rawMaxLon.toFixed(7)),
+        },
         width: footprintRect?.width ?? null,
         length: footprintRect?.length ?? null,
         angle: footprintRect?.angle ?? null,
@@ -950,6 +966,22 @@ export class MapGeneratorService {
       meshes.push(mesh);
     }
 
+    const footprintSummary = {
+      mapBbox: bbox ?? null,
+      buildingCount: meshes.length,
+      buildings: meshes.map((m) => {
+        const meta = (m.metadata ?? {}) as Record<string, unknown>;
+        return {
+          osmId: meta.osmId ?? m.name,
+          meshName: m.name,
+          baseHeightM: meta.baseHeightM ?? null,
+          footprint: meta.footprintVertices ?? [],
+        };
+      }),
+    };
+    console.log('[Building][FootprintSummary][JSON]');
+    console.log(JSON.stringify(footprintSummary, null, 2));
+
     return meshes;
   }
 
@@ -1000,6 +1032,41 @@ export class MapGeneratorService {
     const last = points[points.length - 1];
     if (Vector3.Distance(first, last) < 0.001) return points.slice(0, -1);
     return points;
+  }
+
+  private computeFootprintBBox(
+    vertices: Array<{ x: number; z: number }>
+  ): { minX: number; maxX: number; minZ: number; maxZ: number; width: number; length: number } | null {
+    if (!Array.isArray(vertices) || vertices.length < 3) return null;
+
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+
+    for (const v of vertices) {
+      const x = v?.x ?? 0;
+      const z = v?.z ?? 0;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+
+    const width = maxX - minX;
+    const length = maxZ - minZ;
+    if (!(Number.isFinite(width) && Number.isFinite(length)) || width <= 0 || length <= 0) {
+      return null;
+    }
+
+    return {
+      minX: Number(minX.toFixed(4)),
+      maxX: Number(maxX.toFixed(4)),
+      minZ: Number(minZ.toFixed(4)),
+      maxZ: Number(maxZ.toFixed(4)),
+      width: Number(width.toFixed(4)),
+      length: Number(length.toFixed(4)),
+    };
   }
 
   private computeBuildingRectFromFootprint(

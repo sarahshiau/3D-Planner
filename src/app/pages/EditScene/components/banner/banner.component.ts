@@ -16,6 +16,8 @@ export interface DynamicRange {
   max: number;
 }
 
+export type ComputeEngineMode = 'pathLoss' | 'rayTracing';
+
 @Component({
   selector: "app-banner",
   templateUrl: "./banner.component.html",
@@ -49,7 +51,13 @@ export class BannerComponent implements OnInit, OnChanges {
   @Input() resultProtocol: '5G' | 'Wi-Fi' = '5G';
   @Input() resultProtocolOptions: Array<'5G' | 'Wi-Fi'> = ['5G'];
   @Input() externalDynamicRange: DynamicRange | null = null;
+  @Input() showRayTracingOption = false;
+  @Input() rayTracingAvailable = false;
+  @Input() rayTracingDisabledHint = '此任務無射線追蹤結果';
+  @Input() computeEngineMode: ComputeEngineMode = 'pathLoss';
+  @Input() heatmapMode: string = 'sinr';
   @Output() resultProtocolChange = new EventEmitter<'5G' | 'Wi-Fi'>();
+  @Output() computeEngineModeChange = new EventEmitter<ComputeEngineMode>();
   activeHeatmapMode = "sinr";
   isViewDropdownOpen = false;
   @ViewChild("viewBtn", { static: false }) viewBtnRef?: ElementRef<HTMLElement>;
@@ -102,6 +110,14 @@ export class BannerComponent implements OnInit, OnChanges {
         this.applyExternalDynamicRange(r);
       }
     }
+
+    if (changes['heatmapMode'] && this.heatmapMode) {
+      this.activeHeatmapMode = this.clampHeatmapMode(this.heatmapMode);
+    }
+
+    if (changes['computeEngineMode']) {
+      this.activeHeatmapMode = this.clampHeatmapMode(this.activeHeatmapMode);
+    }
   }
 
   ngOnInit(): void {
@@ -131,6 +147,31 @@ export class BannerComponent implements OnInit, OnChanges {
 
   onHeatmapModeChange(): void {
     this.heatmapModeChange.emit(this.activeHeatmapMode);
+  }
+
+  onComputeEngineModeClick(mode: ComputeEngineMode): void {
+    if (mode === 'rayTracing' && !this.rayTracingAvailable) return;
+    if (this.computeEngineMode === mode) return;
+    this.computeEngineMode = mode;
+    if (mode === 'rayTracing') {
+      const clamped = this.clampHeatmapMode(this.activeHeatmapMode);
+      if (clamped !== this.activeHeatmapMode) {
+        this.activeHeatmapMode = clamped;
+        this.heatmapModeChange.emit(this.activeHeatmapMode);
+      }
+    }
+    this.computeEngineModeChange.emit(mode);
+  }
+
+  get isRayTracingEngine(): boolean {
+    return this.computeEngineMode === 'rayTracing';
+  }
+
+  private clampHeatmapMode(mode: string): string {
+    if (this.computeEngineMode === 'rayTracing') {
+      return mode === 'rsrp' ? 'rsrp' : 'sinr';
+    }
+    return mode;
   }
 
   applyExternalDynamicRange(range: DynamicRange): void {

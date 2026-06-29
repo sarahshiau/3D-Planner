@@ -89,11 +89,7 @@
         <div class="form-row">
           <div class="label-cell">材質設定</div>
           <div class="field-cell">
-            <select
-              class="select-input"
-              formControlName="materialId"
-              (change)="onMaterialChange($any($event.target).value)"
-            >
+            <select class="select-input" formControlName="materialId">
               <option [ngValue]="null">未選擇</option>
               <option *ngFor="let opt of materialOptions" [ngValue]="opt.id">
                 {{ opt.name }}

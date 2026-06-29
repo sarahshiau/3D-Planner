@@ -96,6 +96,69 @@
 
         <div *ngSwitchCase="'analysis'" class="full-layout">
 
+          <!-- 射線追蹤運算：射線分析 -->
+          <ng-container *ngIf="isRayTracingAnalysis(); else deepAnalysisTpl">
+            <div class="scroll-content analysis-scroll-content ray-analysis-scroll">
+              <div class="ray-analysis-table-wrap" *ngIf="rayPathRows().length > 0; else rayAnalysisEmpty">
+                <table class="ray-analysis-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>發射端</th>
+                      <th>接收端</th>
+                      <th>反射次數</th>
+                      <th>延遲 (ns)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let row of rayPathRows()">
+                      <td>{{ row.index }}</td>
+                      <td>{{ row.tx }}</td>
+                      <td>{{ row.rx }}</td>
+                      <td>{{ row.reflectionCount }}</td>
+                      <td>{{ formatRayDelayNs(row.delayNs) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <ng-template #rayAnalysisEmpty>
+                <div class="empty-state">尚無射線路徑資料</div>
+              </ng-template>
+
+              <div class="ray-channel-charts">
+                <div class="ray-chart-card" *ngIf="rayCirChartOption; else cirEmpty">
+                  <div
+                    echarts
+                    class="ray-chart-host"
+                    [options]="rayCirChartOption"
+                    [autoResize]="true">
+                  </div>
+                </div>
+                <ng-template #cirEmpty>
+                  <div class="ray-chart-card ray-chart-card--empty">
+                    <div class="ray-chart-placeholder">時域延遲響應 (CIR) 資料尚未提供</div>
+                  </div>
+                </ng-template>
+
+                <div class="ray-chart-card" *ngIf="rayCfrChartOption; else cfrEmpty">
+                  <div
+                    echarts
+                    class="ray-chart-host"
+                    [options]="rayCfrChartOption"
+                    [autoResize]="true">
+                  </div>
+                </div>
+                <ng-template #cfrEmpty>
+                  <div class="ray-chart-card ray-chart-card--empty">
+                    <div class="ray-chart-placeholder">頻域頻率響應 (CFR) 資料尚未提供</div>
+                  </div>
+                </ng-template>
+              </div>
+            </div>
+          </ng-container>
+
+          <ng-template #deepAnalysisTpl>
           <div class="result-header">
             <div class="filter-capsule analysis-capsule" role="tablist" aria-label="深入分析切換">
               <button
@@ -372,6 +435,7 @@
             </div>
 
           </ng-container>
+          </ng-template>
         </div>
 
         <div *ngSwitchCase="'setting'" class="setting-layout">

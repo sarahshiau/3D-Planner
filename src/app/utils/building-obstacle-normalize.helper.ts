@@ -10,6 +10,11 @@
  * - Fallback (log `[Obstacle][Building][Fallback]`): optional fields use metadata, bounding box,
  *   or default value — see per-field `resolution` map.
  */
+import {
+  OBSTACLE_MATERIAL_DEFAULT_ID_BASIC,
+  resolveObstacleMaterialId,
+} from './obstacle-material.util';
+
 export type BuildingObstacleTuple = [
   number, // x
   number, // y
@@ -268,7 +273,15 @@ function normalizeBuildingObstacleCore(
   });
 
   const rawMaterialId = (row as any)?.materialId ?? meta['materialId'];
-  const materialId = asNum(rawMaterialId) ?? BUILDING_DEFAULTS.materialId;
+  const materialName = (row as any)?.materialName ?? (row as any)?.material ?? meta['material'];
+  const materialId = resolveObstacleMaterialId(
+    {
+      materialId: rawMaterialId,
+      material: materialName,
+      materialName,
+    },
+    { fallbackId: BUILDING_DEFAULTS.materialId ?? OBSTACLE_MATERIAL_DEFAULT_ID_BASIC }
+  );
 
   const tuple: BuildingObstacleTuple = [
     x as number,

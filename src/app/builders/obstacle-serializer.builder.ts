@@ -5,6 +5,11 @@ import {
   type BuildingObstacleRowLike,
   type BuildingObstacleSkipRecord,
 } from '../utils/building-obstacle-normalize.helper';
+import {
+  OBSTACLE_MATERIAL_DEFAULT_ID_BASIC,
+  OBSTACLE_MATERIAL_DEFAULT_ID_LANDSCAPE,
+  resolveObstacleMaterialId,
+} from '../utils/obstacle-material.util';
 
 export type ObstacleTuple = [
   number, // x
@@ -165,8 +170,13 @@ export class ObstacleSerializerBuilder {
       return null;
     }
 
-    const defaultMaterialId = source === 'landscape' ? 1 : 2;
-    const materialId = this.asNum((row as any).materialId) ?? defaultMaterialId;
+    const defaultMaterialId =
+      source === 'landscape'
+        ? OBSTACLE_MATERIAL_DEFAULT_ID_LANDSCAPE
+        : OBSTACLE_MATERIAL_DEFAULT_ID_BASIC;
+    const materialId = resolveObstacleMaterialId(row as any, {
+      fallbackId: defaultMaterialId,
+    });
 
     return [
       x!,
