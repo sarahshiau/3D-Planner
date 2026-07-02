@@ -1,4 +1,4 @@
-// [Step3][SettingsModal] Existing BS Settings Modal
+// [Step3][SettingsModal] Existing BS / Wi-Fi AP Settings Modal
 import {
   Component,
   EventEmitter,
@@ -9,35 +9,22 @@ import {
 } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { take } from 'rxjs/operators';
+import {
+  ExistingBsSettingsConfirmPayload,
+  readExistingBsSettingsFromRow,
+} from 'src/app/models/existing-bs-settings.helper';
+import { ExistingBsFieldRow } from 'src/app/models/field-domain.model';
+import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.helper';
 import { AntennaService } from 'src/app/services/antenna.service';
+import {
+  getWifiChannelOptions,
+  resolveWifiFrequency,
+  wifiFrequencyToChannel,
+} from 'src/app/utils/wifi-channel.util';
 
-export interface ExistingBsSettingsRowLike {
-  id: string;
-  seq?: number;
+export type { ExistingBsSettingsConfirmPayload };
 
-  txPower?: number;
-  txPowerUnit?: 'dBm' | 'mW';
-
-  centerFrequency?: number;
-  subcarrierSpacing?: number;
-  bandwidth?: number;
-
-  ulLayers?: number;
-  dlLayers?: number;
-
-  ulModulation?: string;
-  dlModulation?: string;
-
-  noiseFigure?: number;
-
-  antennaMode?: 'default' | 'custom';
-
-  antennaId?: number | null;
-  antenna?: { antennaID?: number | null } | null;
-  antennaName?: string;
-  antennaTypeLabel?: string;
-  manufacturer?: string;
-}
+export interface ExistingBsSettingsRowLike extends ExistingBsFieldRow {}
 
 export interface AntennaSelectOption {
   id: number;
@@ -45,32 +32,6 @@ export interface AntennaSelectOption {
   type: string;
   manufacturer: string;
   typeLabel: string;
-}
-
-export interface ExistingBsSettingsConfirmPayload {
-  rowId: string;
-
-  txPower: number;
-  txPowerUnit: 'dBm' | 'mW';
-
-  centerFrequency: number;
-  subcarrierSpacing: number;
-  bandwidth: number;
-
-  ulLayers: number;
-  dlLayers: number;
-
-  ulModulation: string;
-  dlModulation: string;
-
-  noiseFigure: number;
-
-  antennaMode: 'default' | 'custom';
-
-  antennaId: number | null;
-  antennaName: string;
-  antennaTypeLabel: string;
-  manufacturer: string;
 }
 
 @Component({
@@ -83,7 +44,6 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   @Input() row: ExistingBsSettingsRowLike | null = null;
   @Input() zIndexBase = 4000;
 
-  // 後續接 API 時可由父層餵入，或在 component 內自行 call API
   @Input() antennaOptions: AntennaSelectOption[] = [];
   @Input() loadingAntennaOptions = false;
 
@@ -91,6 +51,8 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   @Output() confirm = new EventEmitter<ExistingBsSettingsConfirmPayload>();
 
   form!: FormGroup;
+  isWifiMode = false;
+  wifiChannelOptions: Array<{ value: number; label: string }> = [];
 
   readonly subcarrierSpacingOptions = [
     { value: 15, label: '15' },
@@ -130,6 +92,49 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     { value: '256QAM-table', label: '256QAM-table' },
   ];
 
+  readonly wifiProtocolOptions = [
+    { value: 'Wi-Fi 4', label: 'Wi-Fi 4' },
+    { value: 'Wi-Fi 5', label: 'Wi-Fi 5' },
+    { value: 'Wi-Fi 6', label: 'Wi-Fi 6' },
+    { value: 'Wi-Fi 6E', label: 'Wi-Fi 6E' },
+    { value: 'Wi-Fi 7', label: 'Wi-Fi 7' },
+    { value: 'HaLow', label: 'HaLow' },
+  ];
+
+  readonly wifiBandwidthOptions = [
+    { value: 20, label: '20' },
+    { value: 40, label: '40' },
+    { value: 80, label: '80' },
+    { value: 160, label: '160' },
+  ];
+
+  readonly wifiMimoOptions = [
+    { value: 1, label: '1' },
+    { value: 2, label: '2' },
+    { value: 3, label: '3' },
+    { value: 4, label: '4' },
+    { value: 5, label: '5' },
+    { value: 6, label: '6' },
+    { value: 7, label: '7' },
+    { value: 8, label: '8' },
+  ];
+
+  readonly guardIntervalOptions = [
+    { value: '400ns', label: '400' },
+    { value: '800ns', label: '800' },
+    { value: '1600ns', label: '1600' },
+    { value: '3200ns', label: '3200' },
+  ];
+
+  readonly wifiModulationOptions = [
+    { value: 'BPSK', label: 'BPSK' },
+    { value: 'QPSK', label: 'QPSK' },
+    { value: '16-QAM', label: '16-QAM' },
+    { value: '64-QAM', label: '64-QAM' },
+    { value: '256-QAM', label: '256-QAM' },
+    { value: '1024-QAM', label: '1024-QAM' },
+  ];
+
   readonly bandwidthByScs: Record<number, number[]> = {
     15: [5, 10, 15, 20, 25, 30, 40, 50],
     30: [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100],
@@ -156,6 +161,13 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       ulModulation: ['64QAM-table', [Validators.required]],
       dlModulation: ['256QAM-table', [Validators.required]],
 
+      wifiProtocol: ['Wi-Fi 4', [Validators.required]],
+      wifiBandwidth: [20, [Validators.required]],
+      wifiChannel: [36, [Validators.required]],
+      wifiMimo: [1, [Validators.required]],
+      guardInterval: ['800ns', [Validators.required]],
+      wifiModulation: ['64-QAM', [Validators.required]],
+
       noiseFigure: [0, [Validators.required, Validators.min(0)]],
 
       antennaMode: ['default', [Validators.required]],
@@ -174,15 +186,20 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       this.updateFilteredBandwidthOptions(scs);
     });
 
+    this.form.get('wifiProtocol')?.valueChanges.subscribe((protocol: string | null) => {
+      this.updateWifiChannelOptions(protocol);
+    });
+
     this.updateFilteredBandwidthOptions(this.form.get('subcarrierSpacing')?.value);
+    this.updateWifiChannelOptions(this.form.get('wifiProtocol')?.value);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
     if ((changes['visible'] || changes['row']) && this.visible && this.row) {
+      this.isWifiMode = isWifiExistingBsProtocol(this.row.protocol);
       this.patchFormFromRow(this.row);
     }
 
-    // [Step3][ExistingBsSettingsApi] 當 modal 打開且 antennaOptions 為空時，載入 API
     if (changes['visible'] && this.visible && this.antennaOptions.length === 0) {
       this.loadAntennaOptions();
     }
@@ -195,7 +212,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   get title(): string {
     const seq = this.row?.seq ?? '-';
-    return `基站【No.${seq}】參數設定`;
+    return this.isWifiMode ? `AP 【No.${seq}】 參數設定` : `基站【No.${seq}】 參數設定`;
   }
 
   onBackdropClick(): void {
@@ -213,37 +230,39 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     }
 
     const raw = this.form.getRawValue();
-
     const payload: ExistingBsSettingsConfirmPayload = {
       rowId: this.row.id,
-
+      isWifi: this.isWifiMode,
       txPower: Number(raw.txPower),
       txPowerUnit: raw.txPowerUnit,
-
-      centerFrequency: Number(raw.centerFrequency),
-      subcarrierSpacing: Number(raw.subcarrierSpacing),
-      bandwidth: Number(raw.bandwidth),
-
-      ulLayers: Number(raw.ulLayers),
-      dlLayers: Number(raw.dlLayers),
-
-      ulModulation: raw.ulModulation,
-      dlModulation: raw.dlModulation,
-
       noiseFigure: Number(raw.noiseFigure),
-
       antennaMode: raw.antennaMode,
-
       antennaId: raw.antennaId != null ? Number(raw.antennaId) : null,
       antennaName: raw.antennaName ?? '',
       antennaTypeLabel: raw.antennaTypeLabel ?? '',
       manufacturer: raw.manufacturer ?? '',
     };
 
+    if (this.isWifiMode) {
+      payload.wifiProtocol = raw.wifiProtocol;
+      payload.wifiBandwidth = Number(raw.wifiBandwidth);
+      payload.wifiChannel = Number(raw.wifiChannel);
+      payload.wifiMimo = Number(raw.wifiMimo);
+      payload.guardInterval = raw.guardInterval;
+      payload.wifiModulation = raw.wifiModulation;
+    } else {
+      payload.centerFrequency = Number(raw.centerFrequency);
+      payload.subcarrierSpacing = Number(raw.subcarrierSpacing);
+      payload.bandwidth = Number(raw.bandwidth);
+      payload.ulLayers = Number(raw.ulLayers);
+      payload.dlLayers = Number(raw.dlLayers);
+      payload.ulModulation = raw.ulModulation;
+      payload.dlModulation = raw.dlModulation;
+    }
+
     this.confirm.emit(payload);
   }
 
-  // [Step3][ExistingBsSettingsApi] Load antenna options from API
   private loadAntennaOptions(): void {
     this.loadingAntennaOptions = true;
 
@@ -260,11 +279,8 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
             typeLabel: this.mapAntennaTypeLabel(row.type),
           }));
 
-          console.log('[Step3][ExistingBsSettings] antenna options loaded', this.antennaOptions);
-
           this.loadingAntennaOptions = false;
 
-          // 若 form 中目前沒有 antennaId，且 options 有資料，預設選第一筆
           const currentAntennaId = this.form.get('antennaId')?.value;
           if ((currentAntennaId == null || currentAntennaId === '') && this.antennaOptions.length > 0) {
             const first = this.antennaOptions[0];
@@ -280,7 +296,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
           }
         },
         error: (err) => {
-          console.error('[Step3][ExistingBsSettings] failed to load antenna options', err);
+          console.error('[ExistingBsSettings] failed to load antenna options', err);
           this.loadingAntennaOptions = false;
         },
       });
@@ -294,34 +310,48 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   }
 
   private patchFormFromRow(row: ExistingBsSettingsRowLike): void {
+    const values = readExistingBsSettingsFromRow(row);
+
     this.form.patchValue(
       {
-        txPower: row.txPower ?? 24,
-        txPowerUnit: row.txPowerUnit ?? 'dBm',
-
-        centerFrequency: row.centerFrequency ?? 3600,
-        subcarrierSpacing: row.subcarrierSpacing ?? 30,
-        bandwidth: row.bandwidth ?? 100,
-
-        ulLayers: row.ulLayers ?? 1,
-        dlLayers: row.dlLayers ?? 1,
-
-        ulModulation: row.ulModulation ?? '64QAM-table',
-        dlModulation: row.dlModulation ?? '256QAM-table',
-
-        noiseFigure: row.noiseFigure ?? 0,
-
-        antennaMode: row.antennaMode ?? 'default',
-
-        antennaId: row.antennaId ?? row.antenna?.antennaID ?? null,
-        antennaName: row.antennaName ?? '',
-        antennaTypeLabel: row.antennaTypeLabel ?? '',
-        manufacturer: row.manufacturer ?? '',
+        txPower: values.txPower,
+        txPowerUnit: values.txPowerUnit,
+        noiseFigure: values.noiseFigure,
+        antennaMode: values.antennaMode,
+        antennaId: values.antennaId,
+        antennaName: values.antennaName,
+        antennaTypeLabel: values.antennaTypeLabel,
+        manufacturer: values.manufacturer,
+        centerFrequency: values.centerFrequency ?? 3600,
+        subcarrierSpacing: values.subcarrierSpacing ?? 30,
+        bandwidth: values.bandwidth ?? 100,
+        ulLayers: values.ulLayers ?? 1,
+        dlLayers: values.dlLayers ?? 1,
+        ulModulation: values.ulModulation ?? '64QAM-table',
+        dlModulation: values.dlModulation ?? '256QAM-table',
+        wifiProtocol: values.wifiProtocol ?? 'Wi-Fi 4',
+        wifiBandwidth: values.wifiBandwidth ?? 20,
+        wifiChannel: values.wifiChannel ?? 36,
+        wifiMimo: values.wifiMimo ?? 1,
+        guardInterval: values.guardInterval ?? '800ns',
+        wifiModulation: values.wifiModulation ?? '64-QAM',
       },
       { emitEvent: false }
     );
 
     this.updateFilteredBandwidthOptions(this.form.get('subcarrierSpacing')?.value);
+    this.updateWifiChannelOptions(this.form.get('wifiProtocol')?.value);
+
+    const currentChannel = Number(this.form.get('wifiChannel')?.value);
+    if (
+      this.isWifiMode &&
+      this.wifiChannelOptions.length > 0 &&
+      !this.wifiChannelOptions.some((opt) => opt.value === currentChannel)
+    ) {
+      const freq = resolveWifiFrequency(currentChannel);
+      const fallback = wifiFrequencyToChannel(freq) ?? this.wifiChannelOptions[0].value;
+      this.form.patchValue({ wifiChannel: fallback }, { emitEvent: false });
+    }
 
     this.applySelectedAntenna(this.form.get('antennaId')?.value ?? null);
 
@@ -374,8 +404,19 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     const isValid = allowed.includes(currentBw);
 
     if (!isValid && allowed.length > 0) {
+      this.form.patchValue({ bandwidth: allowed[0] }, { emitEvent: false });
+    }
+  }
+
+  private updateWifiChannelOptions(protocol: string | null | undefined): void {
+    this.wifiChannelOptions = getWifiChannelOptions(protocol ?? undefined);
+    const current = Number(this.form.get('wifiChannel')?.value);
+    if (
+      this.wifiChannelOptions.length > 0 &&
+      !this.wifiChannelOptions.some((opt) => opt.value === current)
+    ) {
       this.form.patchValue(
-        { bandwidth: allowed[0] },
+        { wifiChannel: this.wifiChannelOptions[0].value },
         { emitEvent: false }
       );
     }

@@ -49,6 +49,7 @@ import {
   ObstacleFieldRow,
   ZoneFieldRow,
 } from 'src/app/models/field-domain.model';
+import { buildExistingBsSettingsPatch } from 'src/app/models/existing-bs-settings.helper';
 import { TASK_PAYLOAD_MOCK_DEFAULTS } from 'src/app/mocks/task-payload.mock';
 import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
 import {
@@ -1075,23 +1076,13 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public onConfirmExistingBsSettings(payload: any): void {
-    this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      txPower: payload.txPower,
-      txPowerUnit: payload.txPowerUnit,
-      centerFrequency: payload.centerFrequency,
-      subcarrierSpacing: payload.subcarrierSpacing,
-      bandwidth: payload.bandwidth,
-      ulLayers: payload.ulLayers,
-      dlLayers: payload.dlLayers,
-      ulModulation: payload.ulModulation,
-      dlModulation: payload.dlModulation,
-      noiseFigure: payload.noiseFigure,
-      antennaMode: payload.antennaMode,
-      antennaId: payload.antennaId,
-      antennaName: payload.antennaName,
-      antennaTypeLabel: payload.antennaTypeLabel,
-      manufacturer: payload.manufacturer,
-    } as any);
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+
+    this.fieldDomainStore.updateExistingBs(
+      payload.rowId,
+      buildExistingBsSettingsPatch(payload, beforeRow)
+    );
     this.closeExistingBsSettings();
   }
 
@@ -1106,11 +1097,36 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public onConfirmAntennaSettings(payload: any): void {
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+    const installationMap: Record<string, string> = {
+      custom: 'Customized',
+      ceiling: 'Ceiling',
+      wall: 'Hanging',
+    };
+
     this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      antennaInstallation: payload.installation,
-      antennaTheta: payload.theta,
-      antennaPhi: payload.phi,
-      antennaGain: payload.gain,
+      placementConfig: {
+        installation:
+          installationMap[payload.installation] ??
+          beforeRow?.placementConfig?.installation ??
+          'Customized',
+        angle: {
+          theta: Number(payload.theta),
+          phi: Number(payload.phi),
+          fixed: beforeRow?.placementConfig?.angle?.fixed ?? false,
+        },
+      },
+      antennaRuntime: {
+        ...(beforeRow?.antennaRuntime ?? {
+          selectedFrequency: null,
+          selectedFrequencyId: null,
+          selectedPortId: null,
+          selectedPortName: '',
+          selectedPortGain: 0,
+        }),
+        selectedPortGain: Number(payload.gain),
+      },
     } as any);
     this.closeAntennaSettings();
   }

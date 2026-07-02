@@ -14,11 +14,9 @@ import {
   DEFAULT_WIFI_PROTOCOL,
   DEFAULT_WIFI_DISPLAY_COLOR,
   DEFAULT_WIFI_FREQUENCY,
-  DEFAULT_WIFI_BANDWIDTH,
-  DEFAULT_WIFI_MIMO,
-  DEFAULT_WIFI_PROTOCOL_LABEL,
   isWifiExistingBsProtocol,
 } from '../models/existing-bs-defaults.helper';
+import { buildApParamsFromExistingBsRow } from '../models/existing-bs-settings.helper';
 
 /** POST /api/storeTask 天線／候選點 installation 一律為 Customized */
 const STORE_TASK_INSTALLATION = 'Customized';
@@ -616,16 +614,7 @@ export function buildStoreTaskDefaultApItemFromRow(
     protocol: DEFAULT_WIFI_PROTOCOL,
     color,
     position: pos,
-    params: {
-      txPower: Number(row?.radioConfig?.txPower ?? 0),
-      powerUnit: String(row?.radioConfig?.powerUnit ?? 'dbm'),
-      noiseFigure: Number(row?.radioConfig?.noiseFigure ?? 0),
-      wifiProtocol: DEFAULT_WIFI_PROTOCOL_LABEL,
-      guardInterval: '0.8us',
-      wifiMimo: DEFAULT_WIFI_MIMO,
-      frequency: freq,
-      bandwidth: DEFAULT_WIFI_BANDWIDTH,
-    },
+    params: buildApParamsFromExistingBsRow(row),
     antenna: [buildStoreTaskAntennaInBsFromRow(wifiRow)],
   };
 }

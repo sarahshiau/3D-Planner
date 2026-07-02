@@ -42,109 +42,211 @@
           </div>
         </div>
 
-        <div class="form-row">
-          <div class="label-cell">中心頻率</div>
-          <div class="field-cell field-cell--range">
-            <input
-              class="text-input text-input--sm"
-              type="number"
-              formControlName="centerFrequency"
-            />
-            <span class="unit">MHz</span>
+        <ng-container *ngIf="!isWifiMode">
+          <div class="form-row">
+            <div class="label-cell">中心頻率</div>
+            <div class="field-cell field-cell--range">
+              <input
+                class="text-input text-input--sm"
+                type="number"
+                formControlName="centerFrequency"
+              />
+              <span class="unit">MHz</span>
+            </div>
           </div>
-        </div>
 
-        <div class="form-row">
-          <div class="label-cell">子載波間距</div>
-          <div class="field-cell field-cell--range">
-            <select
-              class="select-input text-input--sm"
-              formControlName="subcarrierSpacing"
-            >
-              <option
-                *ngFor="let opt of subcarrierSpacingOptions"
-                [ngValue]="opt.value"
+          <div class="form-row">
+            <div class="label-cell">子載波間距</div>
+            <div class="field-cell field-cell--range">
+              <select
+                class="select-input text-input--sm"
+                formControlName="subcarrierSpacing"
               >
-                {{ opt.label }}
-              </option>
-            </select>
-            <span class="unit">kHz</span>
+                <option
+                  *ngFor="let opt of subcarrierSpacingOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+              <span class="unit">kHz</span>
+            </div>
           </div>
-        </div>
 
-        <div class="form-row">
-          <div class="label-cell">頻寬</div>
-          <div class="field-cell field-cell--range">
-            <select
-              class="select-input text-input--sm"
-              formControlName="bandwidth"
-            >
-              <option
-                *ngFor="let opt of filteredBandwidthOptions"
-                [ngValue]="opt.value"
+          <div class="form-row">
+            <div class="label-cell">頻寬</div>
+            <div class="field-cell field-cell--range">
+              <select
+                class="select-input text-input--sm"
+                formControlName="bandwidth"
               >
-                {{ opt.label }}
-              </option>
-            </select>
-            <span class="unit">MHz</span>
+                <option
+                  *ngFor="let opt of filteredBandwidthOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+              <span class="unit">MHz</span>
+            </div>
           </div>
-        </div>
 
-        <div class="form-row">
-          <div class="label-cell">上行資料串流層數</div>
-          <div class="field-cell">
-            <select
-              class="select-input text-input--sm"
-              formControlName="ulLayers"
-            >
-              <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="label-cell">下行資料串流層數</div>
-          <div class="field-cell">
-            <select
-              class="select-input text-input--sm"
-              formControlName="dlLayers"
-            >
-              <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="label-cell">上行調變能力</div>
-          <div class="field-cell">
-            <select class="select-input" formControlName="ulModulation">
-              <option
-                *ngFor="let opt of modulationOptions"
-                [ngValue]="opt.value"
+          <div class="form-row">
+            <div class="label-cell">上行資料串流層數</div>
+            <div class="field-cell">
+              <select
+                class="select-input text-input--sm"
+                formControlName="ulLayers"
               >
-                {{ opt.label }}
-              </option>
-            </select>
+                <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div class="form-row">
-          <div class="label-cell">下行調變能力</div>
-          <div class="field-cell">
-            <select class="select-input" formControlName="dlModulation">
-              <option
-                *ngFor="let opt of modulationOptions"
-                [ngValue]="opt.value"
+          <div class="form-row">
+            <div class="label-cell">下行資料串流層數</div>
+            <div class="field-cell">
+              <select
+                class="select-input text-input--sm"
+                formControlName="dlLayers"
               >
-                {{ opt.label }}
-              </option>
-            </select>
+                <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
           </div>
-        </div>
+
+          <div class="form-row">
+            <div class="label-cell">上行調變能力</div>
+            <div class="field-cell">
+              <select class="select-input" formControlName="ulModulation">
+                <option
+                  *ngFor="let opt of modulationOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">下行調變能力</div>
+            <div class="field-cell">
+              <select class="select-input" formControlName="dlModulation">
+                <option
+                  *ngFor="let opt of modulationOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+        </ng-container>
+
+        <ng-container *ngIf="isWifiMode">
+          <div class="form-row">
+            <div class="label-cell">WiFi協定</div>
+            <div class="field-cell">
+              <select class="select-input" formControlName="wifiProtocol">
+                <option
+                  *ngFor="let opt of wifiProtocolOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">頻寬</div>
+            <div class="field-cell field-cell--range">
+              <select
+                class="select-input text-input--sm"
+                formControlName="wifiBandwidth"
+              >
+                <option
+                  *ngFor="let opt of wifiBandwidthOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+              <span class="unit">MHz</span>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">通道編號</div>
+            <div class="field-cell">
+              <select
+                class="select-input text-input--sm"
+                formControlName="wifiChannel"
+              >
+                <option
+                  *ngFor="let opt of wifiChannelOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">空間串流</div>
+            <div class="field-cell">
+              <select
+                class="select-input text-input--sm"
+                formControlName="wifiMimo"
+              >
+                <option
+                  *ngFor="let opt of wifiMimoOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">防護區間長度</div>
+            <div class="field-cell field-cell--range">
+              <select
+                class="select-input text-input--sm"
+                formControlName="guardInterval"
+              >
+                <option
+                  *ngFor="let opt of guardIntervalOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+              <span class="unit">ns</span>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-cell">調變能力</div>
+            <div class="field-cell">
+              <select class="select-input" formControlName="wifiModulation">
+                <option
+                  *ngFor="let opt of wifiModulationOptions"
+                  [ngValue]="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+        </ng-container>
 
         <div class="form-row">
           <div class="label-cell">雜訊指數</div>

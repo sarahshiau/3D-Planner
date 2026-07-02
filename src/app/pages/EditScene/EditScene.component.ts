@@ -139,6 +139,11 @@ import {
   getWifiExistingBsFieldDefaults,
   isWifiExistingBsProtocol,
 } from 'src/app/models/existing-bs-defaults.helper';
+import {
+  buildExistingBsSettingsPatch,
+  mapApParamsToExistingBsRow,
+  mapBsParamsToExistingBsRow,
+} from 'src/app/models/existing-bs-settings.helper';
 import { normalizeBuildingObstacle } from 'src/app/utils/building-obstacle-normalize.helper';
 
 import { ViewFilters, type ComputeEngineMode } from './components/banner/banner.component';
@@ -2762,38 +2767,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmExistingBsSettings(payload: any): void {
-    console.log('[ExistingBsSettings][confirm]', payload);
-
     const beforeRow =
       this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
 
-    this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      txPower: payload.txPower,
-      txPowerUnit: payload.txPowerUnit,
-
-      centerFrequency: payload.centerFrequency,
-      subcarrierSpacing: payload.subcarrierSpacing,
-      bandwidth: payload.bandwidth,
-
-      ulLayers: payload.ulLayers,
-      dlLayers: payload.dlLayers,
-
-      ulModulation: payload.ulModulation,
-      dlModulation: payload.dlModulation,
-
-      noiseFigure: payload.noiseFigure,
-
-      antennaMode: payload.antennaMode,
-      antennaId: payload.antennaId,
-      antennaName: payload.antennaName,
-      antennaTypeLabel: payload.antennaTypeLabel,
-      manufacturer: payload.manufacturer,
-      antenna: {
-        ...(beforeRow?.antenna ?? {}),
-        antennaID: payload.antennaId ?? beforeRow?.antenna?.antennaID ?? null,
-        antennaName: payload.antennaName ?? beforeRow?.antenna?.antennaName ?? '',
-      },
-    } as any);
+    this.fieldDomainStore.updateExistingBs(
+      payload.rowId,
+      buildExistingBsSettingsPatch(payload, beforeRow)
+    );
 
     this.closeExistingBsSettings();
   }
@@ -3027,13 +3007,36 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmAntennaSettings(payload: any): void {
-    console.log('[AntennaSettings][confirm]', payload);
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+    const installationMap: Record<string, string> = {
+      custom: 'Customized',
+      ceiling: 'Ceiling',
+      wall: 'Hanging',
+    };
 
     this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      antennaInstallation: payload.installation,
-      antennaTheta: payload.theta,
-      antennaPhi: payload.phi,
-      antennaGain: payload.gain,
+      placementConfig: {
+        installation:
+          installationMap[payload.installation] ??
+          beforeRow?.placementConfig?.installation ??
+          'Customized',
+        angle: {
+          theta: Number(payload.theta),
+          phi: Number(payload.phi),
+          fixed: beforeRow?.placementConfig?.angle?.fixed ?? false,
+        },
+      },
+      antennaRuntime: {
+        ...(beforeRow?.antennaRuntime ?? {
+          selectedFrequency: null,
+          selectedFrequencyId: null,
+          selectedPortId: null,
+          selectedPortName: '',
+          selectedPortGain: 0,
+        }),
+        selectedPortGain: Number(payload.gain),
+      },
     } as any);
 
     this.closeAntennaSettings();
@@ -21364,28 +21367,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.existingBs ?? []);
       if (addedId) {
         const fieldPos = this.historyPositionToFloorRow(bs?.position);
-        const params = bs?.params ?? {};
+        const params = (bs?.params ?? {}) as Record<string, unknown>;
         this.fieldDomainStore.updateExistingBs(addedId, {
           x: fieldPos.x,
           y: fieldPos.y,
           z: fieldPos.z,
           rxGain: 0,
           protocol: String(bs?.protocol ?? ''),
-          txPower: Number(params?.txPower ?? 0) || 0,
-          noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
-          band: String(params?.band ?? ''),
-          radioConfig: {
-            txPower: Number(params?.txPower ?? 0) || 0,
-            powerUnit: String(params?.powerUnit ?? 'dbm'),
-            noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
-            band: String(params?.band ?? ''),
-            duplex: {
-              isTdd: !!params?.duplex?.isTdd,
-              isFdd: !!params?.duplex?.isFdd,
-              tddParam: params?.duplex?.tddParam ?? undefined,
-              fddParam: params?.duplex?.fddParam ?? undefined,
-            },
-          },
+          ...mapBsParamsToExistingBsRow(params),
         } as any);
       }
     }
@@ -21399,7 +21388,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.existingBs ?? []);
       if (addedId) {
         const fieldPos = this.historyPositionToFloorRow(ap?.position);
-        const params = ap?.params ?? {};
+        const params = (ap?.params ?? {}) as Record<string, unknown>;
         const wifiDefaults = getWifiExistingBsFieldDefaults();
         this.fieldDomainStore.updateExistingBs(addedId, {
           ...wifiDefaults,
@@ -21409,21 +21398,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           rxGain: 0,
           protocol: String(ap?.protocol ?? wifiDefaults.protocol ?? 'Wi-Fi'),
           antennaName: 'WiFi AP',
-          txPower: Number(params?.txPower ?? wifiDefaults.radioConfig?.txPower ?? 0) || 0,
-          noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
-          band: String(params?.band ?? ''),
-          radioConfig: {
-            txPower: Number(params?.txPower ?? 0) || 0,
-            powerUnit: String(params?.powerUnit ?? 'dbm'),
-            noiseFigure: Number(params?.noiseFigure ?? 0) || 0,
-            band: String(params?.band ?? ''),
-            duplex: {
-              isTdd: !!params?.duplex?.isTdd,
-              isFdd: !!params?.duplex?.isFdd,
-              tddParam: params?.duplex?.tddParam ?? undefined,
-              fddParam: params?.duplex?.fddParam ?? undefined,
-            },
-          },
+          ...mapApParamsToExistingBsRow(params),
         } as any);
       }
     }

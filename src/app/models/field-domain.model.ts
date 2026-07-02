@@ -132,6 +132,14 @@ export interface ExistingBsFieldRow extends FieldRowBase {
 
   noiseFigure?: number;
 
+  /** Wi-Fi AP 專用參數 */
+  wifiProtocol?: string;
+  wifiBandwidth?: number;
+  wifiChannel?: number;
+  wifiMimo?: number;
+  guardInterval?: string;
+  wifiModulation?: string;
+
   antennaMode?: 'default' | 'custom';
 
   antennaId?: number | null;

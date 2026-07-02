@@ -146,6 +146,12 @@ export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): 
   placementConfig: ExistingBsPlacementConfig;
   radioConfig: ExistingBsRadioConfig;
   antennaRuntime: ExistingBsAntennaRuntime;
+  wifiProtocol: string;
+  wifiBandwidth: number;
+  wifiChannel: number;
+  wifiMimo: number;
+  guardInterval: string;
+  wifiModulation: string;
 } {
   return {
     protocol: DEFAULT_WIFI_PROTOCOL,
@@ -165,6 +171,12 @@ export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): 
       ...getDefaultAntennaRuntime(antenna ?? null),
       selectedFrequency: DEFAULT_WIFI_FREQUENCY,
     },
+    wifiProtocol: DEFAULT_WIFI_PROTOCOL_LABEL,
+    wifiBandwidth: DEFAULT_WIFI_BANDWIDTH,
+    wifiChannel: 36,
+    wifiMimo: DEFAULT_WIFI_MIMO,
+    guardInterval: '800ns',
+    wifiModulation: '64-QAM',
   };
 }
 

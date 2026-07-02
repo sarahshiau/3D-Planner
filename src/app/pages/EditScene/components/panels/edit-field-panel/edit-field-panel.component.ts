@@ -27,6 +27,7 @@ import {
   ProjectNetworkType,
 } from 'src/app/utils/default-path-loss-model.util';
 import { ExistingBsSettingsConfirmPayload } from 'src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
+import { buildExistingBsSettingsPatch } from 'src/app/models/existing-bs-settings.helper';
 import { IntelligentPanelSettingsConfirmPayload } from 'src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
 import { MaterialRow } from 'src/app/models/material.model';
 import { resolveObstacleMaterialFields } from 'src/app/utils/obstacle-material.util';
@@ -636,44 +637,13 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   onConfirmExistingBsSettings(payload: ExistingBsSettingsConfirmPayload): void {
-    console.log('[Step3][ExistingBsSettingsConfirm] confirm', payload);
-
     const beforeRow =
       this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
 
-    this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      txPower: payload.txPower,
-      txPowerUnit: payload.txPowerUnit,
-
-      centerFrequency: payload.centerFrequency,
-      subcarrierSpacing: payload.subcarrierSpacing,
-      bandwidth: payload.bandwidth,
-
-      ulLayers: payload.ulLayers,
-      dlLayers: payload.dlLayers,
-
-      ulModulation: payload.ulModulation,
-      dlModulation: payload.dlModulation,
-
-      noiseFigure: payload.noiseFigure,
-
-      antennaMode: payload.antennaMode,
-
-      antennaId: payload.antennaId,
-      antennaName: payload.antennaName,
-      antennaTypeLabel: payload.antennaTypeLabel,
-      manufacturer: payload.manufacturer,
-      antenna: {
-        ...(beforeRow?.antenna ?? {}),
-        antennaID: payload.antennaId ?? beforeRow?.antenna?.antennaID ?? null,
-        antennaName: payload.antennaName ?? beforeRow?.antenna?.antennaName ?? '',
-      },
-    } as Partial<ExistingBsFieldRow>);
-
-    const updatedRow = this.existingBsList.find(
-      (item) => item.id === payload.rowId
+    this.fieldDomainStore.updateExistingBs(
+      payload.rowId,
+      buildExistingBsSettingsPatch(payload, beforeRow)
     );
-    console.log('[ExistingBsSettings][afterUpdate]', updatedRow);
 
     this.closeExistingBsSettings();
   }
@@ -688,8 +658,45 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.antennaSettingsTarget = null;
   }
 
-  onConfirmAntennaSettings(payload: any): void {
-    console.log('[AntennaSettings][confirm]', payload);
+  onConfirmAntennaSettings(payload: {
+    rowId: string;
+    installation: 'custom' | 'ceiling' | 'wall';
+    theta: number;
+    phi: number;
+    gain: number;
+  }): void {
+    const beforeRow =
+      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
+    const installationMap: Record<string, string> = {
+      custom: 'Customized',
+      ceiling: 'Ceiling',
+      wall: 'Hanging',
+    };
+
+    this.fieldDomainStore.updateExistingBs(payload.rowId, {
+      placementConfig: {
+        installation:
+          installationMap[payload.installation] ??
+          beforeRow?.placementConfig?.installation ??
+          'Customized',
+        angle: {
+          theta: Number(payload.theta),
+          phi: Number(payload.phi),
+          fixed: beforeRow?.placementConfig?.angle?.fixed ?? false,
+        },
+      },
+      antennaRuntime: {
+        ...(beforeRow?.antennaRuntime ?? {
+          selectedFrequency: null,
+          selectedFrequencyId: null,
+          selectedPortId: null,
+          selectedPortName: '',
+          selectedPortGain: 0,
+        }),
+        selectedPortGain: Number(payload.gain),
+      },
+    });
+
     this.closeAntennaSettings();
   }
 
