@@ -120,10 +120,10 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   ];
 
   readonly guardIntervalOptions = [
-    { value: '400ns', label: '400' },
-    { value: '800ns', label: '800' },
-    { value: '1600ns', label: '1600' },
-    { value: '3200ns', label: '3200' },
+    { value: 400, label: '400' },
+    { value: 800, label: '800' },
+    { value: 1600, label: '1600' },
+    { value: 3200, label: '3200' },
   ];
 
   readonly wifiModulationOptions = [
@@ -165,7 +165,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       wifiBandwidth: [20, [Validators.required]],
       wifiChannel: [36, [Validators.required]],
       wifiMimo: [1, [Validators.required]],
-      guardInterval: ['800ns', [Validators.required]],
+      guardInterval: [800, [Validators.required]],
       wifiModulation: ['64-QAM', [Validators.required]],
 
       noiseFigure: [0, [Validators.required, Validators.min(0)]],
@@ -248,7 +248,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       payload.wifiBandwidth = Number(raw.wifiBandwidth);
       payload.wifiChannel = Number(raw.wifiChannel);
       payload.wifiMimo = Number(raw.wifiMimo);
-      payload.guardInterval = raw.guardInterval;
+      payload.guardInterval = Number(raw.guardInterval);
       payload.wifiModulation = raw.wifiModulation;
     } else {
       payload.centerFrequency = Number(raw.centerFrequency);
@@ -333,7 +333,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
         wifiBandwidth: values.wifiBandwidth ?? 20,
         wifiChannel: values.wifiChannel ?? 36,
         wifiMimo: values.wifiMimo ?? 1,
-        guardInterval: values.guardInterval ?? '800ns',
+        guardInterval: values.guardInterval ?? 800,
         wifiModulation: values.wifiModulation ?? '64-QAM',
       },
       { emitEvent: false }

@@ -68,6 +68,10 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
+import {
+  clipPolygonToAxisAlignedRect,
+  polygonXZAreaAbs,
+} from 'src/app/utils/polygon-clip.util';
 import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
@@ -833,7 +837,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private isApplyingSceneToFieldStore = false;
   private positionDragEndObserver: any = null;
   private rotationDragEndObserver: any = null;
+  private scaleDragObserver: any = null;
   private scaleDragEndObserver: any = null;
+  private gizmoScalePreserveMinY: number | null = null;
+  private gizmoScalePreserveOwner: AbstractMesh | null = null;
+  private gizmoScaleAttachedMesh: AbstractMesh | null = null;
+  /** 僅在使用者於場域面板修改幾何欄位時，才將 extruded 建物 row 套用至場景 */
+  private readonly extrudedObstacleGeometryDirtyIds = new Set<string>();
+  private gizmoAttachedAtMs = 0;
 
   // ===== [AntennaLabel][MVP] =====
   private antennaLabelSeq = 1;
@@ -924,6 +935,230 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
+  /** ExtrudePolygon 建物（OSM 或 history shape=4）：不可套用 box 的位移/縮放/旋轉 */
+  private isExtrudedPolygonBuilding(
+    row: ObstacleFieldRow | Record<string, any> | null | undefined,
+    target?: AbstractMesh | TransformNode | null
+  ): boolean {
+    if (this.isOsmBuildingFieldRow(row, target)) return true;
+    const rowMeta = (row as any)?.metadata ?? {};
+    const targetMeta = (target as any)?.metadata ?? {};
+    const footprint =
+      rowMeta.footprintVertices ??
+      rowMeta.footprintPoints ??
+      targetMeta.footprintVertices ??
+      targetMeta.footprintPoints;
+    const hasPolygonFootprint = Array.isArray(footprint) && footprint.length >= 3;
+    const isBuilding =
+      (row as any)?.isBuildingObstacle === true ||
+      String((row as any)?.shape ?? '').toLowerCase() === 'building' ||
+      targetMeta.isBuildingObstacle === true ||
+      targetMeta.type === 'building' ||
+      targetMeta.obstacleKind === 'building';
+    return isBuilding && hasPolygonFootprint;
+  }
+
+  private applyOsmBuildingMaterial(mesh: Mesh): void {
+    if (!this.scene) return;
+    const mat = new StandardMaterial(`osm_building_mat_${mesh.uniqueId}`, this.scene);
+    mat.diffuseColor = this.OSM_BUILDING_DIFFUSE.clone();
+    mat.emissiveColor = this.OSM_BUILDING_EMISSIVE.clone();
+    mat.specularColor = Color3.Black();
+    mat.specularPower = 16;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+  }
+
+  private ensureEarcutForExtrudePolygon(): void {
+    const w = window as any;
+    if (!w.earcut) {
+      w.earcut = earcut;
+    }
+  }
+
+  private removeDuplicateClosingFootprintPoint(
+    points: Array<{ x: number; z: number }>
+  ): Array<{ x: number; z: number }> {
+    if (points.length < 4) return points;
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (Math.hypot(first.x - last.x, first.z - last.z) < 0.001) {
+      return points.slice(0, -1);
+    }
+    return points;
+  }
+
+  /** 移除異常遠點，避免 earcut 產生尖刺三角面 */
+  private sanitizePolygonSceneVerts(
+    verts: Array<{ x: number; z: number }>
+  ): Array<{ x: number; z: number }> {
+    if (verts.length < 3) return verts;
+
+    const bounds = this.getFloorBoundsForFieldRows();
+    const maxEdge =
+      bounds != null
+        ? Math.hypot(bounds.floorW, bounds.floorD) * 1.25
+        : 2000;
+
+    let cleaned = this.removeDuplicateClosingFootprintPoint(verts);
+    if (cleaned.length < 3) return verts;
+
+    for (let pass = 0; pass < 2; pass++) {
+      const next: Array<{ x: number; z: number }> = [];
+      let removed = false;
+      for (let i = 0; i < cleaned.length; i++) {
+        const prev = cleaned[(i - 1 + cleaned.length) % cleaned.length];
+        const cur = cleaned[i];
+        const nxt = cleaned[(i + 1) % cleaned.length];
+        const edgeA = Math.hypot(cur.x - prev.x, cur.z - prev.z);
+        const edgeB = Math.hypot(nxt.x - cur.x, nxt.z - cur.z);
+        if (edgeA > maxEdge || edgeB > maxEdge) {
+          removed = true;
+          continue;
+        }
+        next.push(cur);
+      }
+      if (!removed || next.length < 3) break;
+      cleaned = next;
+    }
+
+    return cleaned.length >= 3 ? cleaned : verts;
+  }
+
+  /**
+   * footprintPoints（場域座標或舊版場景座標）→ 場景世界 XZ。
+   * 超出地圖邊界的頂點仍視為場域座標（可為負值或 > floorW）。
+   */
+  private resolveFootprintSceneVertices(
+    footprintPoints: Array<{ x?: number; z?: number }>
+  ): Array<{ x: number; z: number }> {
+    const parsed = footprintPoints
+      .map((fp) => ({ x: Number(fp?.x), z: Number(fp?.z) }))
+      .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z));
+    if (parsed.length < 3) return [];
+
+    const bounds = this.getFloorBoundsForFieldRows();
+    if (bounds) {
+      const asField = parsed.map((p) => {
+        const w = this.floorRowToSceneWorld(p.x, p.z, 0);
+        return { x: w.x, z: w.z };
+      });
+      const fieldVerts = this.sanitizePolygonSceneVerts(asField);
+      if (fieldVerts.length >= 3) {
+        return fieldVerts;
+      }
+    }
+
+    const asField = parsed.map((p) => {
+      const w = this.floorRowToSceneWorld(p.x, p.z, 0);
+      return { x: w.x, z: w.z };
+    });
+    const asScene = parsed;
+
+    if (!bounds) {
+      return this.sanitizePolygonSceneVerts(asField);
+    }
+
+    const scoreFootprint = (verts: Array<{ x: number; z: number }>): number => {
+      const pad = Math.max(bounds.floorW, bounds.floorD) * 0.75;
+      let inCount = 0;
+      for (const v of verts) {
+        if (
+          v.x >= bounds.floorMin.x - pad &&
+          v.x <= bounds.floorMax.x + pad &&
+          v.z >= bounds.floorMin.z - pad &&
+          v.z <= bounds.floorMax.z + pad
+        ) {
+          inCount++;
+        }
+      }
+      return inCount;
+    };
+
+    const chosen = scoreFootprint(asField) >= scoreFootprint(asScene) ? asField : asScene;
+    return this.sanitizePolygonSceneVerts(chosen);
+  }
+
+  private getFloorClipRectForBuildings(): {
+    minX: number;
+    minZ: number;
+    maxX: number;
+    maxZ: number;
+  } | null {
+    const bounds = this.getFloorBoundsForFieldRows();
+    if (!bounds) return null;
+    return {
+      minX: bounds.floorMin.x,
+      minZ: bounds.floorMin.z,
+      maxX: bounds.floorMax.x,
+      maxZ: bounds.floorMax.z,
+    };
+  }
+
+  /**
+   * 與 map-generator OSM 建物相同：shape 頂點為場景絕對 XZ，ExtrudePolygon 沿 +Y，pivot 鎖底。
+   */
+  private extrudePolygonBuildingLikeOsm(
+    name: string,
+    sceneVerts: Array<{ x: number; z: number }>,
+    height: number,
+    startHeight = 0
+  ): Mesh | null {
+    if (!this.scene || sceneVerts.length < 3) return null;
+
+    this.ensureEarcutForExtrudePolygon();
+    let cleaned = this.sanitizePolygonSceneVerts(sceneVerts);
+    if (cleaned.length < 3) return null;
+
+    const clipRect = this.getFloorClipRectForBuildings();
+    if (clipRect) {
+      const clipped = clipPolygonToAxisAlignedRect(cleaned, clipRect);
+      if (clipped.length < 3 || polygonXZAreaAbs(clipped) < 0.5) {
+        return null;
+      }
+      cleaned = clipped;
+    }
+
+    const shape = cleaned.map((v) => new Vector3(v.x, 0, v.z));
+    let mesh: Mesh;
+    try {
+      mesh = MeshBuilder.ExtrudePolygon(
+        name,
+        { shape, depth: Math.max(0.1, height) },
+        this.scene
+      );
+    } catch (e) {
+      console.warn('[Building][ExtrudePolygon] failed', {
+        name,
+        pointCount: shape.length,
+        error: e,
+      });
+      return null;
+    }
+    mesh.refreshBoundingInfo(false, false);
+    const localMinY = mesh.getBoundingInfo().boundingBox.minimum.y;
+    mesh.setPivotPoint(new Vector3(0, localMinY, 0));
+    mesh.position.y = startHeight - localMinY;
+    mesh.isPickable = true;
+    this.applyOsmBuildingMaterial(mesh);
+
+    const buildingsRoot = this.committedMapData?.buildingsRoot as TransformNode | undefined;
+    if (buildingsRoot) {
+      mesh.setParent(buildingsRoot);
+    }
+
+    mesh.metadata = {
+      ...(mesh.metadata ?? {}),
+      footprintVertices: cleaned.map((v) => ({
+        x: this.roundFootprintCoord(v.x),
+        z: this.roundFootprintCoord(v.z),
+      })),
+    };
+    this.assignBuildingSceneWorldFootprint(mesh);
+
+    return mesh;
+  }
+
   /** User-placed primitives / landscape only — OSM buildings use mapSource bbox. */
   private isUserPlacedObstacleRow(row: any): boolean {
     if (!row) return false;
@@ -935,34 +1170,251 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return true;
   }
 
-  private resolveObstacleShapeIdForApi(shape: unknown): number {
-    const s = String(shape ?? '').toLowerCase();
+  private resolveObstacleShapeIdForApi(row: any): number {
+    const meta = (row as any)?.metadata ?? {};
+    const footprintVertices = Array.isArray(meta.footprintVertices)
+      ? meta.footprintVertices
+      : Array.isArray((row as any).footprintPoints)
+        ? (row as any).footprintPoints
+        : [];
+    const isBuilding =
+      row?.isBuildingObstacle === true || String(row?.shape ?? '').toLowerCase() === 'building';
+    if (isBuilding && footprintVertices.length >= 3) {
+      return 4;
+    }
+
+    const s = String(row?.shape ?? '').toLowerCase();
     if (s === 'sphere' || s === 'circle') return 1;
     if (s === 'cylinder') return 2;
     return 0;
   }
 
+  private buildStoreTaskObstacleFootprintPoints(row: any): Array<{ x: number; z: number }> | null {
+    const meta = (row as any)?.metadata ?? {};
+    const raw = Array.isArray(meta.footprintVertices)
+      ? meta.footprintVertices
+      : Array.isArray((row as any).footprintPoints)
+        ? (row as any).footprintPoints
+        : [];
+    if (raw.length < 3) return null;
+    const mesh = this.resolveObstacleMeshFromRow(row);
+    const points = this.footprintVerticesToFieldFootprintPoints(raw, mesh);
+    return points.length >= 3 ? points : null;
+  }
+
   private buildStoreTaskObstacleListFromRows(rows: any[]): any[] {
-    return rows
-      .filter((row) => this.isUserPlacedObstacleRow(row))
-      .map((row) => ({
-        floorId: 1,
-        position: [
-          Number(row.x ?? row.position?.x ?? 0),
-          Number(row.y ?? row.position?.y ?? 0),
-          Number(row.startHeight ?? row.position?.z ?? 0),
-        ],
-        // Backend obstacle axes are named opposite to the UI row fields here.
-        obstLength: Number(row.width ?? 0),
-        obstWidth: Number(row.length ?? 0),
-        obstHeight: Number(row.height ?? 0),
-        angle: Number(row.angle ?? 0),
-        materialId: resolveObstacleMaterialId(row, {
-          fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID,
-        }),
-        shape: this.resolveObstacleShapeIdForApi(row.shape),
-        color: String(row.color ?? '#73805c'),
-      }));
+    return (rows ?? [])
+      .map((row) => this.buildStoreTaskObstacleEntityFromRow(row))
+      .filter((item): item is Record<string, unknown> => !!item);
+  }
+
+  private buildStoreTaskObstacleEntityFromRow(row: any): Record<string, unknown> | null {
+    if (!row) return null;
+
+    const enriched = this.enrichObstacleRowFromSceneMesh(row);
+    const shapeId = this.resolveObstacleShapeIdForApi(enriched);
+    const footprintPoints =
+      shapeId === 4 ? this.buildStoreTaskObstacleFootprintPoints(enriched) : null;
+    const displayName = String(enriched?.id ?? enriched?.name ?? '').trim();
+    const [posX, posY, posZ] = this.resolveObstacleFieldPositionForApi(enriched);
+
+    const entity: Record<string, unknown> = {
+      floorId: 1,
+      position: [posX, posY, posZ],
+      // Backend obstacle axes are named opposite to the UI row fields here.
+      obstLength: Number(enriched.width ?? 0),
+      obstWidth: Number(enriched.length ?? 0),
+      obstHeight: Number(enriched.height ?? 0),
+      angle: Number(enriched.angle ?? 0),
+      materialId: resolveObstacleMaterialId(enriched, {
+        fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID,
+      }),
+      shape: shapeId,
+      color:
+        shapeId === 4 && enriched?.isBuildingObstacle
+          ? this.OSM_BUILDING_COLOR_HEX
+          : String(enriched.color ?? '#73805c'),
+      name: displayName || null,
+    };
+
+    if (shapeId === 4 && footprintPoints) {
+      entity['footprintPoints'] = footprintPoints;
+    }
+
+    return entity;
+  }
+
+  /** 從場景 mesh metadata 補齊 building 列的 footprintVertices（storeTask shape=4 需要） */
+  private enrichObstacleRowFromSceneMesh(row: any): any {
+    if (!row || !this.scene) return row;
+    const isBuildingRow =
+      row.isBuildingObstacle === true || String(row.shape ?? '').toLowerCase() === 'building';
+    if (!isBuildingRow) return row;
+
+    const meshUid = Number(row.meshId ?? row.ownerMeshId ?? 0);
+    if (!Number.isFinite(meshUid) || meshUid <= 0) return row;
+
+    const mesh =
+      this.scene.getMeshByUniqueId(meshUid) ??
+      (this.scene.meshes ?? []).find((m) => m.uniqueId === meshUid) ??
+      null;
+    if (!mesh) return row;
+
+    const meta = { ...((mesh as any).metadata ?? {}) };
+    const footprintVertices =
+      Array.isArray(meta.footprintVertices) && meta.footprintVertices.length >= 3
+        ? meta.footprintVertices
+        : Array.isArray(row.metadata?.footprintVertices)
+          ? row.metadata.footprintVertices
+          : undefined;
+
+    return {
+      ...row,
+      isBuildingObstacle:
+        row.isBuildingObstacle === true ||
+        meta.isBuildingObstacle === true ||
+        meta.type === 'building' ||
+        String(row.shape ?? '').toLowerCase() === 'building',
+      metadata: {
+        ...(row.metadata ?? {}),
+        ...meta,
+        ...(footprintVertices ? { footprintVertices } : {}),
+      },
+    };
+  }
+
+  private resolveAllObstaclesForStoreTask(): any[] {
+    if (this.fieldSettingsState.fieldMapSource === 'gis' && this.committedMapData?.buildingsRoot) {
+      try {
+        this.syncCommittedBuildingsToFieldStore();
+      } catch (e) {
+        console.warn('[StoreTask] syncCommittedBuildingsToFieldStore before save failed', e);
+      }
+    }
+    return this.fieldDomainStore.snapshot?.obstacles ?? [];
+  }
+
+  private resolveHistoryObstacleRowId(obstacle: any): string | null {
+    const apiName = String(obstacle?.name ?? '').trim();
+    if (apiName) {
+      const byName = (this.fieldDomainStore.snapshot?.obstacles ?? []).find(
+        (row) => row.id === apiName
+      );
+      if (byName) {
+        return byName.id;
+      }
+    }
+
+    const shapeNum = Number(obstacle?.shape ?? 0);
+    if (
+      shapeNum === 4 ||
+      apiName.startsWith('building_') ||
+      Array.isArray(obstacle?.footprintPoints)
+    ) {
+      return this.findBuildingObstacleRowIdFromHistory(obstacle);
+    }
+
+    return null;
+  }
+
+  /** 歷史專案已儲存多邊形建築物時，跳過 OSM 建物生成 */
+  private shouldRestoreBuildingsFromObstacleList(input: any): boolean {
+    const obstacleList = Array.isArray(input?.obstacleList) ? input.obstacleList : [];
+    if (obstacleList.length === 0) return false;
+    return obstacleList.some((obstacle) => {
+      const shape = Number(obstacle?.shape ?? 0);
+      const name = String(obstacle?.name ?? '');
+      const footprint = Array.isArray(obstacle?.footprintPoints) ? obstacle.footprintPoints : [];
+      return shape === 4 || name.startsWith('building_') || footprint.length >= 3;
+    });
+  }
+
+  private spawnPolygonObstacleFromHistory(
+    footprintPoints: Array<{ x: number; z: number }>,
+    patch: Record<string, unknown>,
+    apiName: string
+  ): void {
+    if (!this.scene || !this.guardEditWrite('spawnPolygonObstacleFromHistory')) return;
+    if (!Array.isArray(footprintPoints) || footprintPoints.length < 3) return;
+
+    const startHeight = Number(patch['startHeight'] ?? 0);
+    const height = Math.max(0.1, Number(patch['height'] ?? 1));
+    const sceneVerts = this.resolveFootprintSceneVertices(footprintPoints);
+
+    if (sceneVerts.length < 3) return;
+
+    const mesh = this.extrudePolygonBuildingLikeOsm(
+      `building_history_${apiName || Date.now()}`,
+      sceneVerts,
+      height,
+      startHeight
+    );
+    if (!mesh) return;
+
+    const sceneFootprint = (mesh.metadata?.footprintVertices ?? []).map((v: any) => ({
+      x: this.roundFootprintCoord(Number(v?.x)),
+      z: this.roundFootprintCoord(Number(v?.z)),
+    }));
+
+    mesh.metadata = {
+      ...(mesh.metadata ?? {}),
+      type: 'building',
+      obstacleKind: 'building',
+      isBuildingObstacle: true,
+      placedOn: 'ground',
+      footprintVertices: sceneFootprint,
+      footprintSpace: 'scene-world',
+    };
+
+    const fieldXs = footprintPoints.map((p) => Number(p.x)).filter((n) => Number.isFinite(n));
+    const fieldZs = footprintPoints.map((p) => Number(p.z)).filter((n) => Number.isFinite(n));
+    const rowX =
+      fieldXs.length > 0
+        ? this.roundFieldNum((Math.min(...fieldXs) + Math.max(...fieldXs)) / 2)
+        : Number(patch['x'] ?? 0);
+    const rowY =
+      fieldZs.length > 0
+        ? this.roundFieldNum((Math.min(...fieldZs) + Math.max(...fieldZs)) / 2)
+        : Number(patch['y'] ?? 0);
+
+    const obstacleRow = this.fieldDomainStore.addObstacle({
+      x: rowX,
+      y: rowY,
+      startHeight,
+      height,
+      length: Number(patch['length'] ?? 0),
+      width: Number(patch['width'] ?? 0),
+      angle: Number(patch['angle'] ?? 0),
+      material: String(patch['material'] ?? this.BUILDING_DEFAULT_MATERIAL_NAME),
+      materialId: Number(patch['materialId'] ?? this.BUILDING_DEFAULT_MATERIAL_ID),
+      materialName: String(patch['materialName'] ?? this.BUILDING_DEFAULT_MATERIAL_NAME),
+      shape: 'building',
+      color: this.OSM_BUILDING_COLOR_HEX,
+      isBuildingObstacle: true,
+      position: { x: rowX, y: rowY, z: startHeight },
+      meshId: mesh.uniqueId,
+      ownerMeshId: mesh.uniqueId,
+      metadata: {
+        footprintVertices: sceneFootprint.length >= 3 ? sceneFootprint : footprintPoints,
+        footprintSpace: 'scene-world',
+      },
+      objectName: 'building',
+    } as any);
+
+    let finalRowId = obstacleRow.id;
+    if (apiName && apiName !== obstacleRow.id) {
+      this.fieldDomainStore.restoreObstacle({ ...obstacleRow, id: apiName }, obstacleRow.id);
+      finalRowId = apiName;
+    }
+
+    this.attachFieldRowMetadata(mesh, finalRowId);
+    this.registerSceneObjectForFieldRow(
+      finalRowId,
+      'obstacle',
+      mesh,
+      mesh,
+      'building'
+    );
   }
 
   /**
@@ -982,14 +1434,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!ray) return [];
 
     const hits =
-      this.scene.multiPickWithRay(ray, (m) => {
+      (this.scene.multiPickWithRay(ray, (m) => {
         if (!m.isPickable) return false;
         const t = (m as any)?.metadata?.type ?? null;
         if (t === 'ground' || t === 'floor') return false;
         const n = (m as any).name?.toLowerCase?.() ?? '';
         if (n.includes('ground') || n.includes('floor')) return false;
         return true;
-      }) ?? [];
+      }) ?? []).slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
 
     const owners: AbstractMesh[] = [];
     const seen = new Set<number>();
@@ -1039,30 +1491,43 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return owners[0] ?? null;
   }
 
+  private getInteractionPickPriorityRank(
+    owner: AbstractMesh | TransformNode | null | undefined
+  ): number {
+    const type = (owner as any)?.metadata?.type ?? null;
+    const idx = this.INTERACTION_PICK_PRIORITY.indexOf(type);
+    return idx >= 0 ? idx : this.INTERACTION_PICK_PRIORITY.length;
+  }
+
   /**
    * Resolve the first picked owner at the current pointer position.
-   * If the direct pick returns a large blocker, try multiPick to find a higher-priority
-   * object (e.g. UE or antenna placed inside the building) before falling back to building.
+   * Uses ray multi-pick sorted by distance so overlapping objects pick the frontmost mesh.
+   * When the frontmost hit is a large occluder (building / obstacle), still prefer a
+   * higher-priority object behind it (e.g. UE / antenna inside a building).
    *
    * ⚠ Only call this on click/rightclick — not in hover handlers (performance).
    */
   private resolveInteractionOwnerAtPointer(): AbstractMesh | null {
     if (!this.scene?.activeCamera) return null;
 
-    const fastPick = this.scene.pick(this.scene.pointerX, this.scene.pointerY);
-    const fastMesh = fastPick?.pickedMesh as AbstractMesh | null;
-    if (!fastMesh) return null;
+    const owners = this.collectInteractionOwnersAtPointer();
+    if (!owners.length) return null;
+    if (owners.length === 1) return owners[0];
 
-    const fastOwner = this.resolveOwnerMeshForInteraction(fastMesh);
-
-    if (fastOwner && this.isLargeHoverOccluder(fastOwner)) {
-      const preferred = this.resolvePreferredInteractionOwnerAtPointer();
-      if (preferred) {
+    const closest = owners[0];
+    if (this.isLargeHoverOccluder(closest)) {
+      const preferred = this.selectOwnerByPickPriority(owners);
+      if (
+        preferred &&
+        preferred.uniqueId !== closest.uniqueId &&
+        this.getInteractionPickPriorityRank(preferred) <
+          this.getInteractionPickPriorityRank(closest)
+      ) {
         return preferred;
       }
     }
 
-    return fastOwner instanceof AbstractMesh ? fastOwner : null;
+    return closest;
   }
 
   /**
@@ -1655,7 +2120,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       input?.basicField?.intelligentPanels ??
       [];
     const ueRows = input?.basicField?.ueList ?? snapshot?.ueList ?? [];
-    const obstacles = input?.basicField?.obstacles ?? snapshot?.obstacles ?? [];
 
     const floorHeight = this.computeSceneMaxFloorHeightMeters();
     payload.altitude = floorHeight;
@@ -1718,13 +2182,26 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       payload.useUeCoordinate = 0;
     }
 
-    const userObstacles = (obstacles as any[]).filter((row) =>
-      this.isUserPlacedObstacleRow(row)
-    );
-    payload.obstacleList = this.buildStoreTaskObstacleListFromRows(userObstacles);
+    const obstacles = this.resolveAllObstaclesForStoreTask();
+    payload.obstacleList = this.buildStoreTaskObstacleListFromRows(obstacles);
+    console.log('[StoreTask][obstacleList]', {
+      totalRows: obstacles.length,
+      buildingRows: obstacles.filter(
+        (r: any) =>
+          r?.isBuildingObstacle === true ||
+          String(r?.shape ?? '').toLowerCase() === 'building' ||
+          String(r?.id ?? '').startsWith('building_')
+      ).length,
+      polygonRows: payload.obstacleList.filter((o: any) => Number(o?.shape) === 4).length,
+      preview: (payload.obstacleList as any[]).slice(0, 3).map((o) => ({
+        name: o?.name,
+        shape: o?.shape,
+        footprintCount: Array.isArray(o?.footprintPoints) ? o.footprintPoints.length : 0,
+      })),
+    });
 
     if (
-      !userObstacles.length &&
+      !obstacles.length &&
       !(input?.basicField?.buildingMeshes?.length)
     ) {
       payload.obstacleInfo = '';
@@ -2584,6 +3061,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedFieldCard = payload;
     this.selectedContextRowId = rowId;
     this.attachGizmoToOwner(owner);
+  }
+
+  /** 場域面板幾何欄位變更：標記該 row 需套用至場景（避免載入/點選時誤重建建物） */
+  onObstacleGeometryEdit(rowId: string): void {
+    if (!rowId) return;
+    this.extrudedObstacleGeometryDirtyIds.add(rowId);
   }
 
   clearCurrentSelection(): void {
@@ -3993,6 +4476,95 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ===== [PROPERTIES:GROUND_ALIGNMENT] =====
   // Purpose: Align object bottom to ground surface after scaling
   // ==========================================
+  private getObstacleGroundSurfaceY(): number {
+    if (this.floorMesh) {
+      this.refreshMeshWorldBounds(this.floorMesh);
+    }
+    return this.floorMesh?.getBoundingInfo()?.boundingBox?.minimumWorld?.y ?? 0;
+  }
+
+  private resolveObstacleBottomSurfaceY(row: { startHeight?: number | null }): number {
+    const raw = row?.startHeight;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return raw;
+    }
+    return this.getObstacleGroundSurfaceY();
+  }
+
+  /** Align obstacle bottom to row.startHeight (or floor) without an intermediate ground snap. */
+  private alignObstacleMeshToRowBottom(
+    target: AbstractMesh,
+    row: { startHeight?: number | null } | null | undefined
+  ): void {
+    const surfaceY = row
+      ? this.resolveObstacleBottomSurfaceY(row)
+      : this.getObstacleGroundSurfaceY();
+    this.refreshMeshWorldBounds(target);
+    const currentMinY = this.getWorldBoundsInfo(target).minY;
+    if (Math.abs(currentMinY - surfaceY) < 1e-4) {
+      return;
+    }
+    this.alignObstacleBottomToWorldY(target, surfaceY);
+  }
+
+  private refreshMeshWorldBounds(
+    target: AbstractMesh | TransformNode | null | undefined
+  ): void {
+    if (!target) return;
+    (target as any).computeWorldMatrix?.(true);
+    if (typeof (target as any).refreshBoundingInfo === 'function') {
+      (target as any).refreshBoundingInfo(true, true);
+    }
+    const children = (target as any).getChildMeshes?.(false) ?? [];
+    for (const child of children) {
+      child.computeWorldMatrix?.(true);
+      child.refreshBoundingInfo?.(true, true);
+    }
+  }
+
+  private isCylinderObstacleOwner(
+    owner: AbstractMesh | TransformNode | null | undefined
+  ): boolean {
+    if (!owner) return false;
+    const meta = (owner as any).metadata ?? {};
+    const kind = String(meta.obstacleKind ?? meta.shape ?? '').toLowerCase();
+    if (kind === 'cylinder' || kind === '2') return true;
+    const name = String((owner as any).name ?? '').toLowerCase();
+    return name.includes('cylinder') || name.includes('圓柱');
+  }
+
+  private enforceCylinderUniformDiameter(owner: AbstractMesh): void {
+    if (!this.isCylinderObstacleOwner(owner)) return;
+    owner.scaling.z = owner.scaling.x;
+    this.refreshMeshWorldBounds(owner);
+  }
+
+  private configureGizmoAxesForOwner(owner: AbstractMesh): void {
+    const rotGizmo: any = this.gizmoManager?.gizmos?.rotationGizmo;
+    const scaleGizmo: any = this.gizmoManager?.gizmos?.scaleGizmo;
+    const isCylinder = this.isCylinderObstacleOwner(owner);
+
+    if (rotGizmo) {
+      if (rotGizmo.xGizmo) rotGizmo.xGizmo.isEnabled = false;
+      if (rotGizmo.yGizmo) rotGizmo.yGizmo.isEnabled = true;
+      if (rotGizmo.zGizmo) rotGizmo.zGizmo.isEnabled = false;
+    }
+
+    if (scaleGizmo) {
+      if (isCylinder) {
+        if (scaleGizmo.xGizmo) scaleGizmo.xGizmo.isEnabled = true;
+        if (scaleGizmo.yGizmo) scaleGizmo.yGizmo.isEnabled = true;
+        if (scaleGizmo.zGizmo) scaleGizmo.zGizmo.isEnabled = false;
+        if (scaleGizmo.uniformScaleGizmo) scaleGizmo.uniformScaleGizmo.isEnabled = false;
+      } else {
+        if (scaleGizmo.xGizmo) scaleGizmo.xGizmo.isEnabled = true;
+        if (scaleGizmo.yGizmo) scaleGizmo.yGizmo.isEnabled = true;
+        if (scaleGizmo.zGizmo) scaleGizmo.zGizmo.isEnabled = true;
+        if (scaleGizmo.uniformScaleGizmo) scaleGizmo.uniformScaleGizmo.isEnabled = true;
+      }
+    }
+  }
+
   private alignToGround(target: AbstractMesh, surfaceY: number = 0): void {
     if (!target) return;
     
@@ -4022,6 +4594,603 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  /** Resolve building mesh when gizmo anchor or row lookup returns the anchor node. */
+  private resolveBuildingObstacleMesh(
+    target: AbstractMesh | TransformNode | null | undefined
+  ): AbstractMesh | null {
+    if (!target) return null;
+    const meta = (target as any).metadata ?? {};
+    if (meta.isGizmoAnchor && meta.__buildingMeshUid != null && this.scene) {
+      const building = this.scene.getMeshByUniqueId(meta.__buildingMeshUid) as AbstractMesh | null;
+      if (building && !(building as any).isDisposed?.()) {
+        return building;
+      }
+    }
+    if (target instanceof AbstractMesh) {
+      if ((target as any).isDisposed?.()) return null;
+      if (
+        meta.type === 'building' ||
+        meta.isBuildingObstacle === true ||
+        meta.obstacleKind === 'building'
+      ) {
+        return target;
+      }
+      return target;
+    }
+    return null;
+  }
+
+  /** Move gizmo attach node so obstacle world bottom stays at the given Y. */
+  private alignObstacleBottomToWorldY(owner: AbstractMesh, bottomY: number): void {
+    this.refreshMeshWorldBounds(owner);
+    const bounds = this.getWorldBoundsInfo(owner);
+    const deltaY = bottomY - bounds.minY;
+    if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 1e-6) return;
+
+    const moveNode = this.resolveGizmoMoveNodeForOwner(owner);
+    moveNode.position.y += deltaY;
+    this.refreshMeshWorldBounds(owner);
+  }
+
+  private resolveGizmoMoveNodeForOwner(
+    owner: AbstractMesh
+  ): AbstractMesh | TransformNode {
+    const parent = owner.parent as any;
+    if (parent?.metadata?.isGizmoAnchor) {
+      return parent;
+    }
+    return owner;
+  }
+
+  private detachBuildingGizmoAnchor(building: AbstractMesh): void {
+    const parent: any = building.parent;
+    if (!parent?.metadata?.isGizmoAnchor) return;
+
+    const nextParent = parent.parent ?? this.committedMapData?.buildingsRoot ?? null;
+    building.setParent(nextParent, true);
+    try {
+      parent.dispose();
+    } catch {
+      /* ignore */
+    }
+    if (building.metadata) {
+      delete building.metadata.__gizmoAnchorUid;
+    }
+  }
+
+  private resolveBuildingFootprintSceneVertices(
+    row: ObstacleFieldRow,
+    building: AbstractMesh
+  ): Array<{ x: number; z: number }> {
+    const meta = { ...((building as any).metadata ?? {}) };
+    const rowMeta = { ...((row as any).metadata ?? {}) };
+
+    if (Array.isArray(meta.footprintVertices) && meta.footprintVertices.length >= 3) {
+      if (meta.footprintSpace === 'scene-world') {
+        const sceneVerts = meta.footprintVertices
+          .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+          .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z));
+        if (sceneVerts.length >= 3) {
+          return this.sanitizePolygonSceneVerts(sceneVerts);
+        }
+      }
+
+      const worldVerts = this.promoteBuildingFootprintToSceneWorld(building);
+      if (worldVerts && worldVerts.length >= 3) {
+        return this.sanitizePolygonSceneVerts(worldVerts);
+      }
+    }
+
+    const raw =
+      Array.isArray(rowMeta.footprintVertices) && rowMeta.footprintVertices.length >= 3
+        ? rowMeta.footprintVertices
+        : Array.isArray((row as any).footprintPoints) && (row as any).footprintPoints.length >= 3
+          ? (row as any).footprintPoints
+          : [];
+
+    return raw.length >= 3 ? this.resolveFootprintSceneVertices(raw) : [];
+  }
+
+  private translateFootprintSceneVerts(
+    verts: Array<{ x: number; z: number }>,
+    dx: number,
+    dz: number
+  ): Array<{ x: number; z: number }> {
+    if (Math.abs(dx) < 1e-4 && Math.abs(dz) < 1e-4) {
+      return verts;
+    }
+    return verts.map((v) => ({ x: v.x + dx, z: v.z + dz }));
+  }
+
+  private footprintCentroidXZ(verts: Array<{ x: number; z: number }>): { x: number; z: number } {
+    if (!verts.length) return { x: 0, z: 0 };
+    let sumX = 0;
+    let sumZ = 0;
+    for (const v of verts) {
+      sumX += v.x;
+      sumZ += v.z;
+    }
+    return { x: sumX / verts.length, z: sumZ / verts.length };
+  }
+
+  private rotateFootprintVertsXZ(
+    verts: Array<{ x: number; z: number }>,
+    angleDeg: number,
+    center: { x: number; z: number } = { x: 0, z: 0 }
+  ): Array<{ x: number; z: number }> {
+    if (!Number.isFinite(angleDeg) || Math.abs(angleDeg) < 1e-6) {
+      return verts.map((v) => ({ x: v.x, z: v.z }));
+    }
+    const rad = (angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return verts.map((v) => {
+      const dx = v.x - center.x;
+      const dz = v.z - center.z;
+      return {
+        x: center.x + dx * cos - dz * sin,
+        z: center.z + dx * sin + dz * cos,
+      };
+    });
+  }
+
+  private footprintAxisExtentsXZ(verts: Array<{ x: number; z: number }>): {
+    sizeX: number;
+    sizeZ: number;
+  } {
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const v of verts) {
+      minX = Math.min(minX, v.x);
+      maxX = Math.max(maxX, v.x);
+      minZ = Math.min(minZ, v.z);
+      maxZ = Math.max(maxZ, v.z);
+    }
+    return {
+      sizeX: Math.max(maxX - minX, 0.1),
+      sizeZ: Math.max(maxZ - minZ, 0.1),
+    };
+  }
+
+  private normalizeObstacleAngleDeg(angle: number): number {
+    return ((angle % 180) + 180) % 180;
+  }
+
+  /** 由 footprint 最長邊推算建物朝向（度），extruded 建物 mesh.rotation 通常為 0 */
+  private estimateFootprintAngleDegFromSceneVerts(
+    sceneVerts: Array<{ x: number; z: number }>
+  ): number {
+    if (sceneVerts.length < 2) return 0;
+
+    let maxLen = 0;
+    let bestAngle = 0;
+    for (let i = 0; i < sceneVerts.length; i++) {
+      const a = sceneVerts[i];
+      const b = sceneVerts[(i + 1) % sceneVerts.length];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len > maxLen) {
+        maxLen = len;
+        bestAngle = (Math.atan2(dz, dx) * 180) / Math.PI;
+      }
+    }
+    return this.normalizeObstacleAngleDeg(bestAngle);
+  }
+
+  private readBuildingObstacleAngleDeg(
+    building: AbstractMesh,
+    row?: ObstacleFieldRow
+  ): number {
+    const sceneVerts = this.resolveBuildingFootprintSceneVertices(row ?? ({} as ObstacleFieldRow), building);
+    if (sceneVerts.length >= 3) {
+      return this.roundFieldNum(this.estimateFootprintAngleDegFromSceneVerts(sceneVerts), 2);
+    }
+    return this.getObstacleAngleDeg(building);
+  }
+
+  /** 僅記錄 baseline，不移動/重建建物（保持 OSM 原始場景位置） */
+  private seedBuildingFootprintBaselineFromScene(
+    row: ObstacleFieldRow,
+    building: AbstractMesh
+  ): void {
+    const sceneVerts = this.resolveBuildingFootprintSceneVertices(row, building);
+    if (sceneVerts.length < 3) return;
+    this.captureBuildingFootprintBaseline(building, row, sceneVerts);
+  }
+
+  /** 記錄建築 footprint 的 canonical 形狀（置中、去旋轉），供長/寬/角度欄位反覆套用。 */
+  private captureBuildingFootprintBaseline(
+    building: AbstractMesh,
+    row: ObstacleFieldRow,
+    sceneVerts: Array<{ x: number; z: number }>
+  ): void {
+    if (!building.metadata) {
+      building.metadata = {};
+    }
+    const meta = building.metadata;
+    const BASELINE_VERSION = 2;
+    if (
+      meta.fieldSyncBaselineVersion === BASELINE_VERSION &&
+      Array.isArray(meta.fieldSyncBaseFootprintLocal) &&
+      meta.fieldSyncBaseFootprintLocal.length >= 3
+    ) {
+      return;
+    }
+
+    const center = this.footprintCentroidXZ(sceneVerts);
+    let localVerts = sceneVerts.map((v) => ({
+      x: v.x - center.x,
+      z: v.z - center.z,
+    }));
+
+    let angleDeg = Number(row.angle ?? 0);
+    if (!Number.isFinite(angleDeg) || Math.abs(angleDeg) < 1e-6) {
+      angleDeg = this.estimateFootprintAngleDegFromSceneVerts(sceneVerts);
+    }
+    if (Number.isFinite(angleDeg) && Math.abs(angleDeg) > 1e-6) {
+      localVerts = this.rotateFootprintVertsXZ(localVerts, -angleDeg);
+    }
+
+    const extents = this.footprintAxisExtentsXZ(localVerts);
+    const baseLength = Math.max(extents.sizeX, 0.1);
+    const baseWidth = Math.max(extents.sizeZ, 0.1);
+
+    meta.fieldSyncBaseFootprintLocal = localVerts.map((v) => ({
+      x: this.roundFootprintCoord(v.x),
+      z: this.roundFootprintCoord(v.z),
+    }));
+    meta.fieldSyncBaseLength = baseLength;
+    meta.fieldSyncBaseWidth = baseWidth;
+    meta.fieldSyncBaselineVersion = BASELINE_VERSION;
+    meta.fieldSyncBaseCenterScene = {
+      x: this.roundFootprintCoord(center.x),
+      z: this.roundFootprintCoord(center.z),
+    };
+    const rowCenter = this.sceneWorldToFloorLocalRow(center.x, center.z);
+    meta.fieldSyncBaseRowCenter = {
+      x: this.roundFieldNum(Number.isFinite(Number(row.x)) ? Number(row.x) : rowCenter.x),
+      y: this.roundFieldNum(Number.isFinite(Number(row.y)) ? Number(row.y) : rowCenter.y),
+    };
+  }
+
+  /** 從 footprint 或世界邊界推算建築長/寬（長→X、寬→Z，與 primitive 一致）。 */
+  private readBuildingFootprintDimensions(
+    building: AbstractMesh,
+    angleDeg: number,
+    bounds: { sizeX: number; sizeZ: number }
+  ): { length: number; width: number } {
+    const meta = (building as any).metadata ?? {};
+    const rawVerts = Array.isArray(meta.footprintVertices) ? meta.footprintVertices : [];
+    if (rawVerts.length >= 3) {
+      const sceneVerts = rawVerts
+        .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+        .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z));
+      if (sceneVerts.length >= 3) {
+        const center = this.footprintCentroidXZ(sceneVerts);
+        let localVerts = sceneVerts.map((v) => ({
+          x: v.x - center.x,
+          z: v.z - center.z,
+        }));
+        if (Number.isFinite(angleDeg) && Math.abs(angleDeg) > 1e-6) {
+          localVerts = this.rotateFootprintVertsXZ(localVerts, -angleDeg);
+        }
+        const extents = this.footprintAxisExtentsXZ(localVerts);
+        return { length: extents.sizeX, width: extents.sizeZ };
+      }
+    }
+    return { length: bounds.sizeX, width: bounds.sizeZ };
+  }
+
+  /** 依 row 長/寬/角度/中心，將 canonical footprint 轉回場景座標。 */
+  private transformBuildingFootprintFromRow(
+    row: ObstacleFieldRow,
+    building: AbstractMesh
+  ): Array<{ x: number; z: number }> {
+    const meta = building.metadata ?? {};
+    const localVerts = Array.isArray(meta.fieldSyncBaseFootprintLocal)
+      ? meta.fieldSyncBaseFootprintLocal
+      : [];
+    if (localVerts.length < 3) return [];
+
+    const refLength = Math.max(Number(meta.fieldSyncBaseLength ?? 1), 0.1);
+    const refWidth = Math.max(Number(meta.fieldSyncBaseWidth ?? 1), 0.1);
+    const targetLength = Math.max(Number(row.length ?? refLength), 0.1);
+    const targetWidth = Math.max(Number(row.width ?? refWidth), 0.1);
+    const scaleX = targetLength / refLength;
+    const scaleZ = targetWidth / refWidth;
+    const angleDeg = Number(row.angle ?? 0);
+
+    let transformed = localVerts.map((v: { x: number; z: number }) => ({
+      x: v.x * scaleX,
+      z: v.z * scaleZ,
+    }));
+    transformed = this.rotateFootprintVertsXZ(transformed, angleDeg);
+
+    const fallbackCenter = this.floorRowToSceneWorld(Number(row.x), Number(row.y), 0);
+    const baseCenterScene = meta.fieldSyncBaseCenterScene as { x?: number; z?: number } | undefined;
+    const baseRowCenter = meta.fieldSyncBaseRowCenter as { x?: number; y?: number } | undefined;
+    let targetCenter = fallbackCenter;
+    if (
+      baseCenterScene &&
+      Number.isFinite(Number(baseCenterScene.x)) &&
+      Number.isFinite(Number(baseCenterScene.z)) &&
+      baseRowCenter &&
+      Number.isFinite(Number(baseRowCenter.x)) &&
+      Number.isFinite(Number(baseRowCenter.y))
+    ) {
+      const baseRowWorld = this.floorRowToSceneWorld(Number(baseRowCenter.x), Number(baseRowCenter.y), 0);
+      targetCenter = {
+        ...fallbackCenter,
+        x: Number(baseCenterScene.x) + (fallbackCenter.x - baseRowWorld.x),
+        z: Number(baseCenterScene.z) + (fallbackCenter.z - baseRowWorld.z),
+      };
+    }
+    return transformed.map((v) => ({
+      x: this.roundFootprintCoord(v.x + targetCenter.x),
+      z: this.roundFootprintCoord(v.z + targetCenter.z),
+    }));
+  }
+
+  private replaceExtrudedBuildingMesh(
+    building: AbstractMesh,
+    row: ObstacleFieldRow,
+    sceneVerts: Array<{ x: number; z: number }>,
+    height: number,
+    startHeight: number
+  ): AbstractMesh | null {
+    if (!this.scene || sceneVerts.length < 3) return null;
+
+    const preservedMeta = { ...((building as any).metadata ?? {}) };
+    const rowId = String(preservedMeta.fieldRowId ?? row.id ?? '').trim();
+    const material = building.material;
+    const name = building.name || `building_${rowId || Date.now()}`;
+    const oldUid = building.uniqueId;
+    const wasEditing =
+      this.phase2EditingOwner === building ||
+      this.resolveBuildingObstacleMesh(this.phase2EditingOwner as any) === building;
+
+    const newMesh = this.extrudePolygonBuildingLikeOsm(
+      `${name}__rebuild_${Date.now()}`,
+      sceneVerts,
+      height,
+      startHeight
+    );
+    if (!newMesh) return null;
+    newMesh.name = name;
+
+    newMesh.metadata = {
+      ...preservedMeta,
+      footprintVertices: sceneVerts.map((v) => ({
+        x: this.roundFootprintCoord(v.x),
+        z: this.roundFootprintCoord(v.z),
+      })),
+      fieldSyncBaseDepth: height,
+      fieldRowId: rowId || preservedMeta.fieldRowId,
+      isSceneObjectOwner: true,
+      ownerMeshUniqueId: newMesh.uniqueId,
+    };
+    delete newMesh.metadata.__gizmoAnchorUid;
+
+    if (material) {
+      newMesh.material = material;
+    }
+
+    if (rowId) {
+      this.attachFieldRowMetadata(newMesh, rowId);
+      this.registerSceneObjectForFieldRow(
+        rowId,
+        'obstacle',
+        newMesh,
+        newMesh,
+        preservedMeta.type ?? 'building',
+        preservedMeta.osmId ?? preservedMeta.osm_id ?? null
+      );
+
+      if (oldUid !== newMesh.uniqueId) {
+        this.fieldDomainStore.updateObstacle(rowId, {
+          meshId: newMesh.uniqueId,
+          ownerMeshId: newMesh.uniqueId,
+        } as any);
+      }
+    }
+
+    try {
+      building.dispose();
+    } catch {
+      /* ignore */
+    }
+
+    if (wasEditing) {
+      this.phase2AttachGizmo(newMesh);
+    }
+
+    return newMesh;
+  }
+
+  /** footprint 不可用時的後備：以底部 pivot 縮放高度與長寬、套用角度 */
+  private applyExtrudedBuildingRowScaleFallback(
+    row: ObstacleFieldRow,
+    building: AbstractMesh,
+    startHeight: number,
+    targetHeight: number
+  ): void {
+    if (!building.metadata) {
+      building.metadata = {};
+    }
+    if (!building.metadata.fieldSyncBaseDepth) {
+      this.refreshMeshWorldBounds(building);
+      const bounds = this.getWorldBoundsInfo(building);
+      const sy = Math.max(building.scaling?.y ?? 1, 0.0001);
+      building.metadata.fieldSyncBaseDepth = Math.max(0.1, bounds.sizeY / sy);
+    }
+
+    const baseDepth = Number(building.metadata.fieldSyncBaseDepth) || 1;
+    const nextScaleY = targetHeight / baseDepth;
+    if (Number.isFinite(nextScaleY)) {
+      building.scaling.y = Math.max(0.01, nextScaleY);
+    }
+
+    this.refreshMeshWorldBounds(building);
+    const currentRotationY = building.rotation?.y ?? 0;
+    if (building.rotation) {
+      building.rotation.y = 0;
+      building.computeWorldMatrix?.(true);
+    }
+
+    const bounds = this.getWorldBoundsInfo(building);
+    if (!building.metadata.fieldSyncRefBounds) {
+      building.metadata.fieldSyncRefBounds = {
+        sizeX: bounds.sizeX || 1,
+        sizeY: bounds.sizeY || 1,
+        sizeZ: bounds.sizeZ || 1,
+      };
+      building.metadata.fieldSyncBaseScale = {
+        x: building.scaling.x,
+        y: building.scaling.y,
+        z: building.scaling.z,
+      };
+    }
+
+    const ref = building.metadata.fieldSyncRefBounds;
+    const base = building.metadata.fieldSyncBaseScale ?? {
+      x: building.scaling.x,
+      y: building.scaling.y,
+      z: building.scaling.z,
+    };
+    const rowLength = Math.max(Number(row.length ?? ref.sizeX), 0.1);
+    const rowWidth = Math.max(Number(row.width ?? ref.sizeZ), 0.1);
+    const nextScaleX = base.x * (rowLength / (ref.sizeX || 1));
+    const nextScaleZ = base.z * (rowWidth / (ref.sizeZ || 1));
+
+    building.scaling.x = Number.isFinite(nextScaleX) ? Math.max(0.01, nextScaleX) : building.scaling.x;
+    building.scaling.z = Number.isFinite(nextScaleZ) ? Math.max(0.01, nextScaleZ) : building.scaling.z;
+
+    const angleRadians =
+      typeof row.angle === 'number' && Number.isFinite(row.angle)
+        ? (row.angle * Math.PI) / 180
+        : currentRotationY;
+    if (building.rotation) {
+      building.rotation.y = angleRadians;
+    }
+
+    this.alignObstacleBottomToWorldY(building, startHeight);
+
+    const targetCenter = this.floorRowToSceneWorld(Number(row.x), Number(row.y), 0);
+    this.refreshMeshWorldBounds(building);
+    const afterBounds = this.getWorldBoundsInfo(building);
+    const moveNode = this.resolveGizmoMoveNodeForOwner(building);
+    moveNode.position.x += targetCenter.x - afterBounds.centerX;
+    moveNode.position.z += targetCenter.z - afterBounds.centerZ;
+
+    this.applyObstacleColorToScene(building, row.color);
+  }
+
+  /**
+   * ExtrudePolygon 建物：依 row 的 startHeight / height / x / y / length / width / angle 重建擠出 mesh，
+   * 不走 primitive 的位移/縮放公式以免 footprint 歪斜。
+   */
+  private applyExtrudedBuildingRowToScene(
+    row: ObstacleFieldRow,
+    target: AbstractMesh
+  ): void {
+    const building = this.resolveBuildingObstacleMesh(target) ?? target;
+    if (!(building instanceof AbstractMesh) || (building as any).isDisposed?.()) return;
+
+    this.detachBuildingGizmoAnchor(building);
+
+    const startHeight = Number(row.startHeight ?? 0);
+    const targetHeight = Math.max(0.1, Number(row.height ?? 1));
+
+    let sceneVerts = this.resolveBuildingFootprintSceneVertices(row, building);
+    if (sceneVerts.length < 3) {
+      this.applyExtrudedBuildingRowScaleFallback(row, building, startHeight, targetHeight);
+      console.warn('[FieldSceneSync][Building] footprint missing, used scale fallback', {
+        rowId: row.id,
+        mesh: building.name,
+      });
+      return;
+    }
+
+    this.captureBuildingFootprintBaseline(building, row, sceneVerts);
+    sceneVerts = this.transformBuildingFootprintFromRow(row, building);
+    if (sceneVerts.length < 3) {
+      this.applyExtrudedBuildingRowScaleFallback(row, building, startHeight, targetHeight);
+      console.warn('[FieldSceneSync][Building] footprint transform failed, used scale fallback', {
+        rowId: row.id,
+      });
+      return;
+    }
+
+    const newMesh = this.replaceExtrudedBuildingMesh(
+      building,
+      row,
+      sceneVerts,
+      targetHeight,
+      startHeight
+    );
+
+    if (!newMesh) {
+      this.applyExtrudedBuildingRowScaleFallback(row, building, startHeight, targetHeight);
+      console.warn('[FieldSceneSync][Building] rebuild failed, used scale fallback', {
+        rowId: row.id,
+      });
+      return;
+    }
+
+    this.applyObstacleColorToScene(newMesh, row.color);
+
+    console.log('[FieldSceneSync][Building] applied', {
+      rowId: row.id,
+      mesh: newMesh.name,
+      startHeight,
+      height: targetHeight,
+      length: row.length,
+      width: row.width,
+      angle: row.angle,
+      footprintVerts: sceneVerts.length,
+    });
+  }
+
+  private beginGizmoScaleBottomPreservation(
+    owner: AbstractMesh,
+    attachedMesh: AbstractMesh
+  ): void {
+    const preserveOwner = this.resolveBuildingObstacleMesh(owner) ?? owner;
+    this.gizmoScalePreserveOwner = preserveOwner;
+    this.gizmoScaleAttachedMesh = attachedMesh;
+    this.refreshMeshWorldBounds(preserveOwner);
+    this.gizmoScalePreserveMinY = this.getWorldBoundsInfo(preserveOwner).minY;
+  }
+
+  private preserveGizmoScaleBottomY(): void {
+    if (
+      this.gizmoScalePreserveMinY == null ||
+      !this.gizmoScalePreserveOwner ||
+      !this.gizmoScaleAttachedMesh
+    ) {
+      return;
+    }
+
+    this.refreshMeshWorldBounds(this.gizmoScalePreserveOwner);
+    const currentMinY = this.getWorldBoundsInfo(this.gizmoScalePreserveOwner).minY;
+    const deltaY = this.gizmoScalePreserveMinY - currentMinY;
+    if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 1e-6) {
+      return;
+    }
+
+    this.gizmoScaleAttachedMesh.position.y += deltaY;
+    this.refreshMeshWorldBounds(this.gizmoScalePreserveOwner);
+  }
+
+  private endGizmoScaleBottomPreservation(): void {
+    this.gizmoScalePreserveMinY = null;
+    this.gizmoScalePreserveOwner = null;
+    this.gizmoScaleAttachedMesh = null;
+  }
+
   // ===== [PROPERTIES:MESH_TRANSFORM_UPDATE] =====
   // Purpose: Update mesh properties in real-time
   // ==========================================
@@ -4046,6 +5215,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       targetMeta.type === 'building' ||
       (targetMeta.isBuildingObstacle === true) ||
       targetMeta.osmId != null;
+    const obstacleRow = targetMeta?.fieldRowId
+      ? this.fieldDomainStore.snapshot.obstacles.find((r) => r.id === targetMeta.fieldRowId)
+      : null;
     
     console.log('[updateMeshTransform] Updating', property, 'to', value, 'on mesh:', targetMesh.name);
 
@@ -4055,22 +5227,46 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           targetMesh.scaling.x = Math.max(0.1, value);
           targetMesh.scaling.y = Math.max(0.1, value);
           targetMesh.scaling.z = Math.max(0.1, value);
-          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) {
+            if (obstacleRow) {
+              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
+            } else {
+              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
+            }
+          }
           break;
 
         case 'scaleX':
           targetMesh.scaling.x = Math.max(0.1, value);
-          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) {
+            if (obstacleRow) {
+              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
+            } else {
+              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
+            }
+          }
           break;
 
         case 'scaleY':
           targetMesh.scaling.y = Math.max(0.1, value);
-          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) {
+            if (obstacleRow) {
+              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
+            } else {
+              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
+            }
+          }
           break;
 
         case 'scaleZ':
           targetMesh.scaling.z = Math.max(0.1, value);
-          if (!targetIsBuilding) this.alignToGround(targetMesh, 0);
+          if (!targetIsBuilding) {
+            if (obstacleRow) {
+              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
+            } else {
+              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
+            }
+          }
           break;
 
         case 'height':
@@ -4302,6 +5498,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly DEBUG_HEATMAP = false;
   private readonly BUILDING_DEFAULT_MATERIAL_ID = 2;
   private readonly BUILDING_DEFAULT_MATERIAL_NAME = 'Reinforced concrete';
+  /** 與 map-generator OSM 建物視覺一致 */
+  private readonly OSM_BUILDING_DIFFUSE = new Color3(0.75, 0.75, 0.78);
+  private readonly OSM_BUILDING_EMISSIVE = new Color3(0.12, 0.12, 0.12);
+  private readonly OSM_BUILDING_COLOR_HEX = '#bfc0c7';
   /** 點選時優先於 OSM 建物（讓建物內的 UE / 基站可被選到） */
   private readonly INTERACTION_PICK_PRIORITY: string[] = [
     'terminal',
@@ -7317,14 +8517,21 @@ private __antennaPlaceableSeq = 0;
   private findSceneNodeByFieldRowId(rowId: string): any {
     if (!this.scene) return null;
 
+    const meshMatches: any[] = [];
     for (const mesh of this.scene.meshes) {
       if (mesh?.metadata?.fieldRowId === rowId) {
-        return mesh;
+        meshMatches.push(mesh);
       }
     }
 
+    const preferredMesh =
+      meshMatches.find((m) => m?.metadata?.isGizmoAnchor !== true) ??
+      meshMatches.find((m) => m?.metadata?.isBuildingObstacle === true || m?.metadata?.type === 'building') ??
+      meshMatches[0];
+    if (preferredMesh) return preferredMesh;
+
     for (const node of this.scene.transformNodes) {
-      if (node?.metadata?.fieldRowId === rowId) {
+      if (node?.metadata?.fieldRowId === rowId && node?.metadata?.isGizmoAnchor !== true) {
         return node;
       }
     }
@@ -7382,39 +8589,41 @@ private __antennaPlaceableSeq = 0;
     const sceneAny = this.scene as any;
     if (!sceneAny) return null;
 
-    // ===== [Patch 6.2] Metadata lookup takes priority =====
-    if (row.id != null) {
-      const byMetadata = this.findSceneNodeByFieldRowId(row.id);
-      if (byMetadata) return byMetadata;
-    }
-
-    if (row.ownerMeshId != null) {
-      // Try mesh first
-      if (typeof sceneAny.getMeshByUniqueId === 'function') {
-        const owner = sceneAny.getMeshByUniqueId(row.ownerMeshId);
-        if (owner) return owner;
-      }
-      // Fallback to TransformNode
-      if (typeof sceneAny.getTransformNodeByUniqueId === 'function') {
-        const ownerNode = sceneAny.getTransformNodeByUniqueId(row.ownerMeshId);
-        if (ownerNode) return ownerNode;
+    // meshId / ownerMeshId 優先於 metadata 掃描，避免誤選 gizmo anchor
+    if (row.ownerMeshId != null && typeof sceneAny.getMeshByUniqueId === 'function') {
+      const owner = sceneAny.getMeshByUniqueId(row.ownerMeshId);
+      if (owner && !(owner as any).isDisposed?.()) {
+        return owner;
       }
     }
 
     if (row.meshId != null && typeof sceneAny.getMeshByUniqueId === 'function') {
       const mesh = sceneAny.getMeshByUniqueId(row.meshId);
-      if (mesh) return mesh;
+      if (mesh && !(mesh as any).isDisposed?.()) {
+        return mesh;
+      }
+    }
+
+    if (row.id != null) {
+      const byMetadata = this.findSceneNodeByFieldRowId(row.id);
+      if (byMetadata) return byMetadata;
+    }
+
+    if (row.ownerMeshId != null && typeof sceneAny.getTransformNodeByUniqueId === 'function') {
+      const ownerNode = sceneAny.getTransformNodeByUniqueId(row.ownerMeshId);
+      if (ownerNode) return ownerNode;
     }
 
     return null;
   }
 
   private applyObstacleRowToScene(row: ObstacleFieldRow): void {
-    const target: any = this.getSceneTargetByFieldRow(row);
+    let target: any =
+      this.getSceneTargetByFieldRow(row) ?? this.resolveObstacleMeshFromRow(row);
     if (!target) return;
 
     const isLandscape = this.isLandscapeFieldRowTarget(target);
-    const isOsmBuilding = this.isOsmBuildingFieldRow(row, target);
+    const isExtrudedBuilding = this.isExtrudedPolygonBuilding(row, target);
 
     // [Step2A][MaterialSync] Keep row.material identity attached on scene node metadata
     if (!target.metadata) {
@@ -7432,14 +8641,19 @@ private __antennaPlaceableSeq = 0;
       };
     }
 
-    // OSM 建物使用 map 生成時的 mesh 座標；不可套用 primitive 的位移/縮放公式（會導致建物消失）
-    if (isOsmBuilding) {
-      console.log('[FieldSceneSync][Building] skip position/scale apply', {
-        rowId: row.id,
-        mesh: target.name,
-        material: row.material,
-        materialId: target.metadata.materialId,
-      });
+    // OSM / ExtrudePolygon 建物：僅在使用者於面板修改幾何欄位時才重建/位移
+    if (isExtrudedBuilding) {
+      const buildingTarget =
+        this.resolveBuildingObstacleMesh(target) ??
+        (target instanceof AbstractMesh ? target : null);
+      if (buildingTarget) {
+        if (!this.extrudedObstacleGeometryDirtyIds.has(row.id)) {
+          this.seedBuildingFootprintBaselineFromScene(row, buildingTarget);
+        } else {
+          this.extrudedObstacleGeometryDirtyIds.delete(row.id);
+          this.applyExtrudedBuildingRowToScene(row, buildingTarget);
+        }
+      }
       return;
     }
 
@@ -7472,6 +8686,8 @@ private __antennaPlaceableSeq = 0;
     }
 
     if (!isLandscape) {
+      this.refreshMeshWorldBounds(target);
+
       const currentRotationY = target.rotation?.y ?? 0;
       if (target.rotation && angleRadians != null) {
         target.rotation.y = 0;
@@ -7505,28 +8721,34 @@ private __antennaPlaceableSeq = 0;
       const refSizeY = ref.sizeY || 1;
       const refSizeZ = ref.sizeZ || 1;
 
-      const nextScaleX = base.x * (row.length / refSizeX);
+      const isCylinder = this.isCylinderObstacleOwner(target);
+      const rowLength = isCylinder
+        ? Math.max(row.length, row.width)
+        : row.length;
+      const rowWidth = isCylinder
+        ? Math.max(row.length, row.width)
+        : row.width;
+
+      const nextScaleX = base.x * (rowLength / refSizeX);
       const nextScaleY = base.y * (row.height / refSizeY);
-      const nextScaleZ = base.z * (row.width / refSizeZ);
+      const nextScaleZ = base.z * (rowWidth / refSizeZ);
 
       target.scaling.x = Number.isFinite(nextScaleX) ? nextScaleX : target.scaling.x;
       target.scaling.y = Number.isFinite(nextScaleY) ? nextScaleY : target.scaling.y;
       target.scaling.z = Number.isFinite(nextScaleZ) ? nextScaleZ : target.scaling.z;
 
-      this.alignToGround(target);
-
-      if (typeof row.startHeight === 'number') {
-        const afterBounds = this.getWorldBoundsInfo(target);
-        const currentMinY = afterBounds.minY;
-        const deltaY = row.startHeight - currentMinY;
-        target.position.y += deltaY;
+      if (isCylinder) {
+        this.enforceCylinderUniformDiameter(target);
       }
 
       if (target.rotation) {
         target.rotation.y = angleRadians ?? currentRotationY;
-        target.computeWorldMatrix?.(true);
       }
+
+      this.refreshMeshWorldBounds(target);
     }
+
+    this.alignObstacleMeshToRowBottom(target, row);
 
     if (isLandscape) {
       console.log('[FieldSceneSync][Obstacle->Landscape] skip scale sync', {
@@ -7859,6 +9081,8 @@ private __antennaPlaceableSeq = 0;
   private syncSelectedSceneObjectToFieldStore(reason: 'position' | 'rotation' | 'scale' | 'manual'): void {
     if (this.isApplyingFieldStoreToScene) return;
     if (this.isApplyingSceneToFieldStore) return;
+    // Gizmo 剛附著時 Babylon 可能誤觸 dragEnd，略過瞬間回寫
+    if (Date.now() - this.gizmoAttachedAtMs < 250) return;
     if (!this.scene) return;
 
     const selected =
@@ -8029,11 +9253,15 @@ private __antennaPlaceableSeq = 0;
     row: ObstacleFieldRow,
     reason: 'position' | 'rotation' | 'scale' | 'manual'
   ): void {
-    const bounds = this.getWorldBoundsInfo(target);
-    const isLandscape = this.isLandscapeFieldRowTarget(target);
+    const obstacleMesh = this.resolveBuildingObstacleMesh(target) ?? target;
+    const bounds = this.getWorldBoundsInfo(obstacleMesh);
+    const isLandscape = this.isLandscapeFieldRowTarget(obstacleMesh);
+    const isExtrudedBuilding = this.isExtrudedPolygonBuilding(row, obstacleMesh);
 
     // [Patch1][ObstacleAngle] Read scene rotation and convert to degree
-    const angleDeg = this.getObstacleAngleDeg(target);
+    const angleDeg = isExtrudedBuilding
+      ? this.readBuildingObstacleAngleDeg(obstacleMesh, row)
+      : this.getObstacleAngleDeg(obstacleMesh);
 
     const scenePos = {
       x: bounds.centerX,
@@ -8062,7 +9290,7 @@ private __antennaPlaceableSeq = 0;
         y: fieldY,
         z: fieldZ,
       },
-      angle: angleDeg,
+      angle: this.roundFieldNum(angleDeg, 2),
     };
 
     // Only scale edits should rewrite dimensions. Use the same scaling model as
@@ -8070,10 +9298,25 @@ private __antennaPlaceableSeq = 0;
     // AABB reads distort length/width under rotation or non-uniform gizmo scaling.
     let semanticDims: { length: number; width: number; height: number } | null = null;
     if (reason === 'scale' || reason === 'manual') {
-      semanticDims = this.readObstacleSemanticDimensions(target);
-      patch['height'] = semanticDims.height;
-      patch['length'] = semanticDims.length;
-      patch['width'] = semanticDims.width;
+      if (isExtrudedBuilding) {
+        patch['height'] = this.roundFieldNum(bounds.sizeY);
+        const footprintDims = this.readBuildingFootprintDimensions(obstacleMesh, angleDeg, bounds);
+        patch['length'] = this.roundFieldNum(footprintDims.length);
+        patch['width'] = this.roundFieldNum(footprintDims.width);
+      } else {
+        if (this.isCylinderObstacleOwner(obstacleMesh)) {
+          this.enforceCylinderUniformDiameter(obstacleMesh);
+        }
+        semanticDims = this.readObstacleSemanticDimensions(obstacleMesh);
+        if (this.isCylinderObstacleOwner(obstacleMesh) && semanticDims) {
+          const diameter = Math.max(semanticDims.length, semanticDims.width);
+          semanticDims.length = diameter;
+          semanticDims.width = diameter;
+        }
+        patch['height'] = semanticDims.height;
+        patch['length'] = semanticDims.length;
+        patch['width'] = semanticDims.width;
+      }
     }
 
     this.fieldDomainStore.updateObstacle(row.id, patch as any);
@@ -8634,6 +9877,9 @@ private __antennaPlaceableSeq = 0;
     }
     if (this.rotationDragEndObserver && rotGizmo?.onDragEndObservable) {
       rotGizmo.onDragEndObservable.remove(this.rotationDragEndObserver);
+    }
+    if (this.scaleDragObserver && scaleGizmo?.onDragObservable) {
+      scaleGizmo.onDragObservable.remove(this.scaleDragObserver);
     }
     if (this.scaleDragEndObserver && scaleGizmo?.onDragEndObservable) {
       scaleGizmo.onDragEndObservable.remove(this.scaleDragEndObserver);
@@ -9334,6 +10580,11 @@ private __antennaPlaceableSeq = 0;
 
     this.setLoading(true, '載入中...');
 
+    const hasHistoryInput = !!historyDetailDraft?.input;
+    const isGisField = String(this.fieldSettingsState.fieldMapSource ?? '').toLowerCase() === 'gis';
+    // GIS 專案重建時仍從 OSM 生成建物，避免用 footprintPoints 重擠出造成形狀失真
+    const includeBuildings = !hasHistoryInput || isGisField;
+
     try {
       const { south, west, north, east } = committed.bbox;
       const bounds = (L as any).latLngBounds(
@@ -9344,7 +10595,8 @@ private __antennaPlaceableSeq = 0;
       const assets = await this.mapPreview.generate(
         this.scene!,
         bounds,
-        committed.zoom ?? 17
+        committed.zoom ?? 17,
+        { includeBuildings }
       );
 
       if (!assets?.ground) {
@@ -9363,14 +10615,27 @@ private __antennaPlaceableSeq = 0;
       }
 
     await this.initEditStageRuntime(this.floorMesh, canvas);
-    try {
-      this.syncCommittedBuildingsToFieldStore();
-    } catch (e) {
-      console.warn('[EditScene] syncCommittedBuildingsToFieldStore failed', e);
+    if (includeBuildings) {
+      try {
+        this.syncCommittedBuildingsToFieldStore();
+      } catch (e) {
+        console.warn('[EditScene] syncCommittedBuildingsToFieldStore failed', e);
+      }
     }
     if (historyDetailDraft?.input) {
       await this.restoreSceneEntitiesFromHistoryInput(historyDetailDraft.input);
+      try {
+        this.empowerCommittedMapMeshes?.();
+      } catch (e) {
+        console.warn('[EditScene] empowerCommittedMapMeshes after history restore failed', e);
+      }
     }
+    // 延遲一幀再同步，確保 floor / mesh bounding box 已更新（避免障礙物初次載入懸空或下陷）
+    requestAnimationFrame(() => {
+      if (!this.isApplyingFieldStoreToScene) {
+        this.syncFieldRowsToScene(this.fieldDomainStore.snapshot);
+      }
+    });
     this.setLoading(false);
     void this.autoStoreTaskOnEnterEdit();
 
@@ -9873,10 +11138,15 @@ private __antennaPlaceableSeq = 0;
       // owner-only selection state (picked mesh kept for debug)
       this.setSelectedSceneObject(pickedMesh as any);
 
-      // Blank / non-interactive pick: clear drag + highlight
+      // Blank / non-interactive pick: clear drag + highlight; close gizmo on blank click
       if (!ownerNode) {
         this.detachMovePointerDragBehavior();
-        if (this.transformControlMode !== 'gizmo') {
+        if (this.gizmoManager?.attachedMesh || this.transformControlMode === 'gizmo') {
+          if (this.guardEditWrite('pointer:phase2EditObserver blank close gizmo')) {
+            this.phase2AttachGizmo(null);
+            this.transformControlMode = null;
+          }
+        } else {
           this.transformControlMode = null;
         }
         this.clearPinnedHighlight();
@@ -10486,7 +11756,9 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.gizmoManager.scaleGizmoEnabled = true;
 
     const gizmoAttachMesh = this.resolveGizmoAttachMesh(owner);
+    this.gizmoAttachedAtMs = Date.now();
     this.gizmoManager.attachToMesh(gizmoAttachMesh);
+    this.configureGizmoAxesForOwner(owner);
 
     const t = (owner as any)?.metadata?.type ?? null;
     console.log('[Phase3][GizmoPolicy]', {
@@ -10524,6 +11796,9 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     // Also track isGizmoDragging to prevent orbit from firing during scale drag.
     const scaleGizmoNew: any = this.gizmoManager.gizmos?.scaleGizmo;
     if (scaleGizmoNew) {
+      if (this.scaleDragObserver && scaleGizmoNew.onDragObservable) {
+        scaleGizmoNew.onDragObservable.remove(this.scaleDragObserver);
+      }
       if (this.scaleDragEndObserver && scaleGizmoNew.onDragEndObservable) {
         scaleGizmoNew.onDragEndObservable.remove(this.scaleDragEndObserver);
       }
@@ -10531,12 +11806,24 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
         scaleGizmoNew.onDragStartObservable.add(() => {
           this.isGizmoDragging = true;
           this.detachActiveCameraControlForGizmo();
+          this.beginGizmoScaleBottomPreservation(owner, gizmoAttachMesh);
+        });
+      }
+      if (scaleGizmoNew.onDragObservable) {
+        this.scaleDragObserver = scaleGizmoNew.onDragObservable.add(() => {
+          if (this.isCylinderObstacleOwner(owner)) {
+            owner.scaling.z = owner.scaling.x;
+          }
+          this.preserveGizmoScaleBottomY();
         });
       }
       if (scaleGizmoNew.onDragEndObservable) {
         this.scaleDragEndObserver = scaleGizmoNew.onDragEndObservable.add(() => {
+          this.preserveGizmoScaleBottomY();
+          this.endGizmoScaleBottomPreservation();
           this.isGizmoDragging = false;
           this.attachActiveCameraControlAfterGizmo();
+          this.enforceCylinderUniformDiameter(owner);
           this.syncSelectedSceneObjectToFieldStore('scale');
         });
       }
@@ -11795,6 +13082,9 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     floorW: number;
     floorD: number;
   } | null {
+    if (this.floorMesh) {
+      this.refreshMeshWorldBounds(this.floorMesh);
+    }
     const floorBB = this.floorMesh?.getBoundingInfo()?.boundingBox ?? null;
     if (!floorBB) return null;
 
@@ -11829,6 +13119,166 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       y: fallback.y,
       path: 'legacy-fallback',
     };
+  }
+
+  private roundFootprintCoord(value: number): number {
+    return Math.round(value * 10000) / 10000;
+  }
+
+  /** 場景世界 XZ → API footprintPoints（場域座標：左下角為 0,0；API 水平第二軸為 z） */
+  private sceneXZToFieldFootprintPoint(worldX: number, worldZ: number): { x: number; z: number } {
+    const local = this.sceneWorldToFloorLocalRow(worldX, worldZ);
+    return {
+      x: this.roundFootprintCoord(local.x),
+      z: this.roundFootprintCoord(local.y),
+    };
+  }
+
+  /** @deprecated 請改用 resolveFootprintSceneVertices（整體判斷場域/場景座標） */
+  private fieldFootprintPointToSceneXZ(fieldX: number, fieldZ: number): { x: number; z: number } {
+    const world = this.floorRowToSceneWorld(fieldX, fieldZ, 0);
+    return { x: world.x, z: world.z };
+  }
+
+  private resolveObstacleMeshFromRow(row: any): AbstractMesh | null {
+    if (!this.scene || !row) return null;
+    const meshUid = Number(row.meshId ?? row.ownerMeshId ?? 0);
+    if (!Number.isFinite(meshUid) || meshUid <= 0) return null;
+    return (
+      this.scene.getMeshByUniqueId(meshUid) ??
+      (this.scene.meshes ?? []).find((m) => m.uniqueId === meshUid) ??
+      null
+    );
+  }
+
+  private promoteBuildingFootprintToSceneWorld(
+    mesh: AbstractMesh
+  ): Array<{ x: number; z: number }> | null {
+    const meta = (mesh as any).metadata ?? {};
+    const raw = Array.isArray(meta.footprintVertices) ? meta.footprintVertices : [];
+    if (raw.length < 3) return null;
+
+    if (meta.footprintSpace === 'scene-world') {
+      return raw
+        .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+        .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z));
+    }
+
+    mesh.computeWorldMatrix(true);
+    const wm = mesh.getWorldMatrix();
+    const worldVerts = raw
+      .map((v: any) => {
+        const lx = Number(v?.x);
+        const lz = Number(v?.z);
+        if (!Number.isFinite(lx) || !Number.isFinite(lz)) return null;
+        const w = Vector3.TransformCoordinates(new Vector3(lx, 0, lz), wm);
+        return {
+          x: this.roundFootprintCoord(w.x),
+          z: this.roundFootprintCoord(w.z),
+        };
+      })
+      .filter((p): p is { x: number; z: number } => p != null);
+
+    return worldVerts.length >= 3 ? worldVerts : null;
+  }
+
+  private assignBuildingSceneWorldFootprint(mesh: AbstractMesh): void {
+    const worldVerts = this.promoteBuildingFootprintToSceneWorld(mesh);
+    if (!worldVerts || worldVerts.length < 3) return;
+    if (!mesh.metadata) {
+      mesh.metadata = {};
+    }
+    mesh.metadata.footprintVertices = worldVerts;
+    mesh.metadata.footprintSpace = 'scene-world';
+  }
+
+  private footprintVerticesToFieldFootprintPoints(
+    vertices: Array<{ x?: number; z?: number }>,
+    mesh?: AbstractMesh | null
+  ): Array<{ x: number; z: number }> {
+    if (!Array.isArray(vertices) || vertices.length < 3) return [];
+
+    if (mesh) {
+      const meta = (mesh as any).metadata ?? {};
+      if (meta.footprintSpace === 'scene-world') {
+        return vertices
+          .map((v) => {
+            const wx = Number(v?.x ?? NaN);
+            const wz = Number(v?.z ?? NaN);
+            if (!Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+            return this.sceneXZToFieldFootprintPoint(wx, wz);
+          })
+          .filter((p): p is { x: number; z: number } => p != null);
+      }
+
+      const worldVerts = this.promoteBuildingFootprintToSceneWorld(mesh);
+      if (worldVerts && worldVerts.length >= 3) {
+        return worldVerts.map((p) => this.sceneXZToFieldFootprintPoint(p.x, p.z));
+      }
+    }
+
+    if (mesh) {
+      mesh.computeWorldMatrix(true);
+      const wm = mesh.getWorldMatrix();
+      return vertices
+        .map((v) => {
+          const lx = Number(v?.x ?? NaN);
+          const lz = Number(v?.z ?? NaN);
+          if (!Number.isFinite(lx) || !Number.isFinite(lz)) return null;
+          const world = Vector3.TransformCoordinates(new Vector3(lx, 0, lz), wm);
+          return this.sceneXZToFieldFootprintPoint(world.x, world.z);
+        })
+        .filter((p): p is { x: number; z: number } => p != null);
+    }
+
+    return vertices
+      .map((v) => {
+        const wx = Number(v?.x ?? NaN);
+        const wz = Number(v?.z ?? NaN);
+        if (!Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+        return this.sceneXZToFieldFootprintPoint(wx, wz);
+      })
+      .filter((p): p is { x: number; z: number } => p != null);
+  }
+
+  /** 障礙物 position → 場域座標（左下角 0,0）供 storeTask / simulation */
+  private resolveObstacleFieldPositionForApi(row: any): [number, number, number] {
+    const startHeight = Number(row?.startHeight ?? row?.position?.z ?? 0);
+    const mesh = this.resolveObstacleMeshFromRow(row);
+    if (mesh) {
+      mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo(false, false);
+      const cw = mesh.getBoundingInfo()?.boundingBox?.centerWorld;
+      if (cw) {
+        const local = this.sceneWorldToFloorLocalRow(cw.x, cw.z);
+        return [
+          this.roundFieldNum(local.x),
+          this.roundFieldNum(local.y),
+          this.roundFieldNum(startHeight),
+        ];
+      }
+    }
+
+    const rawX = Number(row?.x ?? row?.position?.x ?? 0);
+    const rawY = Number(row?.y ?? row?.position?.y ?? 0);
+    const bounds = this.getFloorBoundsForFieldRows();
+    if (bounds) {
+      const inField =
+        rawX >= -1 &&
+        rawY >= -1 &&
+        rawX <= bounds.floorW + 1 &&
+        rawY <= bounds.floorD + 1;
+      if (!inField) {
+        const local = this.sceneWorldToFloorLocalRow(rawX, rawY);
+        return [
+          this.roundFieldNum(local.x),
+          this.roundFieldNum(local.y),
+          this.roundFieldNum(startHeight),
+        ];
+      }
+    }
+
+    return [this.roundFieldNum(rawX), this.roundFieldNum(rawY), this.roundFieldNum(startHeight)];
   }
 
   /** Tooltip 顯示：x,y = 場域列座標（左下角為 0,0）；positionY = 高度。 */
@@ -11878,28 +13328,20 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const tol = 50;
 
     if (bounds) {
-      const isFloorLocal =
-        rowX >= -tol &&
-        rowX <= bounds.floorW + tol &&
-        rowY >= -tol &&
-        rowY <= bounds.floorD + tol;
+      const x = bounds.floorMin.x + rowX;
+      const z = bounds.floorMin.z + rowY;
 
-      if (isFloorLocal) {
-        const x = bounds.floorMin.x + rowX;
-        const z = bounds.floorMin.z + rowY;
-
-        return {
-          x,
-          y: rowZ,
-          z,
-          path: 'floor-local',
-          inBounds:
-            x >= bounds.floorMin.x - tol &&
-            x <= bounds.floorMax.x + tol &&
-            z >= bounds.floorMin.z - tol &&
-            z <= bounds.floorMax.z + tol,
-        };
-      }
+      return {
+        x,
+        y: rowZ,
+        z,
+        path: 'floor-local',
+        inBounds:
+          x >= bounds.floorMin.x - tol &&
+          x <= bounds.floorMax.x + tol &&
+          z >= bounds.floorMin.z - tol &&
+          z <= bounds.floorMax.z + tol,
+      };
     }
 
     const legacy = this.toScenePositionFromMath({
@@ -12809,12 +14251,6 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         target.position.z = row.y;
       }
     }
-
-    if (typeof row.startHeight === 'number') {
-      const bounds = this.getWorldBoundsInfo(target);
-      const deltaY = row.startHeight - bounds.minY;
-      target.position.y += deltaY;
-    }
   }
 
   private applySimplePosition(
@@ -12940,6 +14376,7 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
     color,
     position: { x: fieldX, y: fieldY, z: startHeight },
     meshId: mesh.uniqueId,
+    objectName: k,
   });
   this.attachFieldRowMetadata(mesh, obstacleRow.id);
   this.registerSceneObjectForFieldRow(obstacleRow.id, 'obstacle', mesh, mesh, k);
@@ -13848,25 +15285,66 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
         continue;
       }
 
-      const [x, y, baseHeight, width, length, height, angle, , , color] = tuple;
+      const [, , baseHeight, width, length, height, angle, , , color] = tuple;
+      const bounds = this.getWorldBoundsInfo(mesh as any);
+      const floorCenter = this.sceneWorldToFloorLocalRow(bounds.centerX, bounds.centerZ);
+
+      const sceneFootprint = Array.isArray(existingMeta.footprintVertices)
+        ? existingMeta.footprintVertices
+            .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+            .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z))
+        : [];
+
+      const angleDeg =
+        Number.isFinite(angle) && Math.abs(angle) > 1e-6
+          ? this.roundFieldNum(angle)
+          : sceneFootprint.length >= 3
+            ? this.roundFieldNum(this.estimateFootprintAngleDegFromSceneVerts(sceneFootprint))
+            : 0;
+
+      let resolvedLength = this.roundFieldNum(length);
+      let resolvedWidth = this.roundFieldNum(width);
+      if (sceneFootprint.length >= 3) {
+        const fpCenter = this.footprintCentroidXZ(sceneFootprint);
+        let localVerts = sceneFootprint.map((v) => ({
+          x: v.x - fpCenter.x,
+          z: v.z - fpCenter.z,
+        }));
+        if (Math.abs(angleDeg) > 1e-6) {
+          localVerts = this.rotateFootprintVertsXZ(localVerts, -angleDeg);
+        }
+        const fpExtents = this.footprintAxisExtentsXZ(localVerts);
+        resolvedLength = this.roundFieldNum(fpExtents.sizeX);
+        resolvedWidth = this.roundFieldNum(fpExtents.sizeZ);
+      }
+
+      const footprintField = this.footprintVerticesToFieldFootprintPoints(
+        sceneFootprint.length >= 3 ? sceneFootprint : (Array.isArray(existingMeta.footprintVertices) ? existingMeta.footprintVertices : []),
+        mesh
+      );
       const obstacleRow = this.fieldDomainStore.addObstacle({
-        x: this.roundFieldNum(x),
-        y: this.roundFieldNum(y),
+        x: this.roundFieldNum(floorCenter.x),
+        y: this.roundFieldNum(floorCenter.y),
         startHeight: this.roundFieldNum(baseHeight),
         height: this.roundFieldNum(height),
-        length: this.roundFieldNum(length),
-        width: this.roundFieldNum(width),
-        angle: this.roundFieldNum(angle),
+        length: resolvedLength,
+        width: resolvedWidth,
+        angle: angleDeg,
         material: this.BUILDING_DEFAULT_MATERIAL_NAME,
         materialId: this.BUILDING_DEFAULT_MATERIAL_ID,
         materialName: this.BUILDING_DEFAULT_MATERIAL_NAME,
         shape: 'building',
-        color,
+        color: this.OSM_BUILDING_COLOR_HEX,
         isBuildingObstacle: true,
-        position: { x, y, z: baseHeight },
+        position: { x: floorCenter.x, y: floorCenter.y, z: baseHeight },
         meshId: mesh.uniqueId,
         ownerMeshId: mesh.uniqueId,
-        metadata: { osmId, ...existingMeta },
+        metadata: {
+          osmId,
+          footprintVertices: footprintField.length >= 3 ? footprintField : existingMeta.footprintVertices,
+          ...existingMeta,
+        },
+        objectName: 'building',
       } as any);
 
       (mesh as any).metadata = {
@@ -13880,7 +15358,16 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
         materialId: this.BUILDING_DEFAULT_MATERIAL_ID,
         material: this.BUILDING_DEFAULT_MATERIAL_NAME,
         stageBase: existingMeta.stageBase ?? 'committed',
+        ...(sceneFootprint.length >= 3
+          ? {
+              footprintVertices: sceneFootprint.map((v) => ({
+                x: this.roundFootprintCoord(v.x),
+                z: this.roundFootprintCoord(v.z),
+              })),
+            }
+          : {}),
       };
+      this.assignBuildingSceneWorldFootprint(mesh as AbstractMesh);
 
       this.attachFieldRowMetadata(mesh, obstacleRow.id);
       this.registerSceneObjectForFieldRow(
@@ -21374,7 +22861,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           z: fieldPos.z,
           rxGain: 0,
           protocol: String(bs?.protocol ?? ''),
-          ...mapBsParamsToExistingBsRow(params),
+          ...mapBsParamsToExistingBsRow(params, bs as Record<string, unknown>),
         } as any);
       }
     }
@@ -21398,7 +22885,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           rxGain: 0,
           protocol: String(ap?.protocol ?? wifiDefaults.protocol ?? 'Wi-Fi'),
           antennaName: 'WiFi AP',
-          ...mapApParamsToExistingBsRow(params),
+          ...mapApParamsToExistingBsRow(params, ap as Record<string, unknown>),
         } as any);
       }
     }
@@ -21432,6 +22919,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const fieldPos = this.historyPositionToFloorRow(obstacle?.position);
       const materialId = Number(obstacle?.materialId ?? this.BUILDING_DEFAULT_MATERIAL_ID);
       const materialName = this.resolveHistoryObstacleMaterialName(materialId);
+      const apiName = String(obstacle?.name ?? '').trim();
+      const shapeNum = Number(obstacle?.shape ?? 0);
+      const footprintPoints = Array.isArray(obstacle?.footprintPoints)
+        ? obstacle.footprintPoints
+        : [];
       const patch = {
         x: fieldPos.x,
         y: fieldPos.y,
@@ -21446,17 +22938,80 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         color: String(obstacle?.color ?? '#73805c'),
       } as any;
 
+      const existingRowId = this.resolveHistoryObstacleRowId(obstacle);
+      if (existingRowId) {
+        const existingMesh = this.resolveObstacleMeshFromRow({ id: existingRowId });
+        if (shapeNum === 4 || footprintPoints.length >= 3) {
+          patch.shape = 'building';
+          patch.isBuildingObstacle = true;
+          const existingRow = (this.fieldDomainStore.snapshot?.obstacles ?? []).find(
+            (r) => r.id === existingRowId
+          ) as any;
+          const worldFootprint =
+            existingMesh instanceof AbstractMesh
+              ? this.promoteBuildingFootprintToSceneWorld(existingMesh)
+              : null;
+          patch.metadata = {
+            ...(existingRow?.metadata ?? {}),
+            ...(worldFootprint && worldFootprint.length >= 3
+              ? {
+                  footprintVertices: worldFootprint,
+                  footprintSpace: 'scene-world',
+                }
+              : footprintPoints.length >= 3
+                ? { footprintVertices: footprintPoints }
+                : {}),
+          };
+          if (existingMesh instanceof AbstractMesh && worldFootprint && worldFootprint.length >= 3) {
+            existingMesh.metadata = {
+              ...(existingMesh.metadata ?? {}),
+              footprintVertices: worldFootprint,
+              footprintSpace: 'scene-world',
+            };
+          }
+        }
+        this.fieldDomainStore.updateObstacle(existingRowId, patch);
+        continue;
+      }
+
       const shapeMap: Record<string, string> = {
         '0': 'box',
         '1': 'sphere',
         '2': 'cylinder',
+        '4': 'building',
       };
       const shapeKey = String(obstacle?.shape ?? '0');
+      const spawnKind = shapeMap[shapeKey] ?? 'box';
       const before = new Set((this.fieldDomainStore.snapshot?.obstacles ?? []).map((r: any) => r.id));
-      this.spawnObstaclePrimitiveAt(shapeMap[shapeKey] ?? 'box', fieldPos.world, 'ground');
+
+      const isPolygonBuilding =
+        footprintPoints.length >= 3 &&
+        (shapeNum === 4 || apiName.startsWith('building_') || spawnKind === 'building');
+
+      if (isPolygonBuilding) {
+        this.spawnPolygonObstacleFromHistory(footprintPoints, patch, apiName);
+        continue;
+      }
+
+      if (spawnKind === 'building') {
+        continue;
+      }
+
+      this.spawnObstaclePrimitiveAt(spawnKind, fieldPos.world, 'ground');
       const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.obstacles ?? []);
       if (addedId) {
-        this.fieldDomainStore.updateObstacle(addedId, patch);
+        this.fieldDomainStore.updateObstacle(addedId, {
+          ...patch,
+          shape: spawnKind,
+        });
+        if (apiName && apiName !== addedId) {
+          const currentRow = (this.fieldDomainStore.snapshot?.obstacles ?? []).find(
+            (r) => r.id === addedId
+          );
+          if (currentRow) {
+            this.fieldDomainStore.restoreObstacle({ ...currentRow, id: apiName }, addedId);
+          }
+        }
       }
     }
     } finally {
@@ -22912,6 +24467,8 @@ private analyzeCompleteCalcResult(completeRes: any): {
             buildStoreTaskApListV2(wifiRows, { planningMode: false }),
             { planningMode: false }
           );
+          const simObstacles = this.resolveAllObstaclesForStoreTask();
+          demoPayload.obstacleList = this.buildStoreTaskObstacleListFromRows(simObstacles);
           // [BS_POLLUTION] Log C: after bs/ap list partition
           console.log('[BS_POLLUTION][afterBuildBsList]', {
             cellularCount: cellularRows.length,

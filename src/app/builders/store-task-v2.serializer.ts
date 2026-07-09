@@ -443,6 +443,25 @@ function parseObstacleList(payload: Record<string, unknown>): unknown[] {
     .filter((item): item is NonNullable<typeof item> => !!item);
 }
 
+/** yaml：僅 shape=4 多邊形柱可帶 footprintPoints；立方體/圓柱等不得帶此欄位 */
+function normalizeStoreTaskObstacleEntity(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const shape = Number(src['shape'] ?? 0);
+  const entity: Record<string, unknown> = { ...src };
+  if (shape !== 4) {
+    delete entity['footprintPoints'];
+  }
+  return entity;
+}
+
+function normalizeObstacleList(list: unknown): unknown[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => normalizeStoreTaskObstacleEntity(item))
+    .filter((item): item is Record<string, unknown> => !!item);
+}
+
 /**
  * POST /api/storeTask TaskInput 範例格式：僅保留 isSimulation、maxConnectionNum、bs、ris。
  * 不帶 evaluationFunc、optInfo、bs.setting（規劃設定仍存於 builder 內部，送出前剝離）。
@@ -535,6 +554,7 @@ export function buildStoreTaskV2Payload(
       risList: p.risList ? normalizeRisList(p.risList) : p.risList,
       bsList: p.bsList ? normalizeStoreTaskBsList(p.bsList, { planningMode: true }) : p.bsList,
       apList: p.apList ? normalizeStoreTaskApList(p.apList, { planningMode: true }) : p.apList,
+      obstacleList: normalizeObstacleList(p.obstacleList),
       algorithm: normalizeStoreTaskAlgorithm(p.algorithm, p as unknown as Record<string, unknown>),
     };
   }
@@ -571,7 +591,7 @@ export function buildStoreTaskV2Payload(
     }),
     risList: normalizeRisList(src['risList']),
     ueList: parseUeList(src),
-    obstacleList: parseObstacleList(src),
+    obstacleList: normalizeObstacleList(parseObstacleList(src)),
     slice: normalizeStoreTaskSlice(src['slice']),
     algorithm: buildAlgorithmSection(src),
   };
@@ -615,7 +635,7 @@ export function buildSimulationV2Payload(
     apList: normalizeStoreTaskApList(src['apList'], { planningMode: false }),
     risList: normalizeRisList(src['risList']),
     ueList: parseUeList(src),
-    obstacleList: parseObstacleList(src),
+    obstacleList: normalizeObstacleList(parseObstacleList(src)),
     slice: normalizeStoreTaskSlice(src['slice']),
     algorithm: {
       ...normalizeStoreTaskAlgorithm(src['algorithm'], src),

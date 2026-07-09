@@ -150,7 +150,7 @@ export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): 
   wifiBandwidth: number;
   wifiChannel: number;
   wifiMimo: number;
-  guardInterval: string;
+  guardInterval: number;
   wifiModulation: string;
 } {
   return {
@@ -175,7 +175,7 @@ export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): 
     wifiBandwidth: DEFAULT_WIFI_BANDWIDTH,
     wifiChannel: 36,
     wifiMimo: DEFAULT_WIFI_MIMO,
-    guardInterval: '800ns',
+    guardInterval: 800,
     wifiModulation: '64-QAM',
   };
 }

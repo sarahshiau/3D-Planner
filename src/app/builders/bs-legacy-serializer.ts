@@ -16,7 +16,7 @@ import {
   DEFAULT_WIFI_FREQUENCY,
   isWifiExistingBsProtocol,
 } from '../models/existing-bs-defaults.helper';
-import { buildApParamsFromExistingBsRow } from '../models/existing-bs-settings.helper';
+import { buildApParamsFromExistingBsRow, parseGuardIntervalNs } from '../models/existing-bs-settings.helper';
 
 /** POST /api/storeTask 天線／候選點 installation 一律為 Customized */
 const STORE_TASK_INSTALLATION = 'Customized';
@@ -423,8 +423,7 @@ function normalizeStoreTaskFddParam(fddParam: unknown): Record<string, unknown> 
 }
 
 /**
- * storeTask `BsParams`：僅 txPower、powerUnit、noiseFigure、band、duplex；
- * duplex 僅在 isTdd 時含 tddParam、在 isFdd 時含 fddParam（不輸出空 fddParam）。
+ * storeTask `BsParams`：僅 noiseFigure、band、duplex（txPower / powerUnit 在 defaultBs 外層）。
  */
 export function normalizeStoreTaskBsParams(params: unknown): Record<string, unknown> {
   const source = params && typeof params === 'object' ? (params as Record<string, unknown>) : {};
@@ -452,12 +451,16 @@ export function normalizeStoreTaskBsParams(params: unknown): Record<string, unkn
   const band = String(source['band'] ?? '').trim();
 
   return {
-    txPower: Number(source['txPower'] ?? 0),
-    powerUnit: String(source['powerUnit'] ?? 'dbm'),
     noiseFigure: Number(source['noiseFigure'] ?? 0),
     band: band || 'n79',
     duplex,
   };
+}
+
+function sanitizeStoreTaskBsParams(raw: unknown): Record<string, unknown> {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const { txPower: _txPower, powerUnit: _powerUnit, ...rest } = source;
+  return normalizeStoreTaskBsParams(rest);
 }
 
 /** storeTask `bsList.defaultBs[]` 單筆：僅 yaml 定義欄位。 */
@@ -468,6 +471,8 @@ function pickStrictStoreTaskDefaultBsItem(item: Record<string, unknown>): Record
     protocol: item['protocol'],
     color: item['color'],
     position: item['position'],
+    txPower: item['txPower'],
+    powerUnit: item['powerUnit'],
     params: item['params'],
     antenna: item['antenna'],
   };
@@ -563,9 +568,9 @@ export function buildStoreTaskDefaultBsItemFromRow(
     protocol: normalizeStoreTaskBsProtocol(row?.protocol ?? DEFAULT_PROTOCOL),
     color,
     position: pos,
+    txPower: Number(row?.txPower ?? rc?.txPower ?? 0),
+    powerUnit: String(rc?.powerUnit ?? row?.txPowerUnit ?? 'dbm').toLowerCase(),
     params: normalizeStoreTaskBsParams({
-      txPower: rc?.txPower,
-      powerUnit: rc?.powerUnit,
       noiseFigure: rc?.noiseFigure,
       band: rc?.band,
       duplex: {
@@ -577,6 +582,20 @@ export function buildStoreTaskDefaultBsItemFromRow(
     }),
     antenna: [buildStoreTaskAntennaInBsFromRow(row)],
   });
+}
+
+function sanitizeStoreTaskApParams(raw: unknown): Record<string, unknown> {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const {
+    txPower: _txPower,
+    powerUnit: _powerUnit,
+    frequency: _frequency,
+    ...rest
+  } = source;
+  if (rest['guardInterval'] != null) {
+    rest['guardInterval'] = parseGuardIntervalNs(rest['guardInterval']);
+  }
+  return rest;
 }
 
 /** yaml `apList.defaultAp[]` 項目（Wi-Fi AP） */
@@ -614,7 +633,9 @@ export function buildStoreTaskDefaultApItemFromRow(
     protocol: DEFAULT_WIFI_PROTOCOL,
     color,
     position: pos,
-    params: buildApParamsFromExistingBsRow(row),
+    txPower: Number(row?.txPower ?? row?.radioConfig?.txPower ?? 0),
+    powerUnit: String(row?.radioConfig?.powerUnit ?? row?.txPowerUnit ?? 'dbm').toLowerCase(),
+    params: sanitizeStoreTaskApParams(buildApParamsFromExistingBsRow(row)),
     antenna: [buildStoreTaskAntennaInBsFromRow(wifiRow)],
   };
 }
@@ -751,7 +772,9 @@ export function normalizeStoreTaskApList(
         protocol: DEFAULT_WIFI_PROTOCOL,
         color: Array.isArray(row['color']) ? row['color'] : [...DEFAULT_WIFI_DISPLAY_COLOR],
         position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
-        params: row['params'] ?? {},
+        txPower: Number(row['txPower'] ?? (row['params'] as Record<string, unknown>)?.['txPower'] ?? 0),
+        powerUnit: String(row['powerUnit'] ?? (row['params'] as Record<string, unknown>)?.['powerUnit'] ?? 'dbm'),
+        params: sanitizeStoreTaskApParams(row['params']),
         antenna: antennaSource.map((ant, ai) => normalizeStoreTaskAntennaInBs(ant, ai)),
       };
     }),
@@ -791,13 +814,19 @@ export function normalizeStoreTaskDefaultBsItem(item: unknown, index: number): R
       : [...DEFAULT_DISPLAY_COLOR];
   const antennaSource = Array.isArray(raw['antenna']) ? raw['antenna'] : [];
 
+  const paramsRaw = raw['params'] && typeof raw['params'] === 'object'
+    ? (raw['params'] as Record<string, unknown>)
+    : {};
+
   return pickStrictStoreTaskDefaultBsItem({
     id: Number.isFinite(parsedId) ? parsedId : index + 1,
     floorId: Number.isFinite(floorId) ? floorId : 1,
     protocol: normalizeStoreTaskBsProtocol(raw['protocol']),
     color,
     position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
-    params: normalizeStoreTaskBsParams(raw['params']),
+    txPower: Number(raw['txPower'] ?? paramsRaw['txPower'] ?? 0),
+    powerUnit: String(raw['powerUnit'] ?? paramsRaw['powerUnit'] ?? 'dbm'),
+    params: sanitizeStoreTaskBsParams(raw['params']),
     antenna: antennaSource.map((ant, ai) => normalizeStoreTaskAntennaInBs(ant, ai)),
   });
 }

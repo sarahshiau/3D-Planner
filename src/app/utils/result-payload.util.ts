@@ -751,7 +751,7 @@ function bridgeBsPerformanceList(proto: Record<string, unknown>): unknown[] | un
     proto['bsAnalysis'];
   if (Array.isArray(legacy) && legacy.length > 0) return legacy;
 
-  const analysis = proto['bsPerformanceAnalysis'];
+  const analysis = proto['bsPerformanceAnalysis'] ?? proto['apPerformanceAnalysis'];
   if (!analysis || typeof analysis !== 'object') return undefined;
   const list = Array.isArray((analysis as Record<string, unknown>)['list'])
     ? ((analysis as Record<string, unknown>)['list'] as unknown[])
@@ -829,6 +829,61 @@ function bridgeChartData(proto: Record<string, unknown>): Record<string, unknown
   return patch;
 }
 
+function bridgeWifiApOutputNaming(proto: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+
+  const chosenApList =
+    proto['chosenApList'] && typeof proto['chosenApList'] === 'object'
+      ? (proto['chosenApList'] as Record<string, unknown>)
+      : null;
+  if (chosenApList && !proto['chosenBsList']) {
+    patch['chosenBsList'] = {
+      defaultBs: chosenApList['defaultAp'] ?? [],
+      candidateBs: chosenApList['candidateAp'] ?? [],
+    };
+  }
+
+  const ueConnection =
+    proto['ueConnection'] && typeof proto['ueConnection'] === 'object'
+      ? (proto['ueConnection'] as Record<string, unknown>)
+      : null;
+  if (ueConnection) {
+    const perAp = ueConnection['ueConnectionPerAp'];
+    const connectedAp = ueConnection['connectedApPerUe'];
+    if (perAp != null || connectedAp != null) {
+      patch['ueCon'] = {
+        ...(proto['ueCon'] && typeof proto['ueCon'] === 'object'
+          ? (proto['ueCon'] as Record<string, unknown>)
+          : {}),
+        ...(perAp != null ? { perBsUeConnection: perAp } : {}),
+        ...(connectedAp != null ? { connectedBsPerUe: connectedAp } : {}),
+      };
+    }
+  }
+
+  const ueThroughput =
+    proto['ueThroughput'] && typeof proto['ueThroughput'] === 'object'
+      ? (proto['ueThroughput'] as Record<string, unknown>)
+      : null;
+  const perAp = ueThroughput?.['perAp'];
+  if (perAp && typeof perAp === 'object') {
+    const perApObj = perAp as Record<string, unknown>;
+    patch['ueTpt'] = {
+      ...(proto['ueTpt'] && typeof proto['ueTpt'] === 'object'
+        ? (proto['ueTpt'] as Record<string, unknown>)
+        : {}),
+      dlTptIndividualBs: perApObj['dl'],
+      ulTptIndividualBs: perApObj['ul'],
+    };
+  }
+
+  if (proto['apPerformanceAnalysis'] && !proto['bsPerformanceAnalysis']) {
+    patch['bsPerformanceAnalysis'] = proto['apPerformanceAnalysis'];
+  }
+
+  return patch;
+}
+
 function bridgeCalcOutputProtocol(proto: Record<string, unknown>): Record<string, unknown> {
   const evaluationResult =
     proto['evaluationResult'] && typeof proto['evaluationResult'] === 'object'
@@ -855,6 +910,7 @@ function bridgeCalcOutputProtocol(proto: Record<string, unknown>): Record<string
 
   return {
     ...proto,
+    ...bridgeWifiApOutputNaming(proto),
     ...uePatch,
     ...chartPatch,
     sinr: pickEvaluationGoal(evalField['sinr']),
@@ -874,6 +930,7 @@ function bridgeCalcOutputProtocol(proto: Record<string, unknown>): Record<string
     subfieldStatistics,
     chosenRisList: proto['chosenRisList'],
     chosenBsList: proto['chosenBsList'],
+    chosenApList: proto['chosenApList'],
   };
 }
 

@@ -15,6 +15,7 @@ import {
 } from './existing-bs-defaults.helper';
 import {
   resolveWifiFrequency,
+  wifiChannelToFrequency,
   wifiFrequencyToChannel,
 } from '../utils/wifi-channel.util';
 
@@ -46,8 +47,28 @@ export interface ExistingBsSettingsConfirmPayload {
   wifiBandwidth?: number;
   wifiChannel?: number;
   wifiMimo?: number;
-  guardInterval?: string;
+  guardInterval?: number;
   wifiModulation?: string;
+}
+
+/** API guardInterval：number（ns），相容舊版 "800ns" 字串 */
+export function parseGuardIntervalNs(value: unknown, fallback = 800): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const raw = String(value ?? '').trim().replace(/ns$/i, '');
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+/** Wi-Fi API `band` enum（2.4G / 5G / 6G / 900M） */
+export function deriveWifiApiBand(channel: number): string {
+  const ch = Number(channel);
+  if (!Number.isFinite(ch)) return '5G';
+  if (ch >= 1 && ch <= 14) return '2.4G';
+  if (ch >= 1 && ch <= 233 && ch > 14 && wifiChannelToFrequency(ch) != null) {
+    const freq = wifiChannelToFrequency(ch);
+    if (freq != null && freq >= 5925) return '6G';
+  }
+  return '5G';
 }
 
 function normalizePowerUnitForApi(unit: string | undefined): string {
@@ -105,7 +126,7 @@ export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): Existing
       wifiBandwidth: Number(row.wifiBandwidth ?? row.bandwidth ?? DEFAULT_WIFI_BANDWIDTH),
       wifiChannel: channel,
       wifiMimo: Number(row.wifiMimo ?? DEFAULT_WIFI_MIMO),
-      guardInterval: row.guardInterval ?? '800ns',
+      guardInterval: parseGuardIntervalNs(row.guardInterval),
       wifiModulation: row.wifiModulation ?? '64-QAM',
     };
   }
@@ -163,7 +184,7 @@ export function buildExistingBsSettingsPatch(
       wifiBandwidth,
       wifiChannel,
       wifiMimo,
-      guardInterval: payload.guardInterval ?? '800ns',
+      guardInterval: parseGuardIntervalNs(payload.guardInterval),
       wifiModulation: payload.wifiModulation ?? '64-QAM',
       bandwidth: wifiBandwidth,
       centerFrequency: frequency,
@@ -247,55 +268,71 @@ export function buildExistingBsSettingsPatch(
   };
 }
 
-/** 由 store row 組裝 yaml `ApParams` */
+/** 由 store row 組裝 yaml `ApParams`（不含 txPower / powerUnit / frequency） */
 export function buildApParamsFromExistingBsRow(row: ExistingBsFieldRow): Record<string, unknown> {
   const rc = row.radioConfig;
-  const frequency = Number(
-    row.antennaRuntime?.selectedFrequency ??
-      row.centerFrequency ??
-      DEFAULT_WIFI_FREQUENCY
+  const wifiChannel = Number(
+    row.wifiChannel ??
+      wifiFrequencyToChannel(
+        Number(row.antennaRuntime?.selectedFrequency ?? row.centerFrequency ?? DEFAULT_WIFI_FREQUENCY)
+      ) ??
+      36
   );
+  const band = String(rc?.band ?? '').trim() || deriveWifiApiBand(wifiChannel);
 
   return {
-    txPower: Number(row.txPower ?? rc?.txPower ?? 0),
-    powerUnit: normalizePowerUnitForApi(row.txPowerUnit ?? rc?.powerUnit),
     noiseFigure: Number(row.noiseFigure ?? rc?.noiseFigure ?? 0),
     wifiProtocol: String(row.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL),
-    guardInterval: String(row.guardInterval ?? '800ns'),
+    guardInterval: parseGuardIntervalNs(row.guardInterval),
     wifiMimo: Number(row.wifiMimo ?? DEFAULT_WIFI_MIMO),
-    frequency,
+    band,
+    channel: String(wifiChannel),
     bandwidth: Number(row.wifiBandwidth ?? row.bandwidth ?? DEFAULT_WIFI_BANDWIDTH),
   };
 }
 
-/** 由 API `defaultAp.params` 還原至 store row 欄位 */
-export function mapApParamsToExistingBsRow(params: Record<string, unknown>): Partial<ExistingBsFieldRow> {
+/** 由 API `defaultAp` 還原至 store row 欄位（txPower / powerUnit 在外層） */
+export function mapApParamsToExistingBsRow(
+  params: Record<string, unknown>,
+  outer?: Record<string, unknown>
+): Partial<ExistingBsFieldRow> {
   const frequency = Number(params['frequency'] ?? DEFAULT_WIFI_FREQUENCY);
   const bandwidth = Number(params['bandwidth'] ?? DEFAULT_WIFI_BANDWIDTH);
-  const txPower = Number(params['txPower'] ?? 0);
+  const channelRaw = params['channel'];
+  const channelNum =
+    channelRaw != null && String(channelRaw).trim() !== ''
+      ? Number(channelRaw)
+      : wifiFrequencyToChannel(frequency) ?? 36;
+  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? 0);
   const noiseFigure = Number(params['noiseFigure'] ?? 0);
-  const powerUnit = normalizePowerUnitForUi(String(params['powerUnit'] ?? 'dbm'));
+  const powerUnit = normalizePowerUnitForUi(
+    String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')
+  );
+  const resolvedFrequency =
+    Number.isFinite(frequency) && frequency > 0
+      ? frequency
+      : resolveWifiFrequency(channelNum, DEFAULT_WIFI_FREQUENCY);
 
   return {
     txPower,
     txPowerUnit: powerUnit,
     noiseFigure,
     wifiProtocol: String(params['wifiProtocol'] ?? DEFAULT_WIFI_PROTOCOL_LABEL),
-    guardInterval: String(params['guardInterval'] ?? '800ns'),
+    guardInterval: parseGuardIntervalNs(params['guardInterval']),
     wifiMimo: Number(params['wifiMimo'] ?? DEFAULT_WIFI_MIMO),
     wifiBandwidth: bandwidth,
+    wifiChannel: channelNum,
     bandwidth,
-    wifiChannel: wifiFrequencyToChannel(frequency) ?? undefined,
-    centerFrequency: frequency,
+    centerFrequency: resolvedFrequency,
     radioConfig: {
       txPower,
-      powerUnit: normalizePowerUnitForApi(String(params['powerUnit'] ?? 'dbm')),
+      powerUnit: normalizePowerUnitForApi(String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')),
       noiseFigure,
-      band: '',
+      band: String(params['band'] ?? deriveWifiApiBand(channelNum)),
       duplex: { isTdd: false, isFdd: false, fddParam: {} },
     },
     antennaRuntime: {
-      selectedFrequency: frequency,
+      selectedFrequency: resolvedFrequency,
       selectedFrequencyId: null,
       selectedPortId: null,
       selectedPortName: '',
@@ -304,8 +341,11 @@ export function mapApParamsToExistingBsRow(params: Record<string, unknown>): Par
   };
 }
 
-/** 由 API `defaultBs.params` 還原至 store row 欄位 */
-export function mapBsParamsToExistingBsRow(params: Record<string, unknown>): Partial<ExistingBsFieldRow> {
+/** 由 API `defaultBs` 還原至 store row 欄位（txPower / powerUnit 在外層） */
+export function mapBsParamsToExistingBsRow(
+  params: Record<string, unknown>,
+  outer?: Record<string, unknown>
+): Partial<ExistingBsFieldRow> {
   const duplex =
     params['duplex'] && typeof params['duplex'] === 'object'
       ? (params['duplex'] as Record<string, unknown>)
@@ -327,9 +367,14 @@ export function mapBsParamsToExistingBsRow(params: Record<string, unknown>): Par
   const subcarrierSpacing = Number(dl['scs'] ?? ul['scs'] ?? DEFAULT_SCS);
   const bandwidth = Number(dl['bandwidth'] ?? ul['bandwidth'] ?? 100);
 
+  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? DEFAULT_TX_POWER);
+  const powerUnit = normalizePowerUnitForUi(
+    String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')
+  );
+
   return {
-    txPower: Number(params['txPower'] ?? DEFAULT_TX_POWER),
-    txPowerUnit: normalizePowerUnitForUi(String(params['powerUnit'] ?? 'dbm')),
+    txPower,
+    txPowerUnit: powerUnit,
     noiseFigure: Number(params['noiseFigure'] ?? DEFAULT_NOISE_FIGURE),
     centerFrequency,
     subcarrierSpacing,
@@ -339,8 +384,8 @@ export function mapBsParamsToExistingBsRow(params: Record<string, unknown>): Par
     ulModulation: String(ul['mcsTable'] ?? DEFAULT_UL_MCS_TABLE),
     dlModulation: String(dl['mcsTable'] ?? DEFAULT_DL_MCS_TABLE),
     radioConfig: {
-      txPower: Number(params['txPower'] ?? DEFAULT_TX_POWER),
-      powerUnit: normalizePowerUnitForApi(String(params['powerUnit'] ?? 'dbm')),
+      txPower,
+      powerUnit: normalizePowerUnitForApi(String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')),
       noiseFigure: Number(params['noiseFigure'] ?? DEFAULT_NOISE_FIGURE),
       band: String(params['band'] ?? 'n79'),
       duplex: {

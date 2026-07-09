@@ -381,6 +381,30 @@ export class FieldDomainStoreService {
     return row;
   }
 
+  /** 歷史還原：以 API `name`（如 building_001）作為列 id；`replaceId` 為更名前的列 id */
+  restoreObstacle(row: ObstacleFieldRow, replaceId?: string): ObstacleFieldRow {
+    const sourceId = replaceId ?? row.id;
+    const nextObstacles = [
+      ...this.snapshot.obstacles.filter((item) => item.id !== sourceId && item.id !== row.id),
+      row,
+    ];
+
+    const match = /^([a-z][a-z0-9]*)_(\d{3})$/i.exec(row.id);
+    if (match) {
+      const objectName = sanitizeFieldObjectName(match[1]);
+      const seq = Number.parseInt(match[2], 10);
+      const key = `obstacle_${objectName}`;
+      const prev = this.nameSeqState.get(key) ?? 0;
+      this.nameSeqState.set(key, Math.max(prev, seq));
+    }
+
+    this.setState({
+      ...this.snapshot,
+      obstacles: nextObstacles,
+    });
+    return row;
+  }
+
   /* ================== Remove Methods ================== */
 
   removeObstacle(rowId: string): void {

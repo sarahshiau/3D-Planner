@@ -93,6 +93,8 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() fieldCardSelect = new EventEmitter<FieldCardSelectPayload>();
   @Output() sectionCollapsed = new EventEmitter<string>();
   @Output() networkTypeChange = new EventEmitter<ProjectNetworkType>();
+  /** 使用者於面板修改幾何欄位（位置/尺寸/角度/高度）時通知父層套用至場景 */
+  @Output() obstacleGeometryEdit = new EventEmitter<string>();
 
   emitFieldCardSelect(kind: FieldCardSelectPayload['kind'], rowId: string, sectionId: string): void {
     if (!rowId) return;
@@ -562,12 +564,41 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     key: keyof Pick<ObstacleFieldRow, 'x' | 'y' | 'startHeight' | 'height' | 'length' | 'width' | 'angle'>,
     value: number
   ): void {
-    const nextNum = Number(value);
+    const rawNum = Number(value);
+    const nextNum =
+      key === 'angle' && Number.isFinite(rawNum)
+        ? Math.round(rawNum * 100) / 100
+        : rawNum;
+
+    this.obstacleGeometryEdit.emit(row.id);
     this.fieldDomainStore.updateObstacle(row.id, {
       [key]: nextNum,
     } as Partial<ObstacleFieldRow>);
 
     this.logObstacleFormApplied({ ...row, [key]: nextNum } as ObstacleFieldRow);
+  }
+
+  isCylinderObstacle(row: ObstacleFieldRow): boolean {
+    return String(row.shape ?? '').toLowerCase() === 'cylinder';
+  }
+
+  onObstacleDimensionChange(
+    row: ObstacleFieldRow,
+    key: 'length' | 'width',
+    value: number
+  ): void {
+    const nextNum = Number(value);
+
+    this.obstacleGeometryEdit.emit(row.id);
+    if (this.isCylinderObstacle(row)) {
+      this.fieldDomainStore.updateObstacle(row.id, {
+        length: nextNum,
+        width: nextNum,
+      } as Partial<ObstacleFieldRow>);
+      this.logObstacleFormApplied({ ...row, length: nextNum, width: nextNum } as ObstacleFieldRow);
+      return;
+    }
+    this.onObstacleFieldChange(row, key, nextNum);
   }
 
   /** 寫入 row.material 與對應 materialId，供儲存 payload 使用 */

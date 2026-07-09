@@ -137,7 +137,7 @@ export interface ExistingBsFieldRow extends FieldRowBase {
   wifiBandwidth?: number;
   wifiChannel?: number;
   wifiMimo?: number;
-  guardInterval?: string;
+  guardInterval?: number;
   wifiModulation?: string;
 
   antennaMode?: 'default' | 'custom';

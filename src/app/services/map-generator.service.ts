@@ -22,6 +22,12 @@ import {
 } from '@babylonjs/core';
 
 import { MapCoordinateService } from './map-coordinate.service';
+import {
+  clipPolygonToAxisAlignedRect,
+  polygonXZAreaAbs,
+  type AxisAlignedRect,
+  type PolygonXZPoint,
+} from '../utils/polygon-clip.util';
 
 import earcutImport from 'earcut';
 const earcut: any = (earcutImport as any).default ?? (earcutImport as any);
@@ -108,6 +114,8 @@ export class MapGeneratorService {
 
     const meshes: Mesh[] = [];
 
+    const groundClipRect = bbox ? this.buildSceneClipRectFromBBox(bbox) : null;
+
     const elements: any[] = data?.elements ?? [];
     const ways = elements.filter((e) => e.type === 'way' && e.geometry?.length && e.tags?.building);
 
@@ -187,8 +195,21 @@ export class MapGeneratorService {
         });
       }
 
-      const cleaned = this.removeDuplicateClosingPoint(shape);
+      let cleaned = this.removeDuplicateClosingPoint(shape);
       if (cleaned.length < 3) continue;
+
+      if (groundClipRect) {
+        const footprint2d: PolygonXZPoint[] = cleaned.map((v) => ({
+          x: v.x,
+          z: v.z,
+        }));
+        const clipped = clipPolygonToAxisAlignedRect(footprint2d, groundClipRect);
+        if (clipped.length < 3 || polygonXZAreaAbs(clipped) < 0.5) {
+          continue;
+        }
+        cleaned = clipped.map((v) => new Vector3(v.x, 0, v.z));
+      }
+
       const footprintVertices = cleaned.map((v) => ({
         x: Number((v.x ?? 0).toFixed(4)),
         z: Number((v.z ?? 0).toFixed(4)),
@@ -1024,6 +1045,26 @@ export class MapGeneratorService {
     if (material.includes('concrete')) return 8.0;
     if (material.includes('metal')) return 12.0;
     return 6.0; // 預設衰減
+  }
+
+  /** Scene XZ clip rect aligned with mapPreviewGround (same as buildGroundFromBBox). */
+  private buildSceneClipRectFromBBox(bbox: BBox): AxisAlignedRect {
+    const sw = this.coord.convertToVector3(bbox.south, bbox.west);
+    const se = this.coord.convertToVector3(bbox.south, bbox.east);
+    const ne = this.coord.convertToVector3(bbox.north, bbox.east);
+    const nw = this.coord.convertToVector3(bbox.north, bbox.west);
+
+    const width = Math.abs(se.x - sw.x);
+    const depth = Math.abs(nw.z - sw.z);
+    const centerX = (sw.x + ne.x) / 2;
+    const centerZ = (sw.z + ne.z) / 2;
+
+    return {
+      minX: centerX - width / 2,
+      maxX: centerX + width / 2,
+      minZ: centerZ - depth / 2,
+      maxZ: centerZ + depth / 2,
+    };
   }
 
   private removeDuplicateClosingPoint(points: Vector3[]): Vector3[] {

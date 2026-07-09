@@ -278,20 +278,31 @@
                 <!-- 長 / 寬 / 角度 -->
                 <div class="field-line">
                 <span class="field-label">尺寸</span>
-                <span>長</span>
-                <input
+                <ng-container *ngIf="isCylinderObstacle(obs); else boxDimensions">
+                  <span>直徑</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="obs.length"
+                    (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                </ng-container>
+                <ng-template #boxDimensions>
+                  <span>長</span>
+                  <input
                     type="number"
                     class="inline-input small"
                     (click)="stopCardClickPropagation($event)"
                     [(ngModel)]="obs.length"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'length', $event)" />
-                <span>寬</span>
-                <input
+                    (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  <span>寬</span>
+                  <input
                     type="number"
                     class="inline-input small"
                     (click)="stopCardClickPropagation($event)"
                     [(ngModel)]="obs.width"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'width', $event)" />
+                    (ngModelChange)="onObstacleDimensionChange(obs, 'width', $event)" />
+                </ng-template>
                 <span>角度</span>
                 <input
                     type="number"

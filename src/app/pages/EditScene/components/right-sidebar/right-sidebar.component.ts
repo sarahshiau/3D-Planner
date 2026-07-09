@@ -433,11 +433,19 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly objectChosenDefaultBs = computed<any[]>(() => {
-    return this.object5gOutput()?.chosenBsList?.defaultBs ?? [];
+    const out = this.object5gOutput();
+    if (this.resultProtocolSignal() === 'Wi-Fi') {
+      return out?.chosenApList?.defaultAp ?? out?.chosenBsList?.defaultBs ?? [];
+    }
+    return out?.chosenBsList?.defaultBs ?? [];
   });
 
   readonly objectChosenCandidateBs = computed<any[]>(() => {
-    return this.object5gOutput()?.chosenBsList?.candidateBs ?? [];
+    const out = this.object5gOutput();
+    if (this.resultProtocolSignal() === 'Wi-Fi') {
+      return out?.chosenApList?.candidateAp ?? out?.chosenBsList?.candidateBs ?? [];
+    }
+    return out?.chosenBsList?.candidateBs ?? [];
   });
 
   readonly objectInputDefaultRis = computed<any[]>(() => {
@@ -1616,7 +1624,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   private findInputDefaultBsById(id: number): any {
     return (
-      this.objectInputDefaultBs().find((bs) => {
+      this.objectInputBsByProtocol().find((bs) => {
         const bid = this.asFiniteNumber(bs?.id);
         const bID = this.asFiniteNumber(bs?.ID);
         return bid === id || bID === id;
@@ -2865,20 +2873,28 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       });
     }
 
-    const chosenBs = Array.isArray(out.chosenBsList?.defaultBs)
-      ? out.chosenBsList.defaultBs
-      : [];
+    const chosenBs = Array.isArray(out.chosenApList?.defaultAp)
+      ? out.chosenApList.defaultAp
+      : Array.isArray(out.chosenBsList?.defaultBs)
+        ? out.chosenBsList.defaultBs
+        : [];
     if (!chosenBs.length) return [];
 
-    const perBsUe = Array.isArray(out.ueCon?.perBsUeConnection)
-      ? out.ueCon.perBsUeConnection
-      : [];
-    const dlPerBs = Array.isArray(out.ueTpt?.dlTptIndividualBs)
-      ? out.ueTpt.dlTptIndividualBs
-      : [];
-    const ulPerBs = Array.isArray(out.ueTpt?.ulTptIndividualBs)
-      ? out.ueTpt.ulTptIndividualBs
-      : [];
+    const perBsUe = Array.isArray(out.ueConnection?.ueConnectionPerAp)
+      ? out.ueConnection.ueConnectionPerAp
+      : Array.isArray(out.ueCon?.perBsUeConnection)
+        ? out.ueCon.perBsUeConnection
+        : [];
+    const dlPerBs = Array.isArray(out.ueThroughput?.perAp?.dl)
+      ? out.ueThroughput.perAp.dl
+      : Array.isArray(out.ueTpt?.dlTptIndividualBs)
+        ? out.ueTpt.dlTptIndividualBs
+        : [];
+    const ulPerBs = Array.isArray(out.ueThroughput?.perAp?.ul)
+      ? out.ueThroughput.perAp.ul
+      : Array.isArray(out.ueTpt?.ulTptIndividualBs)
+        ? out.ueTpt.ulTptIndividualBs
+        : [];
 
     const mappedRows: BsTptRowVm[] = chosenBs.map((bs: any, index: number) => {
       const id = this.asFiniteNumber(bs?.ID ?? bs?.id ?? bs?.bsID);

@@ -2717,21 +2717,28 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private pickEditableOwnerAtPointer(): Mesh | null {
-    if (!this.scene) {
+    if (!this.scene || !this.scene.activeCamera) {
       return null;
     }
 
-    const pick = this.scene.pick(
+    const ray = this.scene.createPickingRay(
       this.scene.pointerX,
       this.scene.pointerY,
-      (mesh) => !!this.resolveEditableOwner(mesh)
+      null,
+      this.scene.activeCamera
     );
+    const hits = (this.scene.multiPickWithRay(ray, (mesh) => !!this.resolveEditableOwner(mesh)) ?? [])
+      .slice()
+      .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
 
-    if (!pick?.pickedMesh) {
-      return null;
+    for (const hit of hits) {
+      const owner = this.resolveEditableOwner(hit.pickedMesh);
+      if (owner) {
+        return owner;
+      }
     }
 
-    return this.resolveEditableOwner(pick.pickedMesh);
+    return null;
   }
 
   private isSurfacePickTarget(mesh: AbstractMesh): boolean {
@@ -3080,16 +3087,50 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const rotationGizmo = this.gizmoManager.gizmos.rotationGizmo;
     const scaleGizmo = this.gizmoManager.gizmos.scaleGizmo;
+    if (rotationGizmo) {
+      rotationGizmo.xGizmo.isEnabled = false;
+      rotationGizmo.yGizmo.isEnabled = true;
+      rotationGizmo.zGizmo.isEnabled = false;
+    }
+    const isCylinder = this.isCylinderObstacleOwner(owner);
+    if (scaleGizmo) {
+      if (isCylinder) {
+        scaleGizmo.xGizmo.isEnabled = true;
+        scaleGizmo.yGizmo.isEnabled = true;
+        scaleGizmo.zGizmo.isEnabled = false;
+        scaleGizmo.uniformScaleGizmo.isEnabled = false;
+      } else {
+        scaleGizmo.xGizmo.isEnabled = true;
+        scaleGizmo.yGizmo.isEnabled = true;
+        scaleGizmo.zGizmo.isEnabled = true;
+        scaleGizmo.uniformScaleGizmo.isEnabled = true;
+      }
+    }
     rotationGizmo?.onDragStartObservable.add(() => this.camera?.detachControl());
     rotationGizmo?.onDragEndObservable.add(() => {
       this.camera?.attachControl(this.renderCanvasRef.nativeElement, true);
       this.syncFieldRowFromOwner(owner);
     });
     scaleGizmo?.onDragStartObservable.add(() => this.camera?.detachControl());
+    if (isCylinder) {
+      scaleGizmo?.onDragObservable.add(() => {
+        owner.scaling.z = owner.scaling.x;
+      });
+    }
     scaleGizmo?.onDragEndObservable.add(() => {
+      if (isCylinder) {
+        owner.scaling.z = owner.scaling.x;
+      }
       this.camera?.attachControl(this.renderCanvasRef.nativeElement, true);
       this.syncFieldRowFromOwner(owner);
     });
+  }
+
+  private isCylinderObstacleOwner(owner: Mesh | null | undefined): boolean {
+    if (!owner) return false;
+    const kind = String(owner.metadata?.shape ?? owner.metadata?.glbmapKind ?? '').toLowerCase();
+    if (kind === 'cylinder') return true;
+    return String(owner.name ?? '').toLowerCase().includes('cylinder');
   }
 
   private detachGizmo(): void {
