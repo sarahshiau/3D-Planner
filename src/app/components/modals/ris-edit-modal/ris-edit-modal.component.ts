@@ -182,8 +182,7 @@ export class RisEditModalComponent implements OnChanges {
   }
 
   constructor() {
-    console.log('[RisEditModal] constructor');
-  }
+      }
 
   ngOnChanges(changes: SimpleChanges): void {
     const shouldFill =
@@ -196,27 +195,22 @@ export class RisEditModalComponent implements OnChanges {
   }
 
   onBackdropClick(): void {
-    console.log('[RisEditModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[RisEditModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[RisEditModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   goNext(): void {
-    console.log('[RisEditModal] next step');
-    this.step = 2;
+        this.step = 2;
   }
 
   goPrev(): void {
-    console.log('[RisEditModal] prev step');
-    this.step = 1;
+        this.step = 1;
   }
 
   downloadTemplate(): void {
@@ -229,8 +223,7 @@ export class RisEditModalComponent implements OnChanges {
     a.click();
     a.remove();
 
-    console.log('[RisEditModal] template download clicked');
-  }
+      }
 
   onFileSelected(evt: Event): void {
     const input = evt.target as HTMLInputElement;
@@ -240,15 +233,13 @@ export class RisEditModalComponent implements OnChanges {
     if (!ok) {
       this.selectedFile = null;
       input.value = '';
-      console.log('[RisEditModal] invalid file type. Only .xlsx/.xls allowed.');
-      return;
+            return;
     }
 
     this.selectedFile = file;
     this.selectedFileName = file.name;
 
-    console.log('[RisEditModal] file selected =', file.name, 'size=', file.size);
-  }
+      }
 
   onConfirm(): void {
     const payload = {
@@ -257,7 +248,6 @@ export class RisEditModalComponent implements OnChanges {
       file: this.selectedFile,
     };
 
-    console.log('[RisEditModal] confirm clicked - payload=', payload);
-    this.confirm.emit(payload);
+        this.confirm.emit(payload);
   }
 }

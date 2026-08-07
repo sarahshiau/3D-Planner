@@ -242,12 +242,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
     // ✅ log：對照「線性中心」與「mercator 中心」
     const centerLatLinear = (bbox.south + bbox.north) / 2;
-    console.log('[2D2U4WJ6][Stage2-F][RefCenterCompare]', {
-      centerLatLinear,
-      centerLatMercMid: centerLat,
-      diffDeg: centerLat - centerLatLinear,
-    });
-
+    
     // UI 顯示文字
     this.bboxText = `S:${bbox.south.toFixed(6)} W:${bbox.west.toFixed(6)} N:${bbox.north.toFixed(
       6
@@ -267,38 +262,18 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     this.coord.setReferencePoint(centerLat, centerLon);
 
     // [2D2U4WJ6][Stage2-A] ✅ 第二階段入口：確認 refPoint 與 bbox（這是所有 2D/3D 對齊的唯一基準）
-    console.log('[2D2U4WJ6][Stage2-A][RefPointSet]', {
-      refPointNow: this.coord.refPoint,
-      bbox,
-      center: { lat: centerLat, lon: centerLon },
-      mapZoom: this.map.getZoom(),
-    });
-    
+        
     this.lastBBox = bbox;
 
-    console.log('[2D2U4WJ6][BBoxCreated] bbox + center', {
-      bbox,
-      center: { lat: centerLat, lon: centerLon },
-      mapZoom: this.map?.getZoom?.(),
-    });
-
+    
     // ✅ 先建立 3D 對齊可視化（地面 + BBox 邊框 + 中心十字）
     this.buildAlignmentHelpers(bbox);
 
-    console.log('[2D2U4WJ6][BBoxCreated] alignment helpers built', {
-      hasGround: !!this.groundMesh,
-      groundId: this.groundMesh?.id,
-      groundUniqueId: (this.groundMesh as any)?.uniqueId,
-    });
-
+    
     // ✅ 自動把 2D 地圖貼到 3D ground（等 tile 載入後再截圖）
     this.scheduleCaptureMapToGround(500);
 
-    console.log('[2D2U4WJ6][BBoxCreated] scheduled capture', {
-      delayMs: 500,
-      lastBBox: this.lastBBox,
-    });
-
+    
     // 抓 OSM → 生成 3D
     try {
       const data = await this.mapGen.getOSMData(bbox);
@@ -319,14 +294,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
         const bb0 = m0.getBoundingInfo().boundingBox;
         const c0 = bb0.minimumWorld.add(bb0.maximumWorld).scale(0.5);
 
-        console.log('[2D2U4WJ6][Stage2-B][BuildingSample]', {
-          meshId: m0.id,
-          meshName: m0.name,
-          centerWorld: { x: c0.x, y: c0.y, z: c0.z },
-          minWorld: { x: bb0.minimumWorld.x, z: bb0.minimumWorld.z },
-          maxWorld: { x: bb0.maximumWorld.x, z: bb0.maximumWorld.z },
-        });
-      }
+              }
 
       this.logBuildingsVsBBox(bbox);
 
@@ -350,8 +318,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   onSearch(): void {
     // 先做 UI placeholder
     // 下一步可串 Nominatim 或你的內部地理服務，把結果 map.setView([lat,lon], zoom)
-    console.log('[MapTest] search =', this.searchText);
-    
+        
   }
 
     /**
@@ -387,15 +354,9 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   }
 
   async captureMapToGround(): Promise<void> {
-    console.log('[2D2U4WJ6][captureMapToGround] enter', {
-      hasGround: !!this.groundMesh,
-      hasMap: !!this.map,
-      lastBBox: this.lastBBox,
-    });
-
+    
     if (!this.groundMesh) {
-      console.log('[2D2U4WJ6][captureMapToGround] abort: no groundMesh');
-      return;
+            return;
     }
 
     try {
@@ -407,20 +368,11 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
       const { xMin, xMax, yMin, yMax } = this.bboxToTileRange(lastBBox, zoom);
 
-      console.log('[2D2U4WJ6][TileRange]', {
-        mapZoom: this.map.getZoom(),
-        captureZoom: zoom,
-        bbox: lastBBox,
-        xMin, xMax, yMin, yMax,
-        tilesX: xMax - xMin + 1,
-        tilesY: yMax - yMin + 1,
-      });
-
+      
       const tilesX = xMax - xMin + 1;
       const tilesY = yMax - yMin + 1;
 
-      console.log('[MapTest] tile range', { xMin, xMax, yMin, yMax });
-      // [CHK-CROP-1] BBox pixel offset inside the stitched mosaic (needs fractional crop)
+            // [CHK-CROP-1] BBox pixel offset inside the stitched mosaic (needs fractional crop)
       const tileSize = 256;
       const n = Math.pow(2, zoom);
 
@@ -449,12 +401,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       const texW = tilesX * tileSize;
       const texH = tilesY * tileSize;
 
-      console.log('[2D2U4WJ6][CropCalc raw]', {
-        cropLeft, cropTop, cropW, cropH,
-        texW, texH,
-        note: 'Expect: cropW/cropH > 0, and crop rect inside [0..texW],[0..texH]',
-      });
-
+      
       if (cropW <= 1 || cropH <= 1) {
         console.warn('[2D2U4WJ6][CropCalc] suspicious small crop size', { cropW, cropH });
       }
@@ -467,12 +414,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
         false
       );
 
-      console.log('[2D2U4WJ6][Mosaic] dyn created', {
-        texW,
-        texH,
-        dynName: (dyn as any).name,
-      });
-
+      
       const ctx = dyn.getContext();
 
       // 逐張載入 tile 並畫到 DynamicTexture
@@ -480,8 +422,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       let errCount = 0;
       const total = (xMax - xMin + 1) * (yMax - yMin + 1);
 
-      console.log('[2D2U4WJ6][Tiles] start loading', { total });
-
+      
       for (let x = xMin; x <= xMax; x++) {
         for (let y = yMin; y <= yMax; y++) {
           const img = new Image();
@@ -495,10 +436,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
               ctx.drawImage(img, dx, dy, tileSize, tileSize);
 
               okCount++;
-              if (okCount <= 3) {
-                console.log('[2D2U4WJ6][TileOK]', { zoom, x, y, dx, dy, url: img.src });
-              }
-              res();
+                            res();
             };
 
             img.onerror = () => {
@@ -513,16 +451,13 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
       dyn.update();
 
-      console.log(`[2D2U4WJ6][Tiles] finished total=${total} ok=${okCount} err=${errCount} okRatio=${total ? (okCount/total).toFixed(3) : 'n/a'}`);
-
+      
       // ✅ Debug：檢查 mosaic canvas 是否真的有畫到像素（避免白圖）
       try {
         const sample = ctx.getImageData(10, 10, 1, 1).data;
-        console.log('[2D2U4WJ6][DBG-MOSAIC-PIXEL]', { r: sample[0], g: sample[1], b: sample[2], a: sample[3] });
-      } catch (e) {
+              } catch (e) {
         console.warn('[2D2U4WJ6][DBG-MOSAIC-PIXEL] blocked (tainted canvas likely)', e);
       }
-
 
 
       // ===== [NEW] Crop the mosaic into bbox-only texture (NO UV scaling) =====
@@ -533,11 +468,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       const cropLeftInt = Math.round(cropLeft);
       const cropTopInt = Math.round(cropTop);
 
-      console.log('[2D2U4WJ6][CropCalc int]', {
-        cropLeftInt, cropTopInt, cropWInt, cropHInt,
-        mosaicSize: { texW, texH },
-      });
-
+      
       const cropRight = cropLeftInt + cropWInt;
       const cropBottom = cropTopInt + cropHInt;
       if (cropLeftInt < 0 || cropTopInt < 0 || cropRight > texW || cropBottom > texH) {
@@ -590,8 +521,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     // 左下：SW（orange）
     mark(6, cropHInt - 10, 'orange', 'SW');
 
-    console.log('[2D2U4WJ6][CornerMarks] painted on bbox texture');
-
+    
       // // ✅ Debug：畫一個紅框與紅色對角線，肉眼一定看得出來
       // bboxCtx.strokeStyle = 'red';
       // bboxCtx.lineWidth = 8;
@@ -603,61 +533,29 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
       dynBBox.update();
 
-      console.log('[2D2U4WJ6][TextureState] dynBBox final', {
-        name: (dynBBox as any).name ?? null,
-        isReady: (dynBBox as any).isReady?.() ?? null,
-        size: (dynBBox as any).getSize?.() ?? null,
-        uScale: (dynBBox as any).uScale,
-        uOffset: (dynBBox as any).uOffset,
-        vScale: (dynBBox as any).vScale,
-        vOffset: (dynBBox as any).vOffset,
-        wrapU: (dynBBox as any).wrapU,
-        wrapV: (dynBBox as any).wrapV,
-      });
-
+      
 
       // ✅ DebugPlane：定位用，正式請關掉
       if (this.ENABLE_DEBUG_PLANE) {
         this.createDebugPlaneForTexture(dynBBox);
       } else {
         if (this.debugPlane) {
-          console.log('[2D2U4WJ6][DebugPlane] dispose because disabled', {
-            planeId: this.debugPlane.id,
-            planeName: this.debugPlane.name,
-          });
-          this.debugPlane.dispose(false, true);
+                    this.debugPlane.dispose(false, true);
           this.debugPlane = null;
         } else {
-          console.log('[2D2U4WJ6][DebugPlane] disabled (no plane)');
-        }
+                  }
       }
 
-      console.log('[CROP-APPLIED] bbox-only texture', {
-        cropLeft: cropLeftInt, cropTop: cropTopInt, cropW: cropWInt, cropH: cropHInt
-      });
-
+      
       // [2D2U4WJ6][Stage2-E1] ✅ 貼圖對位基準：bbox 對應到 texture 的像素尺寸（後面要拿來算 u/v → pixel）
-      console.log('[2D2U4WJ6][Stage2-E1][TexBasis]', {
-        bbox: lastBBox,
-        crop: { cropLeftInt, cropTopInt, cropWInt, cropHInt },
-        captureZoom: zoom,
-        note: 'Later we will map a building lat/lon to (u,v) inside bbox, then to (px,py) inside this texture.',
-      });
-
+      
       try {
         const sample2 = bboxCtx.getImageData(10, 10, 1, 1).data;
-        console.log('[2D2U4WJ6][DBG-BBOX-PIXEL]', { r: sample2[0], g: sample2[1], b: sample2[2], a: sample2[3] });
-      } catch (e) {
+              } catch (e) {
         console.warn('[2D2U4WJ6][DBG-BBOX-PIXEL] blocked (tainted canvas likely)', e);
       }
 
-      console.log('[2D2U4WJ6][Ground] before assign material', {
-        groundId: this.groundMesh.id,
-        groundUniqueId: (this.groundMesh as any).uniqueId,
-        hasMaterial: !!this.groundMesh.material,
-        materialName: (this.groundMesh.material as any)?.name ?? null,
-      });
-
+      
       // 指派給 ground（用 bbox-only texture，不做任何 UV 裁切/縮放）
       let mat = this.groundMesh.material as StandardMaterial;
       if (!mat) {
@@ -682,12 +580,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       mat.diffuseTexture = dynBBox;
       mat.diffuseColor = new Color3(1, 1, 1);
 
-      console.log('[2D2U4WJ6][GroundTexMode] DIFFUSE(FINAL)', {
-        diffuseTexName: (mat.diffuseTexture as any)?.name ?? null,
-        emissiveTexName: (mat.emissiveTexture as any)?.name ?? null,
-        disableLighting: mat.disableLighting,
-      });
-
+      
       // ground 可見性保險
       this.groundMesh.visibility = 1;
       this.groundMesh.isVisible = true;
@@ -705,19 +598,8 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
       // ✅ Debug：確認 ground UV 是否正常（如果 UV 全 0，貼圖會變單色）
       const uvs = this.groundMesh.getVerticesData('uv');
-      console.log('[DBG-GROUND-UV]', {
-        hasUV: !!uvs,
-        first8: uvs ? uvs.slice(0, 8) : null,
-      });
-
-      console.log('[DBG-GROUND-MESH]', {
-        groundId: this.groundMesh.id,
-        groundName: this.groundMesh.name,
-        materialName: (this.groundMesh.material as any)?.name ?? null,
-        emissiveTexName: ((this.groundMesh.material as any)?.emissiveTexture as any)?.name ?? null,
-        size: { w: (dynBBox as any).getSize?.().width, h: (dynBBox as any).getSize?.().height },
-      });
-
+      
+      
 
       // ✅ 新增：避免接縫 + 修正上下顛倒
       dynBBox.wrapU = Texture.CLAMP_ADDRESSMODE;
@@ -730,24 +612,8 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       dynBBox.uScale = -1;
       dynBBox.uOffset = 1;
 
-      console.log('[2D2U4WJ6][UVFix] applied U flip', {
-        uScale: dynBBox.uScale,
-        uOffset: dynBBox.uOffset,
-        vScale: dynBBox.vScale,
-        vOffset: dynBBox.vOffset,
-      });
-
-      console.log('[2D2U4WJ6][Ground] after assign texture', {
-        materialName: (mat as any)?.name ?? null,
-        emissiveTexName: ((mat as any)?.emissiveTexture as any)?.name ?? null,
-        dynBBoxSize: { w: (dynBBox as any).getSize?.().width, h: (dynBBox as any).getSize?.().height },
-        vScale: (dynBBox as any).vScale,
-        vOffset: (dynBBox as any).vOffset,
-        wrapU: (dynBBox as any).wrapU,
-        wrapV: (dynBBox as any).wrapV,
-        groundVisible: { isVisible: this.groundMesh.isVisible, visibility: this.groundMesh.visibility },
-      });
-
+      
+      
       // ✅ 渲染後再檢查一次：避免「當下 log 有設到，但下一幀被覆蓋/失效」
       if (!this._postRenderCheckOnce) {
         this._postRenderCheckOnce = true;
@@ -756,32 +622,13 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
           const m = this.groundMesh?.material as any;
           const tex = m?.emissiveTexture as any;
 
-          console.log('[2D2U4WJ6][PostRenderCheck] ground material snapshot', {
-            groundExists: !!this.groundMesh,
-            groundId: this.groundMesh?.id,
-            groundUniqueId: (this.groundMesh as any)?.uniqueId ?? null,
-            materialName: m?.name ?? null,
-            hasEmissiveTex: !!tex,
-            emissiveTexName: tex?.name ?? null,
-            emissiveTexIsReady: tex?.isReady?.() ?? null,
-            emissiveTexSize: tex?.getSize?.() ?? null,
-            emissiveColor: m?.emissiveColor ?? null,
-            diffuseColor: m?.diffuseColor ?? null,
-            disableLighting: m?.disableLighting ?? null,
-          });
-        });
+                  });
       }
 
       const tex: any = mat.emissiveTexture;
       // ✅ 不要再改 uOffset/uScale/vScale/vOffset
 
-      console.log('[MapTest] captureMapToGround success (tile mosaic)', {
-        tilesX,
-        tilesY,
-        texW,
-        texH,
-      });
-    } catch (e) {
+          } catch (e) {
       console.error('[MapTest] captureMapToGround mosaic failed', e);
     }
     
@@ -810,20 +657,11 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     plane.material = mat;
     this.debugPlane = plane;
 
-    console.log('[2D2U4WJ6][DebugPlane] created', {
-      planeId: plane.id,
-      texName: (tex as any)?.name ?? null,
-    });
-
+    
     // ✅ 下一幀檢查 plane 的貼圖是否 ready
     this.scene.onAfterRenderObservable.addOnce(() => {
       const t: any = tex as any;
-      console.log('[2D2U4WJ6][DebugPlane][PostRenderCheck]', {
-        texName: t?.name ?? null,
-        isReady: t?.isReady?.() ?? null,
-        size: t?.getSize?.() ?? null,
-      });
-    });
+          });
 
   }
 
@@ -835,69 +673,38 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   private scheduleCaptureMapToGround(delayMs: number = 300): void {
     if (this.captureTimer) {
       clearTimeout(this.captureTimer);
-      console.log('[2D2U4WJ6][Debounce] clear previous timer');
-    }
+          }
 
     const scheduledAt = Date.now();
     const groundUniqueIdAtSchedule = (this.groundMesh as any)?.uniqueId ?? null;
     const bboxAtSchedule = this.lastBBox;
 
-    console.log('[2D2U4WJ6][Debounce] schedule capture', {
-      delayMs,
-      scheduledAt,
-      groundUniqueIdAtSchedule,
-      bboxAtSchedule,
-      isCapturing: this.isCapturing,
-    });
-
+    
     this.captureTimer = setTimeout(async () => {
-      console.log('[2D2U4WJ6][Debounce] timer fired', {
-        firedAt: Date.now(),
-        waitedMs: Date.now() - scheduledAt,
-        isCapturing: this.isCapturing,
-        groundUniqueIdNow: (this.groundMesh as any)?.uniqueId ?? null,
-        groundUniqueIdAtSchedule,
-        bboxNow: this.lastBBox,
-        bboxAtSchedule,
-      });
-
+      
       // 避免並發
       if (this.isCapturing) {
-        console.log('[2D2U4WJ6][Debounce] skip: already capturing');
-        return;
+                return;
       }
 
       // ground 在 debounce 期間被 dispose/recreate，直接放棄這次（避免貼錯或貼到舊 mesh）
       if (!this.groundMesh) {
-        console.log('[2D2U4WJ6][Debounce] skip: groundMesh missing');
-        return;
+                return;
       }
       const groundUniqueIdNow = (this.groundMesh as any)?.uniqueId ?? null;
       if (groundUniqueIdAtSchedule !== null && groundUniqueIdNow !== groundUniqueIdAtSchedule) {
-        console.log('[2D2U4WJ6][Debounce] skip: ground changed during debounce', {
-          groundUniqueIdAtSchedule,
-          groundUniqueIdNow,
-        });
-        return;
+                return;
       }
 
       this.isCapturing = true;
-      console.log('[2D2U4WJ6][Capture] START', {
-        groundId: this.groundMesh.id,
-        groundUniqueIdNow,
-        bbox: this.lastBBox,
-        mapZoom: this.map?.getZoom?.(),
-      });
-
+      
       try {
         await this.captureMapToGround();
-        console.log('[2D2U4WJ6][Capture] DONE');
-      } catch (e) {
+              } catch (e) {
         console.error('[2D2U4WJ6][Capture] FAILED (uncaught)', e);
       } finally {
         this.isCapturing = false;
-        console.log('[2D2U4WJ6][Capture] END isCapturing=false');
-      }
+              }
     }, delayMs);
   }
 
@@ -969,13 +776,11 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   setModePlace(): void {
     this.mode = 'place';
     // 下一步（你已經做過）可以在這裡加入「點表面放天線」流程
-    console.log('[MapTest] mode = place');
-  }
+      }
 
   startSim(): void {
     // 下一步可串你的 Ray / Pathloss / Heatmap
-    console.log('[MapTest] start sim');
-  }
+      }
 
   private clearBuildings(): void {
     for (const m of this.buildingMeshes) {
@@ -1023,14 +828,8 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       const w_merc = Math.abs(pSE.x - pSW.x);
       const h_merc = Math.abs(pNW.y - pSW.y); // note: mercator y grows southward in many impl
 
-      console.log('[CHK-PROJ-1] meter width/height compare', {
-        equirect: { w: w_equirect, h: h_equirect },
-        mercator: { w: w_merc, h: h_merc },
-        ratio: { w: w_equirect / w_merc, h: h_equirect / h_merc },
-      });
-    } else {
-      console.log('[CHK-PROJ-1] Leaflet CRS project() not available');
-    }
+          } else {
+          }
 
     // 2) 地面尺寸（以公尺計）
     const width = Math.max(10, Math.abs(se.x - sw.x));
@@ -1056,26 +855,8 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     const gSW = new Vector3(gCenter.x - halfW, 0, gCenter.z - halfH);
     const gNE = new Vector3(gCenter.x + halfW, 0, gCenter.z + halfH);
 
-    console.log('[2D2U4WJ6][GroundBuild] created', {
-      groundId: this.groundMesh.id,
-      groundUniqueId: (this.groundMesh as any).uniqueId,
-      width,
-      height,
-      center: { x: center.x, z: center.z },
-    });
-
-    console.log('[CHK-UV-1] ground corners vs bbox vectors', {
-      bboxVectors: {
-        sw: { x: sw.x, z: sw.z },
-        ne: { x: ne.x, z: ne.z },
-      },
-      groundWorld: {
-        sw: { x: gSW.x, z: gSW.z },
-        ne: { x: gNE.x, z: gNE.z },
-      },
-      note: 'If bbox.ne.z > bbox.sw.z but ground NE.z does not reflect “north”, your V axis likely needs flip (vScale negative + vOffset adjust).'
-    });
-
+    
+    
     // ✅ ground 初始材質：只在第一次沒有 material 時建立，避免覆蓋貼圖材質
     if (!this.groundMesh.material) {
       const gmat = new StandardMaterial('bbox_ground_mat', this.scene);
@@ -1152,13 +933,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     add('corner_SE', se, new Color3(1, 0, 1));
     add('corner_SW', sw, new Color3(1, 0.5, 0));
 
-    console.log('[2D2U4WJ6][CornerSpheres] rebuilt', {
-      nw: { x: nw.x, z: nw.z },
-      ne: { x: ne.x, z: ne.z },
-      se: { x: se.x, z: se.z },
-      sw: { x: sw.x, z: sw.z },
-    });
-  }
+      }
   private frameCameraToBuildings(): void {
     if (this.buildingMeshes.length === 0) return;
 
@@ -1181,8 +956,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
 
   private logBuildingsVsBBox(bbox: BBox): void {
     if (!this.buildingMeshes || this.buildingMeshes.length === 0) {
-      console.log('[2D2U4WJ6][AlignCheck] no buildings to compare');
-      return;
+            return;
     }
 
     // BBox 在 3D 空間的範圍（以 reference point 為原點）
@@ -1208,31 +982,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       bMaxZ = Math.max(bMaxZ, bb.maximumWorld.z);
     }
 
-    console.log('[2D2U4WJ6][AlignCheck] BBox vs Buildings extents', {
-      bbox: {
-        minX: bboxMinX,
-        maxX: bboxMaxX,
-        minZ: bboxMinZ,
-        maxZ: bboxMaxZ,
-        width: bboxMaxX - bboxMinX,
-        height: bboxMaxZ - bboxMinZ,
-      },
-      buildings: {
-        minX: bMinX,
-        maxX: bMaxX,
-        minZ: bMinZ,
-        maxZ: bMaxZ,
-        width: bMaxX - bMinX,
-        height: bMaxZ - bMinZ,
-      },
-      delta: {
-        minX: bMinX - bboxMinX,
-        maxX: bMaxX - bboxMaxX,
-        minZ: bMinZ - bboxMinZ,
-        maxZ: bMaxZ - bboxMaxZ,
-      },
-    });
-  }
+      }
 
   
 }

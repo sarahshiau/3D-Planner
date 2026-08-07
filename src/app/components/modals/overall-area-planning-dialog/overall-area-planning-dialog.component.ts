@@ -14,21 +14,18 @@ export class OverallAreaPlanningDialogComponent {
   coveragePct: number = 95;
 
   constructor() {
-    console.log('[OverallAreaPlanningDialog] open data =', this.data);
-
+    
     if (typeof this.data?.coveragePct === 'number') {
       this.coveragePct = this.data.coveragePct;
     }
   }
 
   onCancel(): void {
-    console.log('[OverallAreaPlanningDialog] cancel');
-    this.dialogRef.close(null);
+        this.dialogRef.close(null);
   }
 
   onConfirm(): void {
     const payload = { coveragePct: this.coveragePct };
-    console.log('[OverallAreaPlanningDialog] confirm payload =', payload);
-    this.dialogRef.close(payload);
+        this.dialogRef.close(payload);
   }
 }

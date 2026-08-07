@@ -101,39 +101,23 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
         let sheet: PatternSheet | null = null;
 
         try {
-          console.log('[AntennaPatternModal][WP-A2] Fetch rawData via API', { antennaId });
-          const resp = await firstValueFrom(this.antennaService.getAntennaRawData(Number(antennaId)));
-          console.log('[AntennaPatternModal][WP-A2] rawData loaded', {
-            antennaName: resp.antennaName,
-            rawPorts: resp.rawData?.length ?? 0,
-            rawPortOrder: (resp.rawData ?? []).map(port => port.portName),
-            displayPortOrder: this.sortRawDataByDisplayOrder(resp.rawData ?? []).map(port => port.portName),
-          });
-          sheet = this.buildPatternSheetFromApi(resp);
+                    const resp = await firstValueFrom(this.antennaService.getAntennaRawData(Number(antennaId)));
+                    sheet = this.buildPatternSheetFromApi(resp);
         } catch (apiErr) {
           console.warn('[AntennaPatternModal][WP-A2] API rawData failed, fallback to template', apiErr);
           sheet = await this.xlsxService.loadDefaultTemplate();
         }
 
-        console.log('[AntennaPatternModal][WP-A2] PatternSheet ready', {
-          meta: sheet.meta,
-          horizontalPoints: sheet.horizontal.phiDeg.length,
-          verticalPoints: sheet.vertical.thetaDeg.length
-        });
-
+        
         // Inject debug data for angle checklist
         this.viewer.setDebugData(sheet, this.modelService);
 
         // Expose viewer globally for debug access
         (window as any).__apViewer = this.viewer;
-        console.log('[AntennaPatternModal] Debug: window.__apViewer exposed. Call __apViewer.dbgAngleChecklist() to analyze angles');
-
+        
         // Create model from sheet
         const model = this.modelService.createModel(sheet);
-        console.log('[AntennaPatternModal] Model created', {
-          stats: model.stats
-        });
-
+        
         // Phase 5A-1: Set pattern sheet for reference rings
         this.viewer.setPatternSheet(sheet, model.stats);
 
@@ -189,12 +173,7 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
     };
     window.addEventListener('resize', this.resizeHandler);
 
-    console.log('[AntennaPatternModal] viewer setup complete', {
-      antenna: this.antenna?.name,
-      hasViewer: !!this.viewer,
-      hasResizeObserver: !!this.ro
-    });
-  }
+      }
 
   ngOnDestroy(): void {
     try {
@@ -227,11 +206,9 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
 
   onBackdropClick(): void {
     // 依你目前需求：遮罩不可點穿；是否允許點遮罩關閉，你可自行決定
-    console.log('[AntennaPatternModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[AntennaPatternModal] close clicked, antenna=', this.antenna?.name);
-    this.close.emit();
+        this.close.emit();
   }
 }

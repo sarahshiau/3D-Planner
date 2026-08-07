@@ -14,11 +14,9 @@ export class RisAngleHelpModalComponent {
   imgSrc = 'assets/templates/RIS.png';
 
   onBackdropClick(): void {
-    console.log('[RisAngleHelpModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[RisAngleHelpModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 }

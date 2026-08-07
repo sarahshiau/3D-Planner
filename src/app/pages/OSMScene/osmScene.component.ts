@@ -117,8 +117,7 @@ export class osmSceneComponent implements AfterViewInit {
         const res = await fetch(`${baseUrl}?data=${encodeURIComponent(query)}`);
         if (res.ok) {
           raw = await res.json();
-          console.log(`成功從 ${baseUrl} 取得資料`);
-          break;
+                    break;
         }
       } catch {}
     }

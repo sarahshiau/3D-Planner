@@ -244,6 +244,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   @Output() exportProject = new EventEmitter<void>();
   @Output() openAnalysis = new EventEmitter<string>();
   @Output() objectCardSelect = new EventEmitter<ObjectCardSelectPayload>();
+  @Output() overlayPanelPointerEnter = new EventEmitter<void>();
 
   active: RightPanelType = null;
   // ===== [RESULT:A-FEATURE] local success modal (no MatDialog) =====
@@ -543,16 +544,12 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       const session = input?.sessionId ?? input?.sessionid;
       if (!session) return;
 
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[PathLoss] fetching model list', { sessionExists: !!session });
-      }
-
+      
       this.http
         .get(`${environment.apiUrl}/api/getPathLossModel/${session}`)
         .subscribe({
           next: (res: any) => {
-            if (this.DEBUG_RIGHT_SIDEBAR) { console.log('[PathLoss] list result:', res); }
-            const list = Array.isArray(res) ? res : [];
+                        const list = Array.isArray(res) ? res : [];
             this.pathLossModelListSignal.set(list);
           },
           error: (err) => {
@@ -624,88 +621,22 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RightSidebar][DEBUG][object-bs]', {
-          input: this.objectInput(),
-          output5G: this.object5gOutput(),
-          summary: this.bsSummaryVm(),
-          existingRows: this.existingBsObjectRows(),
-          suggestRows: this.suggestBsObjectRows(),
-          activeMode: this.bsViewMode(),
-          activeRows: this.activeBsObjectRows(),
-          emptyText: this.bsObjectEmptyText(),
-        });
-      }
-    });
+          });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RightSidebar][DEBUG][object-ris]', {
-          input: this.objectInput(),
-          output5G: this.object5gOutput(),
-          inputDefaultRis: this.objectInputDefaultRis(),
-          chosenDefaultRis: this.objectChosenDefaultRis(),
-          chosenCandidateRis: this.objectChosenCandidateRis(),
-          summary: this.risSummaryVm(),
-          existingRows: this.existingRisObjectRows(),
-          suggestRows: this.suggestRisObjectRows(),
-          activeMode: this.risViewMode(),
-          activeRows: this.activeRisObjectRows(),
-          hasActiveRows: this.hasActiveRisObjectRows(),
-          emptyText: this.risObjectEmptyText(),
-        });
-      }
-    });
+          });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RightSidebar][DEBUG][object-terminal]', {
-          summary: this.terminalSummaryVm(),
-          existingRows: this.existingTerminalObjectRows(),
-          suggestRows: this.suggestTerminalObjectRows(),
-          activeMode: this.terminalViewMode(),
-          activeRows: this.activeTerminalObjectRows(),
-          emptyText: this.terminalObjectEmptyText(),
-        });
-      }
-    });
+          });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RightSidebar][DEBUG][object-ris-rows]', {
-          existing: this.existingRisObjectRows(),
-          suggest: this.suggestRisObjectRows(),
-          active: this.activeRisObjectRows(),
-        });
-      }
-    });
+          });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RIS_UI_TRACE_FULL]', {
-          activeObjectTab: this.activeObjectTab(),
-          risViewMode: this.risViewMode(),
-          objectInputDefaultRis: this.objectInputDefaultRis(),
-          objectChosenDefaultRis: this.objectChosenDefaultRis(),
-          objectChosenCandidateRis: this.objectChosenCandidateRis(),
-          existingRisObjectRows: this.existingRisObjectRows(),
-          suggestRisObjectRows: this.suggestRisObjectRows(),
-          activeRisObjectRows: this.activeRisObjectRows(),
-          currentObjectCards: this.currentObjectCards(),
-        });
-      }
-    });
+          });
 
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[RightSidebar][DEBUG][object-ue-rows]', {
-          inputUeCoordinate: this.objectInput()?.ueCoordinate,
-          existingRaw: this.objectExistingTerminalRawRows(),
-          existingVm: this.existingTerminalObjectRows(),
-          active: this.activeTerminalObjectRows(),
-        });
-      }
-    });
+          });
 
     effect(() => {
       const activeResult = this.activeResult();
@@ -734,50 +665,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
     // DEBUG: API_ONLY 資料血統驗證
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[API_ONLY][field]', {
-          resultOutput: this.resultOutput,
-          fieldStatistics: this.resultOutput?.fieldStatistics,
-          fieldSummaryCards: this.fieldSummaryCards(),
-          fieldDetailCards: this.fieldDetailCards(),
-        });
-      }
-    });
+          });
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[API_ONLY][bs]', {
-          resultOutput: this.resultOutput,
-          bsTptList: this.bsTptList(),
-          bsSummaryCards: this.bsSummaryCards(),
-          bsDetailCards: this.bsDetailCards(),
-        });
-      }
-    });
+          });
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[API_ONLY][ue]', {
-          coverage: this.resultOutput?.coverage,
-          averageSinr: this.resultOutput?.averageSinr,
-          averageRsrp: this.resultOutput?.averageRsrp,
-          ueCoverage: this.resultOutput?.ueCoverage,
-          ueAverageSinr: this.resultOutput?.ueAverageSinr,
-          ueAverageRsrp: this.resultOutput?.ueAverageRsrp,
-          evaluationResultUe: this.resultOutput?.evaluationResult?.ue,
-          hasUeAnalysisData: this.hasUeAnalysisData(),
-        });
-      }
-    });
+          });
     effect(() => {
-      if (this.DEBUG_RIGHT_SIDEBAR) {
-        console.log('[API_ONLY][observe]', {
-          subfieldStatistics: this.resultOutput?.subfieldStatistics,
-          observationAreaCounts: this.observationAreaCounts(),
-          subfieldAnalysisVms: this.subfieldAnalysisVms(),
-          subfieldObservationCards: this.subfieldObservationCards(),
-          analysisSubfields: this.analysisSubfieldsSignal(),
-        });
-      }
-    });
+          });
   }
 
   ngAfterViewInit(): void {}
@@ -1406,8 +1300,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       this.selectedObjectCardKey = key;
     }
 
-    console.log('[ObjectCardSelect][Sidebar]', card.selectPayload);
-    this.objectCardSelect.emit(card.selectPayload);
+        this.objectCardSelect.emit(card.selectPayload);
   }
 
   setFilter(status: 'all' | 'passed' | 'failed'): void {
@@ -2205,8 +2098,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       ],
     };
 
-    if (this.DEBUG_RIGHT_SIDEBAR) { console.log('[RIS_ROW_MAPPING]', { rawRow: row, mappedVm: vm }); }
-    return vm;
+        return vm;
   }
 
   private buildTerminalObjectRowVm(
@@ -2921,16 +2813,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       };
     });
 
-    if (this.DEBUG_RIGHT_SIDEBAR) {
-      console.log('[API_ONLY][bs][fallback]', {
-        chosenBs,
-        perBsUe,
-        dlPerBs,
-        ulPerBs,
-        mappedRows,
-      });
-    }
-
+    
     return mappedRows;
   });
 
@@ -3215,23 +3098,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       null;
     const stats: any[] = Array.isArray(rawStats) ? rawStats : [];
 
-    if (this.DEBUG_RIGHT_SIDEBAR) {
-      console.log('[OBS_DEBUG]', {
-        result,
-        stats,
-        analysisSubfields,
-        matched: analysisSubfields.map((s: any) => ({
-          subfieldID: s.subfieldID,
-          stat: stats.find((st: any) =>
-            st.subfieldID === s.subfieldID ||
-            st.subfieldId === s.subfieldID ||
-            st.ID === s.subfieldID ||
-            st.id === s.subfieldID
-          ) ?? null,
-        })),
-      });
-    }
-
+    
     // Merge resolved stats into a synthetic output the builder can consume.
     const syntheticOutput: any = result != null
       ? { ...(this.resultOutput ?? {}), subfieldStatisticsAnalysis: stats, subfieldStatistics: stats }

@@ -31,8 +31,7 @@ export class OverallThroughputTargetDialogComponent {
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    console.log('[OverallThroughputDialog] open data =', this.data);
-
+    
   const initRows =
     this.data?.rows?.length
       ? this.data.rows
@@ -63,8 +62,7 @@ export class OverallThroughputTargetDialogComponent {
 
   onAdd(): void {
     this.rows.push(this.createRow());
-    console.log('[OverallThroughputDialog] add row length =', this.rows.length);
-  }
+      }
 
   onRemove(i: number): void {
     const fg: any = this.rows.at(i);
@@ -72,33 +70,27 @@ export class OverallThroughputTargetDialogComponent {
 
     // 防呆：不允許刪除最後一列 UL 或 DL
     if (this.countByUlDl(type) <= 1) {
-      console.log('[OverallThroughputDialog] prevent remove last', type);
-      return;
+            return;
     }
 
     this.rows.removeAt(i);
-    console.log('[OverallThroughputDialog] remove row', i, 'length =', this.rows.length);
-
+    
     // 刪除後若某一種缺了，補回一列（確保固定 UL/DL 兩列存在）
     if (this.countByUlDl('UL') === 0) {
       this.rows.insert(0, this.createRow({ areaPct: 95, ulDl: 'UL', op: '>=', mbps: 250 }));
-      console.log('[OverallThroughputDialog] auto add UL row');
-    }
+          }
     if (this.countByUlDl('DL') === 0) {
       this.rows.push(this.createRow({ areaPct: 95, ulDl: 'DL', op: '>=', mbps: 350 }));
-      console.log('[OverallThroughputDialog] auto add DL row');
-    }
+          }
   }
 
   onCancel(): void {
-    console.log('[OverallThroughputDialog] cancel');
-    this.dialogRef.close(null);
+        this.dialogRef.close(null);
   }
 
   onConfirm(): void {
     const payload = this.rows.getRawValue() as OverallThroughputRow[];
-    console.log('[OverallThroughputDialog] confirm payload =', payload);
-    this.dialogRef.close(payload);
+        this.dialogRef.close(payload);
   }
 
   private countByUlDl(type: 'UL' | 'DL'): number {

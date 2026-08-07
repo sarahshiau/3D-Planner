@@ -122,12 +122,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
       const raw = await firstValueFrom(this.risService.getRisRawDataOnApi(risID, profileID));
       if (seq !== this.loadSeq) return;
 
-      console.log('[RisConfigPatternModal] rawData loaded', {
-        risID,
-        profileID,
-        radiationRows: raw?.radiationRaw?.length ?? 0,
-      });
-
+      
       this.renderRawData(raw);
     } catch (e) {
       console.error('[RisConfigPatternModal] load rawData failed', e);

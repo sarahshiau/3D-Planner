@@ -109,18 +109,15 @@ export class RisAddModalComponent {
   ngOnInit(): void {}
 
   onBackdropClick(): void {
-    console.log('[RisAddModal] backdrop clicked (blocked)');
-    // 依你規格：不允許點背景關閉
+        // 依你規格：不允許點背景關閉
   }
 
   onClose(): void {
-    console.log('[RisAddModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[RisAddModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   private readonly nameVendorRe = /^[A-Za-z0-9_\-一-龥]+$/;
@@ -215,13 +212,11 @@ export class RisAddModalComponent {
 
   goNext(): void {
     if (!this.validateStep1AndAlert()) return;
-    console.log('[RisAddModal] next step');
-    this.step = 2;
+        this.step = 2;
   }
 
   goPrev(): void {
-    console.log('[RisAddModal] prev step');
-    this.step = 1;
+        this.step = 1;
   }
 
   downloadTemplate(): void {
@@ -235,8 +230,7 @@ export class RisAddModalComponent {
     a.click();
     a.remove();
 
-    console.log('[RisAddModal] template download clicked');
-  }
+      }
 
   private resetImportState(input?: HTMLInputElement): void {
     this.selectedFile = null;
@@ -366,10 +360,7 @@ export class RisAddModalComponent {
         }
       }
 
-      console.log('[RisAddModal] template validated & autofilled', {
-        profileName, incAzMin, incAzMax, incElMin, incElMax, refAz, refEl, refl
-      });
-    });
+          });
   }
 
 
@@ -459,20 +450,16 @@ export class RisAddModalComponent {
       profile: profileSubmit,
     };
 
-    console.log('[RIS ADD PAYLOAD]', payload);
-    console.log('[RisAddModal] confirm clicked - payload=', payload);
-    this.confirm.emit(payload);
+            this.confirm.emit(payload);
   }
 
   openAngleHelp(): void {
     this.angleHelpOpen = true;
-    console.log('[RisAddModal] open angle help');
-  }
+      }
 
   closeAngleHelp(): void {
     this.angleHelpOpen = false;
-    console.log('[RisAddModal] close angle help');
-  }
+      }
 
   openHelp(_topic?: string): void { this.openAngleHelp(); }
 

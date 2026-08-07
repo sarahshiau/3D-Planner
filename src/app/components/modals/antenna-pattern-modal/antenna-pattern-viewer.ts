@@ -113,8 +113,7 @@ export class AntennaPatternViewer {
       const validModes: ThetaMapMode[] = ['identity', 'flip180', 'shift90minus', 'shift90plus'];
       if (validModes.includes(globalMode as ThetaMapMode)) {
         this.thetaMapMode = globalMode as ThetaMapMode;
-        console.log(`[AntennaPatternViewer] Loaded theta mapping mode from global: ${globalMode}`);
-      }
+              }
     }
 
     // Create engine
@@ -151,8 +150,7 @@ export class AntennaPatternViewer {
       }
     });
 
-    console.log('[AntennaPatternViewer] initialized');
-  }
+      }
 
   /**
    * Set debug data for angle checklist analysis
@@ -178,13 +176,7 @@ export class AntennaPatternViewer {
     this.patternSheet = sheet;
     this.patternStats = stats;
     this.patternModel = model || null;
-    console.log('[AntennaPatternViewer] setPatternSheet', {
-      horizontal: sheet.horizontal.phiDeg.length,
-      vertical: sheet.vertical.thetaDeg.length,
-      stats,
-      hasModel: !!model,
-    });
-  }
+      }
 
   /**
    * Set theta mapping mode and rebuild mesh immediately
@@ -223,9 +215,7 @@ export class AntennaPatternViewer {
     // Persist to window for cross-modal consistency
     (window as any).__apThetaMapMode = mode;
     
-    console.log(`[AntennaPatternViewer] Theta mapping mode changed: ${oldMode} ??${mode}`);
-    console.log('[AntennaPatternViewer] ?? Rebuilding mesh with new mode...');
-    
+            
     // Rebuild mesh immediately
     this.rebuildMeshWithCurrentMode();
   }
@@ -248,8 +238,7 @@ export class AntennaPatternViewer {
       return;
     }
 
-    console.log('[AntennaPatternViewer] Rebuilding mesh with mode:', this.thetaMapMode);
-
+    
     // Dispose old reference rings
     this.disposeReferenceRings();
 
@@ -261,8 +250,7 @@ export class AntennaPatternViewer {
       this.drawReferenceRingsFromSheet();
     }
 
-    console.log('[AntennaPatternViewer] ??Mesh rebuild complete');
-  }
+      }
 
   /**
    * Dispose reference rings (markers and root)
@@ -424,16 +412,10 @@ export class AntennaPatternViewer {
       const t = edgeCase ? 0.5 : tScale!(g);
       const css = interpolateRdYlBu(t);
       
-      if (k < 5) {
-        console.log('[ColorDbg]', { k, gain: g, t, css });
-      }
-      
+            
       const [r, gc, b] = cssToRgb01(css);
       
-      if (k < 5) {
-        console.log('[ColorDbgRGB]', { k, r, gChan: gc, b });
-      }
-      
+            
       const base = k * 4;
       colors[base + 0] = r;
       colors[base + 1] = gc;
@@ -442,8 +424,7 @@ export class AntennaPatternViewer {
     }
 
     // Validate
-    console.log('[Pattern] vtx:', vtx, 'gainFlat:', gainFlat.length, 'col:', colors.length / 4, 'gainMin:', gainMin, 'gainMax:', gainMax);
-
+    
     // Apply vertex colors
     this.mesh.setVerticesData(VertexBuffer.ColorKind, colors, true);
 
@@ -457,8 +438,7 @@ export class AntennaPatternViewer {
     mat.alpha = 1.0;
     this.mesh.material = mat;
 
-    console.log('[AntennaPatternViewer] pattern built from gain function', { gMin, gMax, gainMin, gainMax });
-  }
+      }
 
   /**
    * Build fake antenna pattern mesh for fallback/testing
@@ -479,8 +459,7 @@ export class AntennaPatternViewer {
     };
 
     this.buildFromGainFn(fakeGainDb, { gMin: -30, gMax: 0 });
-    console.log('[AntennaPatternViewer] fake pattern built');
-  }
+      }
 
   /**
    * Phase 5A-1: Draw reference rings from Excel pattern data
@@ -603,13 +582,7 @@ export class AntennaPatternViewer {
     thetaRing.isPickable = false;
     thetaRing.parent = this.ringRoot;
 
-    console.log('[ReferenceRings] Drawn:', {
-      phiPoints: phiPoints.length,
-      thetaPoints: thetaPoints.length,
-      phiPeak,
-      markers: this.ringMarkers.length
-    });
-
+    
     // Phase 5A-2: Install hover handlers (only once)
     if (!this.hoverHandlersInstalled) {
       this.installRingHoverHandlers();
@@ -672,8 +645,7 @@ export class AntennaPatternViewer {
       }
     };
 
-    console.log('[ReferenceRings] Hover handlers installed');
-  }
+      }
 
   /**
    * Phase 5A-2: Update tooltip with ring marker info
@@ -757,31 +729,17 @@ export class AntennaPatternViewer {
 
     const report: AngleChecklistReport = this.debugModelService.generateAngleChecklist(this.debugSheet);
 
-    console.log('\n========== ANGLE CHECKLIST ==========');
-    console.log(`[AngleChecklist] phi_peak=${report.phi.peak.toFixed(1)}° (gain=${report.phi.peakGain.toFixed(2)}dB)`);
-    console.log(`[AngleChecklist] theta_peak=${report.theta.peak.toFixed(1)}° (gain=${report.theta.peakGain.toFixed(2)}dB)`);
-    
-    console.log('\n--- -3dB Points ---');
-    const phiLeft = report.phi.minus3dB.left;
+                
+        const phiLeft = report.phi.minus3dB.left;
     const phiRight = report.phi.minus3dB.right;
     const thetaLeft = report.theta.minus3dB.left;
     const thetaRight = report.theta.minus3dB.right;
     
-    console.log(`[AngleChecklist] phi_-3dB_left=${phiLeft !== undefined ? phiLeft.toFixed(1) + '°' : 'N/A'}`);
-    console.log(`[AngleChecklist] phi_-3dB_right=${phiRight !== undefined ? phiRight.toFixed(1) + '°' : 'N/A'}`);
-    console.log(`[AngleChecklist] theta_-3dB_up=${thetaLeft !== undefined ? thetaLeft.toFixed(1) + '°' : 'N/A'}`);
-    console.log(`[AngleChecklist] theta_-3dB_down=${thetaRight !== undefined ? thetaRight.toFixed(1) + '°' : 'N/A'}`);
-    
-    console.log('\n--- Angle Sequence Issues ---');
-    console.log(`[AngleChecklist] phi_breaks=${JSON.stringify(report.phi.breaks)}`);
-    console.log(`[AngleChecklist] theta_breaks=${JSON.stringify(report.theta.breaks)}`);
-    
-    console.log('\n--- Analysis Hints ---');
-    report.hints.forEach(hint => {
-      console.log(`[AngleChecklist] ${hint}`);
-    });
-    console.log('=====================================\n');
-  }
+                    
+                
+        report.hints.forEach(hint => {
+          });
+      }
 
   /**
    * ??Verification A: Compare Excel vs Model for Phi Ring at θ=90°
@@ -800,19 +758,14 @@ export class AntennaPatternViewer {
     // Show current theta mapping mode
     const currentMode = this.patternModel?.getThetaMapMode ? this.patternModel.getThetaMapMode() : 'unknown';
     
-    console.log('\n========== PHI RING VERIFICATION (θ=90°) ==========');
-    console.log(`Current theta mapping mode: ${currentMode}`);
-    console.log('Comparing Excel horizontal pattern vs Model interpolation\n');
-
+            
     const sheet = this.patternSheet;
     const thetaTest = 90; // Horizontal plane
 
     // Sample every 30 degrees for readability
     const testAngles = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
-    console.log('?(deg) | Excel gainDb | Model G(θ=90,?) | ?');
-    console.log('-------|--------------|-----------------|-------');
-
+        
     for (const phiDeg of testAngles) {
       // Find Excel value (exact or nearest)
       let excelGain = 0;
@@ -855,29 +808,11 @@ export class AntennaPatternViewer {
       }
 
       const marker = exactMatch ? '' : '~';
-      console.log(
-        `${phiDeg.toString().padStart(6)} | ` +
-        `${excelGain.toFixed(2).padStart(12)}${marker} | ` +
-        `${modelG.toString().padStart(15)} | ` +
-        `${delta.toString().padStart(6)}`
-      );
-    }
+          }
 
-    console.log('\n?? Legend:');
-    console.log('  ~ = nearest neighbor (no exact match at this angle)');
-    console.log('  ? = Model attenuation - Excel attenuation (should be near 0)');
-    console.log('  Excel gainDb: 0=best, negative=attenuation');
-    console.log('  Model G: absolute gain in dBi');
-    console.log('\n??If ? values are all near 0, interpolation is correct.');
-    console.log('??If Model G shows all same value (e.g., -30), theta mapping is wrong.');
-    console.log('===================================================\n');
-
+                                
     // Summary statistics
-    console.log('?? Excel Pattern Summary:');
-    console.log(`  Total points: ${sheet.horizontal.phiDeg.length}`);
-    console.log(`  Phi range: [${Math.min(...sheet.horizontal.phiDeg).toFixed(1)}°, ${Math.max(...sheet.horizontal.phiDeg).toFixed(1)}°]`);
-    console.log(`  Gain range: [${Math.min(...sheet.horizontal.gainDb).toFixed(2)}dB, ${Math.max(...sheet.horizontal.gainDb).toFixed(2)}dB]`);
-
+                
     // Find phi at max gain
     let maxIdx = 0;
     for (let i = 1; i < sheet.horizontal.gainDb.length; i++) {
@@ -885,22 +820,8 @@ export class AntennaPatternViewer {
         maxIdx = i;
       }
     }
-    console.log(`  Peak gain at ?=${sheet.horizontal.phiDeg[maxIdx].toFixed(1)}° (${sheet.horizontal.gainDb[maxIdx].toFixed(2)}dB)`);
-    
-    console.log('\n?�� Debugging Tips:');
-    console.log('  Horizontal (phi) verification:');
-    console.log('    window.__apViewer.verifyPhiRing(window.__modelGetGain)');
-    console.log('  Vertical (theta) verification:');
-    console.log('    window.__apViewer.verifyThetaRing(window.__modelGetGain)');
-    console.log('  Direction equivalence (theta>180 fold):');
-    console.log('    window.__apViewer.verifyThetaFold(window.__modelGetGain)');
-    console.log('  Change theta mapping mode (rebuilds immediately):');
-    console.log('    window.__apViewer.setThetaMapMode("identity")     // No transformation');
-    console.log('    window.__apViewer.setThetaMapMode("flip180")      // θ ??180-θ');
-    console.log('    window.__apViewer.setThetaMapMode("shift90minus") // θ ??90-θ');
-    console.log('    window.__apViewer.setThetaMapMode("shift90plus")  // θ ??θ-90');
-    console.log('  Mode persists across modal reopening.');
-  }
+        
+                                                      }
 
   /**
    * Phase 5A-Vert-1: Verify vertical theta mapping by comparing Excel vertical vs Model
@@ -938,11 +859,7 @@ export class AntennaPatternViewer {
     }
     const phiPeak = sheet.horizontal.phiDeg[phiPeakIdx];
 
-    console.log('\n========== THETA RING VERIFICATION ==========');
-    console.log(`Testing vertical pattern at ?_peak=${phiPeak.toFixed(1)}°`);
-    console.log(`Excel vertical has ${sheet.vertical.thetaDeg.length} points`);
-    console.log(`Pattern stats: gMin=${stats.gMin.toFixed(2)}, gMax=${stats.gMax.toFixed(2)}\n`);
-
+                
     // Define theta mapping candidates
     const candidates = [
       { name: 'A: identity', map: (thetaE: number) => thetaE },
@@ -959,10 +876,7 @@ export class AntennaPatternViewer {
 
     // Test each candidate
     for (const candidate of candidates) {
-      console.log(`\n--- Candidate ${candidate.name} ---`);
-      console.log('θ_Excel | Excel gainDb | Model G | ?_att');
-      console.log('--------|--------------|---------|-------');
-
+                  
       let sumAbsDelta = 0;
       let maxAbsDelta = 0;
       let clampCount = 0;
@@ -1009,13 +923,7 @@ export class AntennaPatternViewer {
         const isClamped = Math.abs(modelG - (stats.gMax - 30)) < 0.1; // Within 0.1 of floor
 
         const marker = exactMatch ? '' : '~';
-        console.log(
-          `${thetaExcel.toString().padStart(7)} | ` +
-          `${excelGain.toFixed(2).padStart(12)}${marker} | ` +
-          `${modelG.toFixed(2).padStart(7)} | ` +
-          `${delta.toFixed(2).padStart(6)}${isClamped ? ' ?��?' : ''}`
-        );
-
+        
         sumAbsDelta += Math.abs(delta);
         maxAbsDelta = Math.max(maxAbsDelta, Math.abs(delta));
         if (isClamped) clampCount++;
@@ -1024,32 +932,10 @@ export class AntennaPatternViewer {
 
       const meanAbsDelta = validCount > 0 ? sumAbsDelta / validCount : 0;
 
-      console.log('\n?? Summary:');
-      console.log(`  Mean |?|: ${meanAbsDelta.toFixed(2)} dB`);
-      console.log(`  Max |?|: ${maxAbsDelta.toFixed(2)} dB`);
-      console.log(`  Clamped points: ${clampCount}/${validCount} (?��? = at floor)`);
-      
-      if (clampCount > validCount * 0.5) {
-        console.log('  ??Most points clamped - wrong mapping or vertical data issue');
-      } else if (meanAbsDelta < 2.0) {
-        console.log('  ??Good match! This mapping likely correct');
-      } else if (meanAbsDelta < 5.0) {
-        console.log('  ?��?  Moderate match - may need offset adjustment');
-      } else {
-        console.log('  ??Poor match - wrong mapping');
-      }
-    }
+                              
+          }
 
-    console.log('\n?? Legend:');
-    console.log('  ~ = nearest neighbor (no exact match)');
-    console.log('  ?_att = Model attenuation - Excel attenuation');
-    console.log('  ?��?  = Model gain clamped to floor (gMax - 30)');
-    console.log('  Good match: Mean |?| < 2 dB, Max |?| < 5 dB, few clamped points');
-    console.log('\n?�� If all candidates poor:');
-    console.log('  - Check if Excel vertical is elevation (±90) vs colatitude (0-180)');
-    console.log('  - Try: window.__apDbgTheta = true; then test modelGetGain manually');
-    console.log('=============================================\n');
-  }
+                                      }
 
   /**
    * Phase 5A-Fold: Verify theta>180 direction equivalence
@@ -1065,19 +951,12 @@ export class AntennaPatternViewer {
       return;
     }
 
-    console.log('\n========== THETA>180 FOLD VERIFICATION ==========');
-    console.log('Testing spherical direction equivalence:\n');
-    console.log('??BAD (mirror bug): G(t,?) == G(360-t,?)');
-    console.log('??GOOD (correct): G(360-t,?) ??G(t,?+180)\n');
-
+                
     // Test at multiple phi angles
     const testPhis = [0, 90, 180, 270, 309];
     const testThetas = [10, 30, 60, 90, 120, 150, 170];
 
-    console.log('Test 1: Check for unwanted mirror symmetry');
-    console.log('θ | ? | G(θ,?) | G(360-θ,?) | ? (should be >0.1)');
-    console.log('--|---|--------|------------|-------------------');
-
+            
     let mirrorMatchCount = 0;
     let totalTests = 0;
 
@@ -1087,24 +966,13 @@ export class AntennaPatternViewer {
       const G2 = modelGetGain(360 - theta, phi);
       const delta = Math.abs(G1 - G2);
 
-      console.log(
-        `${theta.toString().padStart(2)} | ` +
-        `${phi.toString().padStart(3)} | ` +
-        `${G1.toFixed(2).padStart(6)} | ` +
-        `${G2.toFixed(2).padStart(10)} | ` +
-        `${delta.toFixed(2).padStart(4)} ${delta < 0.1 ? '✗MIRROR' : '✓'}`
-      );
-
+      
       if (delta < 0.1) mirrorMatchCount++;
       totalTests++;
     }
 
-    console.log(`\nMirror matches: ${mirrorMatchCount}/${totalTests} (should be 0)`);
-
-    console.log('\nTest 2: Check direction equivalence');
-    console.log('θ | ? | G(360-θ,?) | G(θ,?+180) | ? (should be <0.5)');
-    console.log('--|---|------------|------------|-------------------');
-
+    
+            
     let equivMatchCount = 0;
     totalTests = 0;
 
@@ -1114,40 +982,19 @@ export class AntennaPatternViewer {
         const G2 = modelGetGain(theta, (phi + 180) % 360);
         const delta = Math.abs(G1 - G2);
 
-        if (totalTests < 7) { // Show first 7 for readability
-          console.log(
-            `${theta.toString().padStart(2)} | ` +
-            `${phi.toString().padStart(3)} | ` +
-            `${G1.toFixed(2).padStart(10)} | ` +
-            `${G2.toFixed(2).padStart(10)} | ` +
-            `${delta.toFixed(2).padStart(4)} ${delta < 0.5 ? '✓' : '✗'}`
-          );
-        }
-
+        
         if (delta < 0.5) equivMatchCount++;
         totalTests++;
       }
     }
 
-    console.log(`\nDirection equivalence: ${equivMatchCount}/${totalTests} (should be >${totalTests * 0.8})`);
+    
+        if (mirrorMatchCount === 0 && equivMatchCount > totalTests * 0.8) {
+                      } else if (mirrorMatchCount > totalTests * 0.5) {
+                } else {
+                      }
 
-    console.log('\n?? Summary:');
-    if (mirrorMatchCount === 0 && equivMatchCount > totalTests * 0.8) {
-      console.log('  ??Theta fold is working correctly!');
-      console.log('  - No unwanted mirror symmetry');
-      console.log('  - Direction equivalence holds');
-    } else if (mirrorMatchCount > totalTests * 0.5) {
-      console.log('  ??Mirror symmetry bug detected!');
-      console.log('  - G(t,?) == G(360-t,?) indicates theta>180 not handled');
-    } else {
-      console.log('  ?��?  Partial fix or other issues');
-      console.log(`  - Mirror matches: ${mirrorMatchCount} (should be 0)`);
-      console.log(`  - Equiv matches: ${equivMatchCount} (should be >${totalTests * 0.8})`);
-    }
-
-    console.log('\n?�� Debug tip: window.__apDbgThetaFold = true; then call modelGetGain manually');
-    console.log('=================================================\n');
-  }
+          }
 
   /**
    * Phase 5A-Fold: Debug theta fold spatial plane mapping
@@ -1178,9 +1025,7 @@ export class AntennaPatternViewer {
       }
     }
 
-    console.log('\n========== THETA FOLD PLANE DEBUG ==========');
-    console.log(`Testing spatial mapping: phi=${phiDeg.toFixed(1)}°, tA=${tA}°, tB=${tB}°, r=${r}\n`);
-
+        
     // Helper: spherical to cartesian - USE CLASS METHOD
     const sphericalToCartesian = (thetaDeg: number, phiDeg: number, r: number): Vector3 => {
       return this.sphericalToCartesian(thetaDeg, phiDeg, r);
@@ -1217,34 +1062,9 @@ export class AntennaPatternViewer {
     const azB_good = getAzimuth(pB_good);
     const deltaAz_good = Math.abs(azA_good - azB_good);
 
-    console.log('--- WRONG (mirror bug): tB uses same phi ---');
-    console.log(`  Point A (t=${tA}, ?=${phiDeg.toFixed(1)}°):`);
-    console.log(`    xyz = (${pA_wrong.x.toFixed(3)}, ${pA_wrong.y.toFixed(3)}, ${pA_wrong.z.toFixed(3)})`);
-    console.log(`    azimuth = ${azA_wrong.toFixed(1)}°`);
-    console.log(`  Point B (t=${tB}, ?=${phiDeg.toFixed(1)}°):`);
-    console.log(`    xyz = (${pB_wrong.x.toFixed(3)}, ${pB_wrong.y.toFixed(3)}, ${pB_wrong.z.toFixed(3)})`);
-    console.log(`    azimuth = ${azB_wrong.toFixed(1)}°`);
-    console.log(`  Azimuth delta: ${deltaAz_wrong.toFixed(1)}° (expect <20° if mirrored to same plane)`);
-
-    console.log('\n--- CORRECT (with fold): tB uses phi+180 ---');
-    console.log(`  Point A (t=${thetaA}, ?=${phiA.toFixed(1)}°):`);
-    console.log(`    xyz = (${pA_good.x.toFixed(3)}, ${pA_good.y.toFixed(3)}, ${pA_good.z.toFixed(3)})`);
-    console.log(`    azimuth = ${azA_good.toFixed(1)}°`);
-    console.log(`  Point B (t=${thetaB}, ?=${phiB.toFixed(1)}°):`);
-    console.log(`    xyz = (${pB_good.x.toFixed(3)}, ${pB_good.y.toFixed(3)}, ${pB_good.z.toFixed(3)})`);
-    console.log(`    azimuth = ${azB_good.toFixed(1)}°`);
-    console.log(`  Azimuth delta: ${deltaAz_good.toFixed(1)}° (expect ~180° if correctly flipped)`);
-
-    console.log('\n?? Summary:');
-    if (deltaAz_wrong < 20 && deltaAz_good > 160) {
-      console.log('  ??Fold is working! Points map to opposite azimuth planes.');
-    } else if (deltaAz_wrong < 20 && deltaAz_good < 20) {
-      console.log('  ??Mirror bug! Both scenarios show same azimuth plane.');
-    } else {
-      console.log('  ?��?  Unexpected pattern. Check coordinates manually.');
-    }
-    console.log('============================================\n');
-  }
+                                
+                                
+              }
 
   /**
    * Phase 5A-Fold: Verify theta fold direction equivalence with clamp detection
@@ -1293,24 +1113,13 @@ export class AntennaPatternViewer {
       }
     }
 
-    console.log('\n========== THETA FOLD EQUIVALENCE VERIFICATION ==========');
-    console.log('Testing direction equivalence with clamp detection\n');
-    console.log('Legend:');
-    console.log('  g1 = G(t, ?)');
-    console.log('  g2 = G(360-t, ?)     [should differ from g1]');
-    console.log('  g3 = G(t, ?+180)     [should match g2]');
-    console.log('  d_mirror = |g1-g2|   [should be >0.1]');
-    console.log('  d_equiv = |g2-g3|    [should be <0.5]');
-    console.log('  (C) = clamped (near floor, excluded from stats)\n');
-
+                                    
     let mirrorSuspects = 0;
     let equivOk = 0;
     let totalValid = 0;
     let totalClamped = 0;
 
-    console.log('  θ |   ? |    g1 |    g2 |    g3 | d_mir | d_eqv | Status');
-    console.log('----|-----|-------|-------|-------|-------|-------|--------');
-
+        
     for (const phi of phiList) {
       for (const t of tList) {
         const g1 = modelGetGain(t, phi);
@@ -1345,49 +1154,12 @@ export class AntennaPatternViewer {
           }
         }
 
-        console.log(
-          `${t.toString().padStart(3)} | ` +
-          `${phi.toFixed(0).padStart(3)} | ` +
-          `${g1.toFixed(2).padStart(5)} | ` +
-          `${g2.toFixed(2).padStart(5)} | ` +
-          `${g3.toFixed(2).padStart(5)} | ` +
-          `${d_mirror.toFixed(2).padStart(5)} | ` +
-          `${d_equiv.toFixed(2).padStart(5)} | ` +
-          status
-        );
-      }
+              }
     }
 
-    console.log('\n?? Statistics:');
-    console.log(`  Total tests: ${phiList.length * tList.length}`);
-    console.log(`  Valid (non-clamped): ${totalValid}`);
-    console.log(`  Clamped (excluded): ${totalClamped}`);
-    console.log(`  Mirror suspects (d_mirror<0.1): ${mirrorSuspects}/${totalValid} (expect 0)`);
-    console.log(`  Equiv OK (d_equiv<0.5): ${equivOk}/${totalValid} (expect >${Math.floor(totalValid * 0.8)})`);
-
-    console.log('\n?? Assessment:');
-    if (totalValid === 0) {
-      console.log('  ?��?  All points clamped - cannot verify. Try different angles or check aMax setting.');
-    } else if (mirrorSuspects === 0 && equivOk > totalValid * 0.8) {
-      console.log('  ??Theta fold is working correctly!');
-      console.log('     - No mirror symmetry detected');
-      console.log('     - Direction equivalence holds');
-    } else if (mirrorSuspects > totalValid * 0.5) {
-      console.log('  ??Mirror symmetry bug detected!');
-      console.log('     - Many points have G(t,?) ??G(360-t,?)');
-      console.log('     - Theta>180 not being folded correctly');
-    } else {
-      console.log('  ?��?  Partial issues detected:');
-      console.log(`     - Mirror suspects: ${mirrorSuspects} (should be 0)`);
-      console.log(`     - Equiv matches: ${equivOk} (should be >${Math.floor(totalValid * 0.8)})`);
-    }
-
-    console.log('\n?�� Tips:');
-    console.log('  - (C) marks clamped points excluded from statistics');
-    console.log('  - Use different tList/phiList to test more angles');
-    console.log('  - Lower clampFloor if your pattern has different floor');
-    console.log('=========================================================\n');
-  }
+                        
+        
+                      }
 
   /**
    * Phase 5A-5: Verify vertical pattern at phi_peak
@@ -1417,44 +1189,25 @@ export class AntennaPatternViewer {
       return;
     }
 
-    console.log(`\n========== VERTICAL SCAN at ?=${phiPeak.toFixed(1)}° ==========`);
-    console.log('Checking if θ=90° (horizontal) has good gain (not clamped to -30)\n');
-
-    console.log('θ(deg) | Model G(θ,?_peak)');
-    console.log('-------|------------------');
-
+        
+        
     let maxG = -Infinity;
     let maxTheta = 0;
 
     for (let theta = 0; theta <= 180; theta += 10) {
       const G = modelGetGain(theta, phiPeak);
-      console.log(`${theta.toString().padStart(6)} | ${G.toFixed(2).padStart(17)}`);
-      
+            
       if (G > maxG) {
         maxG = G;
         maxTheta = theta;
       }
     }
 
-    console.log('\n?? Analysis:');
-    console.log(`  Max gain: ${maxG.toFixed(2)} dB at θ=${maxTheta}°`);
-    console.log(`  Gain at θ=90°: ${modelGetGain(90, phiPeak).toFixed(2)} dB`);
+                
     
-    if (maxTheta === 90) {
-      console.log('  ??θ=90° has maximum gain (correct!)');
-    } else if (Math.abs(maxTheta - 90) <= 10) {
-      console.log(`  ?��?  θ=${maxTheta}° is close to 90° (acceptable)`);
-    } else {
-      console.log(`  ??θ=${maxTheta}° is far from 90° (theta mapping may be wrong)`);
-    }
-
     const G90 = modelGetGain(90, phiPeak);
-    if (G90 < -25) {
-      console.log(`  ??θ=90° gain is very low (${G90.toFixed(2)}), likely clamped by attV`);
-    }
-
-    console.log('=============================================\n');
-  }
+    
+      }
 
   /**
    * Phase 5A-5: Find best phi at theta=90
@@ -1468,9 +1221,7 @@ export class AntennaPatternViewer {
       return;
     }
 
-    console.log('\n========== BEST PHI SEARCH at θ=90° ==========');
-    console.log('Finding phi with maximum gain at horizontal plane\n');
-
+        
     let maxG = -Infinity;
     let maxPhi = 0;
 
@@ -1482,8 +1233,7 @@ export class AntennaPatternViewer {
       }
     }
 
-    console.log(`  Best phi: ${maxPhi}° (gain: ${maxG.toFixed(2)} dB)`);
-
+    
     // Compare with Excel horizontal peak
     if (this.patternSheet) {
       let maxIdx = 0;
@@ -1495,18 +1245,10 @@ export class AntennaPatternViewer {
       const excelPhiPeak = this.patternSheet.horizontal.phiDeg[maxIdx];
       const diff = Math.abs(maxPhi - excelPhiPeak);
       
-      console.log(`  Excel phi_peak: ${excelPhiPeak.toFixed(1)}°`);
-      console.log(`  Difference: ${diff.toFixed(1)}°`);
-      
-      if (diff <= 20) {
-        console.log('  ??Model phi peak matches Excel (correct!)');
-      } else {
-        console.log('  ??Model phi peak differs from Excel (may indicate issue)');
-      }
-    }
+                  
+          }
 
-    console.log('==============================================\n');
-  }
+      }
 
   /**
    * Resize engine to match canvas dimensions
@@ -1553,8 +1295,7 @@ export class AntennaPatternViewer {
 
       this.camera = null;
 
-      console.log('[AntennaPatternViewer] disposed');
-    } catch (err) {
+          } catch (err) {
       console.error('[AntennaPatternViewer] dispose error', err);
     }
   }

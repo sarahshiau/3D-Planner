@@ -14,36 +14,29 @@ export class TopbarPanelComponent {
   @Output() openRisManage = new EventEmitter<void>();
   
   onClickAntennaManage(): void {
-    console.log('[TopbarPanel] antenna manage clicked');
-    this.openAntennaManage.emit();
+        this.openAntennaManage.emit();
   }
 
   onOpenPathlossManage(): void {
-      console.log('[TopbarPanel] pathloss manage clicked');
-      this.openPathlossManage.emit();
+            this.openPathlossManage.emit();
     }
 
   onMaterialManageClick(): void {
-    console.log('[TopbarPanel] material manage clicked');
-    this.materialManage.emit();
+        this.materialManage.emit();
   }
   
   onOpenRisManage(): void {
-  console.log('[TopbarPanel] ris manage clicked');
-  this.openRisManage.emit();
+    this.openRisManage.emit();
 }
 
   ngOnInit(): void {
-    console.log('[TopbarPanel] ngOnInit - panel created');
-  }
+      }
 
   onClose(): void {
-    console.log('[TopbarPanel] onClose clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   constructor(public auth: AuthService) {
-    console.log('[TopbarPanel] constructor');
-}
+    }
 
 }

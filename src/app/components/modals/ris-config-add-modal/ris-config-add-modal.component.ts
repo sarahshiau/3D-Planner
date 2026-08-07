@@ -68,28 +68,23 @@ export class RisConfigAddModalComponent implements OnInit {
   }
 
   onBackdropClick(): void {
-    console.log('[RisConfigAddModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[RisConfigAddModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[RisConfigAddModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   openHelp(title: string): void {
     this.helpTitle = title;
     this.helpOpen = true;
-    console.log('[RisConfigAddModal] open help:', title);
-  }
+      }
 
   closeHelp(): void {
-    console.log('[RisConfigAddModal] close help');
-    this.helpOpen = false;
+        this.helpOpen = false;
     this.helpTitle = '';
   }
 
@@ -161,18 +156,13 @@ export class RisConfigAddModalComponent implements OnInit {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    console.log('[RisConfigAddModal] template download clicked');
-  }
+      }
 
   async onFileSelected(evt: Event): Promise<void> {
     const input = evt.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
 
-    console.log('[RisConfigAddModal] ENTER onFileSelected', {
-      fileName: file?.name ?? '',
-      fileSize: file?.size ?? 0,
-    });
-
+    
     const ok = !!file && /\.(xlsx|xls)$/i.test(file.name);
     if (!ok) {
       this.alertService.info('僅支援 .xlsx/.xls 檔案');
@@ -232,15 +222,7 @@ export class RisConfigAddModalComponent implements OnInit {
       const refVertical = refEl;
       const refCoefficient = refl;
 
-      console.log('[RisConfigAddModal] parse success', {
-        profileName,
-        incHorizontal,
-        incVertical,
-        refHorizontal,
-        refVertical,
-        refCoefficient,
-      });
-
+      
       this.draft = {
         ...this.draft,
         name: profileName,
@@ -253,10 +235,7 @@ export class RisConfigAddModalComponent implements OnInit {
 
       this.pendingFileName = file.name;
 
-      console.log('[RisConfigAddModal] autofill applied', {
-        draftSnapshot: { ...this.draft },
-      });
-
+      
     } catch (e: any) {
       const message = e?.message || 'Unknown error';
       this.pendingRawData = null;
@@ -313,7 +292,6 @@ export class RisConfigAddModalComponent implements OnInit {
       sha256sum,
     };
 
-    console.log('[RisConfigAddModal] confirm clicked - payload=', payload);
-    this.confirm.emit(payload);
+        this.confirm.emit(payload);
   }
 }

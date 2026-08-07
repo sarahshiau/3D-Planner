@@ -20,7 +20,10 @@
 
 <ng-template #resultTpl>
   <div class="rs-result-shell">
-    <div class="rs-result-panel" *ngIf="activeResult() as rid">
+    <div
+      class="rs-result-panel"
+      *ngIf="activeResult() as rid"
+      (mouseenter)="overlayPanelPointerEnter.emit()">
       <div class="rs-panel-header">
         <div class="rs-panel-title" style="flex: 1; text-align: center;">{{ getResultPanelTitle(rid) }}</div>
         <button class="rs-panel-close" type="button" (click)="closeResultPanel()">×</button>

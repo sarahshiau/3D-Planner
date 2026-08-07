@@ -233,6 +233,9 @@ export class AntennaService {
       if (flag === '0' || flag === 'false') return 'default';
     }
 
+    const user = String(raw?.user ?? '').trim().toLowerCase();
+    if (user === 'default' || user === 'system') return 'default';
+
     return 'customized';
   }
 
@@ -492,15 +495,7 @@ export class AntennaService {
       switchMap((metadata) => {
         const mergedDraft = this.mergeDraftWithFileMetadata(draft, metadata);
         const formData = this.buildUploadFormData(mergedDraft, file, sha256sum);
-        console.log('[AntennaService] uploadAntenna', {
-          url,
-          antennaName: mergedDraft.antennaName,
-          ports: formData.get('ports'),
-          band: formData.get('band'),
-          protocol: formData.get('protocol'),
-          fileName: file.name,
-        });
-        return this.http.post(url, formData);
+                return this.http.post(url, formData);
       }),
       catchError((err: any) => {
         if (err instanceof Error && err.message.startsWith('[AntennaService]')) {
@@ -545,7 +540,6 @@ export class AntennaService {
   deleteAntenna(antennaId: number) {
     const sessionId = this.auth.getSessionInfo();
     const url = `${this.apiUrl}/deleteAntenna/${antennaId}/${sessionId}`;
-    console.log('[Antenna][Delete][API] call', { antennaId, sessionId, url });
-    return this.http.delete(url);
+        return this.http.delete(url);
   }
 }

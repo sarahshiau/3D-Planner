@@ -28,8 +28,7 @@ export class OverallQualityTargetDialogComponent {
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    console.log('[OverallQualityDialog] open data =', this.data);
-
+    
     const initRows: OverallQualityRow[] =
       this.data?.rows?.length
         ? this.data.rows
@@ -48,22 +47,18 @@ export class OverallQualityTargetDialogComponent {
 
   onAdd(): void {
     this.rows.push(this.createRow());
-    console.log('[OverallQualityDialog] add row length =', this.rows.length);
-  }
+      }
 
   onRemove(i: number): void {
     this.rows.removeAt(i);
-    console.log('[OverallQualityDialog] remove row', i, 'length =', this.rows.length);
-  }
+      }
 
   onCancel(): void {
-    console.log('[OverallQualityDialog] cancel');
-    this.dialogRef.close(null);
+        this.dialogRef.close(null);
   }
 
   onConfirm(): void {
     const payload = this.rows.getRawValue() as OverallQualityRow[];
-    console.log('[OverallQualityDialog] confirm payload =', payload);
-    this.dialogRef.close(payload);
+        this.dialogRef.close(payload);
   }
 }

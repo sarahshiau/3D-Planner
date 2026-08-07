@@ -42,10 +42,7 @@ export class MapPreviewService {
     options?: { includeBuildings?: boolean }
   ): Promise<GeneratedSceneAssets> {
     const includeBuildings = options?.includeBuildings !== false;
-    console.log('[CHK][Scene@MapPreview.generate]', {
-      sceneRef: scene,
-    });
-
+    
     const bbox: GenBBox = {
       south: bounds.getSouthWest().lat,
       west: bounds.getSouthWest().lng,
@@ -64,12 +61,7 @@ export class MapPreviewService {
     this.coord.setReferencePoint(centerLat, centerLon);
 
     const root = new TransformNode('mapPreviewRoot', scene);
-    console.log('[DBG][MapPreview] before root create', {
-      sceneIsNull: scene === null,
-      sceneIsUndef: scene === undefined,
-      sceneType: scene ? scene.constructor?.name : null,
-    });
-
+    
     // Ground
     const ground = this.buildGroundFromBBox(scene, bbox);
     ground.setParent(root);
@@ -117,30 +109,7 @@ export class MapPreviewService {
       const groundHeight = max.z - min.z;
       const tex = mat.diffuseTexture as Texture | null;
 
-      console.log('[DBG][MapPreview][BBoxGround]', {
-        bbox,
-        centerLat,
-        centerLon,
-        widthMeters: groundWidth,
-        heightMeters: groundHeight,
-        groundMin: { x: min.x, z: min.z },
-        groundMax: { x: max.x, z: max.z },
-        texTransform: tex
-          ? {
-              uScale: tex.uScale,
-              uOffset: tex.uOffset,
-              vScale: tex.vScale,
-              vOffset: tex.vOffset,
-              uAng: tex.uAng,
-              vAng: tex.vAng,
-              wAng: tex.wAng,
-              uRotationCenter: tex.uRotationCenter,
-              vRotationCenter: tex.vRotationCenter,
-              wRotationCenter: tex.wRotationCenter,
-            }
-          : null,
-      });
-    } catch (e) {
+          } catch (e) {
       console.warn('[DBG][MapPreview][BBoxGround] failed to log bbox/ground info', e);
     }
 
@@ -293,15 +262,7 @@ export class MapPreviewService {
     );
     bboxTex.update();
 
-    console.log('[MapPreviewService][TextureQuality]', {
-      zoom,
-      cropW,
-      cropH,
-      outW,
-      outH,
-      upscale,
-    });
-
+    
     this.logMapPreviewTileCanvasOrientation({
       bbox,
       zoom,
@@ -401,35 +362,7 @@ export class MapPreviewService {
     cropW: number;
     cropH: number;
   }): void {
-    console.log('[MAP_PREVIEW][TILE_CANVAS_ORIENTATION]', {
-      osmTileGrid: {
-        tileX_increases: 'east (longitude)',
-        tileY_increases: 'south (standard Web Mercator / OSM tile Y)',
-      },
-      mosaicPlacement:
-        'drawImage: dx=(tileX-xMin)*tileSize left→right; dy=(tileY-yMin)*tileSize top→down (canvas Y grows downward).',
-      mercatorPixelY:
-        'lonLatToWorldPixel y grows southward (larger y = more south), same as OSM tile Y direction.',
-      bboxCrop: {
-        cropSourceRect_mosaic: {
-          left: d.cropLeft,
-          top: d.cropTop,
-          right: d.cropRight,
-          bottom: d.cropBottom,
-          w: d.cropW,
-          h: d.cropH,
-        },
-        drawImageToBboxTexture:
-          'bboxCtx.drawImage(mosaic, cropLeft, cropTop, cropW, cropH, 0, 0, cropW, cropH) — no extra flip; dest (0,0) is canvas2D top-left.',
-      },
-      flipOrMirrorInThisStage: {
-        horizontal: false,
-        vertical: false,
-        note: 'No invertY / uScale here; flips are applied later on StandardMaterial.diffuseTexture.',
-      },
-      tileRange: { xMin: d.xMin, xMax: d.xMax, yMin: d.yMin, yMax: d.yMax, zoom: d.zoom },
-    });
-  }
+      }
 
   /**
    * Diagnosis only: geographic meaning of bbox DynamicTexture corners in **canvas2D** space after crop (before material UV transform).
@@ -438,40 +371,9 @@ export class MapPreviewService {
     bbox: GenBBox,
     crop: { cropW: number; cropH: number; cropLeft: number; cropTop: number; cropRight: number; cropBottom: number }
   ): void {
-    console.log('[MAP_PREVIEW][IMAGE_CORNER_MEANING]', {
-      coordinateSpace: 'bbox_only_tex canvas after drawImage; first row/column (0,0) = 2D top-left.',
-      derivation:
-        'cropTop = min(nePx.y, swPx.y) − originY → northern edge in mercator pixels; cropLeft = min(swPx.x, nePx.x) − originX → western edge (typical positive lon bbox).',
-      corners_geoTypicalBBox: {
-        topLeft_image_canvas2D_0_0: 'NW (north lat, west lon)',
-        topRight: 'NE',
-        bottomLeft: 'SW',
-        bottomRight: 'SE',
-      },
-      caveat:
-        'If west>east or unusual bbox, swap labels; compare bbox.west/east/north/south to swPx/nePx ordering.',
-      bbox,
-      cropPixels: crop,
-    });
-  }
+      }
 
   /** Full diffuseTexture UV transform after Strategy A (rotation-only test). */
   private logMapPreviewGroundUvApplied(tex: Texture): void {
-    console.log('[MAP_PREVIEW][GROUND_UV_MEANING]', {
-      strategy: 'mesh_uv_u_v_swapped_texture_identity_no_wAng',
-      materialTextureTransform_appliedAfterMeshUv: {
-        uScale: tex.uScale,
-        uOffset: tex.uOffset,
-        vScale: tex.vScale,
-        vOffset: tex.vOffset,
-        uAng: tex.uAng,
-        vAng: tex.vAng,
-        wAng: tex.wAng,
-        uRotationCenter: tex.uRotationCenter,
-        vRotationCenter: tex.vRotationCenter,
-        wRotationCenter: tex.wRotationCenter,
-      },
-      note: 'mapPreviewGround: per-vertex UV u and v swapped after CreateGround; diffuseTexture uses scale 1 / no rotation.',
-    });
-  }
+      }
 }

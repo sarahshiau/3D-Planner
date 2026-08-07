@@ -30,15 +30,9 @@ export class ResultApiService {
    */
   getProgress(taskId: string, sessionId: string): Observable<SimulationProgressResponse> {
     const url = this.buildProgressUrl(taskId, sessionId);
-    console.log('[SIM_API_PHASE2][progress][request]', { taskId, sessionId, url });
-    return this.http.get<SimulationProgressResponse>(url).pipe(
+        return this.http.get<SimulationProgressResponse>(url).pipe(
       tap((resp) => {
-        console.log('[SIM_API_PHASE2][progress][response]', {
-          taskId,
-          pathLoss: resp?.pathLoss?.progress,
-          rayTracing: resp?.rayTracing?.progress ?? null,
-        });
-      })
+              })
     );
   }
 
@@ -48,25 +42,10 @@ export class ResultApiService {
   getCompleteCalcResult(taskId: string, sessionId: string): Observable<TaskOutputPayload> {
     const url = this.buildCompleteCalcResultUrl(taskId, sessionId);
 
-    console.log('[SIM_API_PHASE2][completeCalcResult][request]', {
-      taskId,
-      sessionId,
-      url,
-    });
-
+    
     return this.http.get<TaskOutputPayload>(url).pipe(
       tap((resp: TaskOutputPayload) => {
-        console.log('[SIM_API_PHASE2][completeCalcResult][response]', {
-          taskId,
-          hasResult: !!resp,
-          regionalDivisionCount: Array.isArray(resp?.input?.field?.regionalDivision)
-            ? resp.input.field.regionalDivision.length
-            : 0,
-          subfieldListCount: Array.isArray(resp?.input?.field?.subfieldList)
-            ? resp.input.field.subfieldList.length
-            : 0,
-        });
-      })
+              })
     );
   }
 
@@ -76,20 +55,10 @@ export class ResultApiService {
   getHeatmap(taskId: string, sessionId: string): Observable<any> {
     const url = this.buildHeatmapUrl(taskId, sessionId);
 
-    console.log('[SIM_API_PHASE2][getHeatmap][request]', {
-      taskId,
-      sessionId,
-      url,
-    });
-
+    
     return this.http.get<any>(url).pipe(
       tap((resp: any) => {
-        console.log('[SIM_API_PHASE2][getHeatmap][response]', {
-          taskId,
-          has5G: !!resp?.['5G'],
-          hasWifi: !!resp?.['Wi-Fi'],
-        });
-      })
+              })
     );
   }
 

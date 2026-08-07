@@ -202,8 +202,7 @@ export class RisService {
     }
 
     const url = `${this.apiBase}/getRis/${session}`;
-    console.log('[RisService] GET', url, { session });
-
+    
     return this.http.get<unknown>(url).pipe(
       map((res) => unwrapApiListResponse(res).map((item) => this.normalizeRisApi(item))),
       tap((list) => {
@@ -247,8 +246,7 @@ export class RisService {
     }
 
     const url = `${this.apiBase}/getRisMaterial/${session}`;
-    console.log('[RisService] GET', url, { session });
-
+    
     return this.http.get<unknown[]>(url).pipe(
       map((list) => (Array.isArray(list) ? list : []).map((item) => this.normalizeMaterial(item as any))),
       tap((materials) => {
@@ -473,12 +471,7 @@ export class RisService {
     // ✅ MUST: body must be a STRING
     const bodyText = JSON.stringify(payload);
 
-    console.log('[DBG][RIS][add] bodyText=', bodyText);
-    console.log('[RisService] POST(addRis) -> text/plain workaround', url, {
-      contentType: headers.get('Content-Type'),
-      bodyPreview: bodyText.slice(0, 120),
-    });
-
+        
     return this.http
       .post(url, bodyText, {
         headers,
@@ -548,8 +541,7 @@ export class RisService {
     fd.append('sha256sum', payload.sha256sum);
     fd.append('file', payload.file);
 
-    console.log('[RisService] POST', url, { risID, profileName: payload.profileName });
-
+    
     return this.http.post(url, fd).pipe(
       catchError((err) => {
         console.error('[RisService] addRisProfile error', err);
@@ -613,8 +605,7 @@ export class RisService {
     }
 
     const url = `${this.apiBase}/getRisRawData/${rid}/${pid}/${session}`;
-    console.log('[RisService] GET', url, { risID: rid, profileID: pid });
-
+    
     return this.http.get<RisRawDataApi>(url).pipe(
       map((raw) => this.normalizePatternRaw(raw)),
       catchError((err) => {
@@ -674,15 +665,7 @@ export class RisService {
       fd.append('file', payload.file);
     }
 
-    console.log('[RisService] POST', url, {
-      risID: rid,
-      profileId: pid,
-      profileName: payload?.profileName,
-      hasFile: !!payload?.file,
-      hasSha256Key: true,
-      sha256Value: sha,
-    });
-
+    
     return this.http.put(url, fd).pipe(
       catchError((err) => {
         console.error('[RisService] updateRisProfileOnApi error', err);
@@ -707,8 +690,7 @@ export class RisService {
     }
 
     const url = `${this.apiBase}/deleteRisProfile/${rid}/${pid}/${session}`;
-    console.log('[RisService] DELETE', url, { risID: rid, profileID: pid });
-
+    
     return this.http
       .delete(url, { observe: 'response', responseType: 'text' })
       .pipe(
@@ -748,11 +730,7 @@ export class RisService {
 
     const bodyText = JSON.stringify(payload);
 
-    console.log('[RisService] PUT(updateRis) -> text/plain workaround', url, {
-      contentType: headers.get('Content-Type'),
-      bodyPreview: bodyText.slice(0, 120),
-    });
-
+    
     const requestRisId = Number((payload as any)?.risId ?? (payload as any)?.risID ?? 0);
 
     return this.http

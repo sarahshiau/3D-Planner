@@ -47,22 +47,19 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   openAdd(): void {
     if (!this.isCustom) return;
     this.ensureMaterialsLoaded(() => {
-      console.log('[RisManageModal] add clicked -> open add modal');
-      this.addOpen = true;
+            this.addOpen = true;
     });
   }
 
   closeAdd(): void {
-    console.log('[RisManageModal] close add modal');
-    this.addOpen = false;
+        this.addOpen = false;
   }
 
   openEdit(row: RisListRow): void {
     if (!this.isCustom) return;
     this.ensureMaterialsLoaded(() => {
       const sourceRow = this.resolveEditSourceRow(row);
-      console.log('[RisManageModal] edit clicked -> open edit modal', { row, sourceRow });
-      this.editTarget = row;
+            this.editTarget = row;
       this.editingRow = sourceRow;
       this.editOpen = true;
     });
@@ -84,8 +81,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   }
 
   closeEdit(): void {
-    console.log('[RisManageModal] close edit modal');
-    this.editOpen = false;
+        this.editOpen = false;
     this.editTarget = null;
     this.editingRow = null;
   }
@@ -125,8 +121,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
     if (this.adding) return;
 
-    console.log('[RisManageModal] add confirm received', payload);
-
+    
     const risPayload = payload?.ris;
     const profilePayload = payload?.profile;
 
@@ -184,8 +179,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   // Edit confirm：呼叫 service 更新，成功後 refresh
   onEditConfirm(payload: any): void {
-    console.log('[RisManageModal] edit confirm received', payload);
-
+    
     // Transform draft to UpdateRisPayload (RisApi structure)
     const transformedPayload: any = {
       risId: this.editTarget?.id || 0,
@@ -296,8 +290,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         next: (rows) => {
           this.rows = rows;
           this.clampPage();
-          console.log(`[RisManageModal] refreshList (${this.preset}): ${rows.length} rows`);
-        },
+                  },
         error: (err) => {
           // ===== [API-TPL v1.1][Alert Spec] =====
           this.errorMsg = err?.message ? `載入失敗：${err.message}` : '載入失敗，請稍後再試';
@@ -343,8 +336,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.syncMaterialOptionsFromService();
-          console.log('[RisManageModal] materials loaded:', this.materialOptions.length);
-        },
+                  },
         error: (err) => {
           this.materialLoadError = err?.message ? `材質清單載入失敗：${err.message}` : '材質清單載入失敗';
           this.materialOptions = [];
@@ -409,8 +401,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   // 查看：開「配置管理」
   onView(row: RisListRow): void {
-    console.log('[RisManageModal] view clicked', row);
-
+    
     this.configTarget = {
       risID: row.id,
       risName: row.name,
@@ -418,12 +409,10 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
     };
     this.configManageOpen = true;
 
-    console.log('[RisManageModal] open config manage, ris=', row.name, 'isCustom=', this.isCustom);
-  }
+      }
 
   closeConfigManage(): void {
-    console.log('[RisManageModal] close config manage');
-    this.configManageOpen = false;
+        this.configManageOpen = false;
     this.configTarget = null;
   }
 

@@ -75,8 +75,7 @@ export class TopBarComponent {
   }
 
     onLogoutClick(): void {
-    console.log('[TopBar] logout clicked');
-
+    
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
       width: '360px',
       disableClose: true,
@@ -92,14 +91,12 @@ export class TopBarComponent {
     });
 
     dialogRef.afterClosed().subscribe((confirmed: boolean) => {
-      console.log('[TopBar] logout dialog result =', confirmed);
-
+      
       if (!confirmed) return;
 
       this.auth.logout().subscribe({
         next: (res) => {
-          console.log('[TopBar] logout response =', res);
-          this.router.navigate(['/login']);
+                    this.router.navigate(['/login']);
         },
         error: (err) => {
           console.warn('[TopBar] logout failed, clear local auth anyway', err);

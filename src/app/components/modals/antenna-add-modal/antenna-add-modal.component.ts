@@ -108,11 +108,7 @@ export class AntennaAddModalComponent {
   }
 
   private markExcelFormatInvalid(input?: HTMLInputElement, reason?: string, sheetNames?: string[]): void {
-    console.log('[AntennaAddModal][ExcelValidation] invalid format', {
-      reason,
-      sheetNames: sheetNames ?? [],
-    });
-
+    
     this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
 
     this.selectedFile = null;
@@ -203,8 +199,7 @@ export class AntennaAddModalComponent {
       }
       // 清空 input，避免同一檔案重選不觸發 change
       input.value = '';
-      console.log('[AntennaAddModal] invalid file type. Only .xlsx/.xls allowed.');
-      return;
+            return;
     }
 
     this.selectedFile = file;
@@ -213,14 +208,12 @@ export class AntennaAddModalComponent {
     this.draft.patternFileName = this.selectedFileName;
     this.draft.patternFile = this.selectedFile;
 
-    console.log('[AntennaAddModal] file selected =', this.selectedFileName, 'size=', file.size);
-
+    
     // WP7: Cache file buffer and SHA256 to avoid recalc in onConfirm
     try {
       this.selectedFileBuffer = await file.arrayBuffer();
       this.selectedFileSha256sum = await this.computeSha256Hex(this.selectedFileBuffer);
-      console.log('[AntennaAddModal] file cached - sha256=', this.selectedFileSha256sum);
-    } catch (err) {
+          } catch (err) {
       console.error('[AntennaAddModal] failed to cache file buffer/sha256', err);
       this.selectedFileBuffer = null;
       this.selectedFileSha256sum = null;
@@ -263,8 +256,7 @@ export class AntennaAddModalComponent {
     // Parse Excel metadata (non-blocking) - keep old logic for compatibility
     const parsed = await this.parsePatternMeta(this.selectedFile, this.selectedFileBuffer || undefined);
     this.parsedMeta = parsed;
-    console.log('[AntennaAddModal] parsedMeta', this.parsedMeta);
-
+    
     this.syncDraftFromForm();
     this.form.markAsDirty();
     this.form.updateValueAndValidity();
@@ -343,8 +335,7 @@ export class AntennaAddModalComponent {
         sheetNamesSample: sheetNames.slice(0, 10),
       };
 
-      console.log('[AntennaAddModal][WP2][ExcelDetect]', result);
-      return result;
+            return result;
 
     } catch (err) {
       console.warn('[AntennaAddModal][WP2] excel parse failed', err);
@@ -391,8 +382,7 @@ export class AntennaAddModalComponent {
       }
     };
 
-    console.log('[AntennaAddModal][WP3][Mismatch]', this.fileMismatch);
-  }
+      }
 
   /**
    * WP4: Apply auto-fix from detected Excel data to draft
@@ -495,29 +485,20 @@ private buildPayload(): AntennaUpsertDraft {
   get f() { return this.form.controls; }
 
   onBackdropClick(): void {
-    console.log('[AntennaAddModal] backdrop clicked (blocked)');
-    // 依你規格：不允許點背景關閉
+        // 依你規格：不允許點背景關閉
   }
 
   onClose(): void {
-    console.log('[AntennaAddModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[AntennaAddModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   async onConfirm(): Promise<void> {
     console.time('[Add] total');
-    console.log('[AntennaAddModal] onConfirm ENTER', {
-      formValid: this.form?.valid,
-      selectedFile: !!this.selectedFile,
-      fileValidated: this.fileValidated,
-      hasFileMismatch: this.hasFileMismatch,
-    });
-
+    
     try {
       console.timeLog('[Add] total', 'step: enter');
 
@@ -581,8 +562,7 @@ private buildPayload(): AntennaUpsertDraft {
 
       const draft = this.buildPayload();
       const file = this.selectedFile;
-      console.log('[AntennaAddModal] confirm clicked - sha256sum=', sha256sum);
-      this.confirm.emit({ draft, file, sha256sum });
+            this.confirm.emit({ draft, file, sha256sum });
       console.timeLog('[Add] total', 'step: confirm emitted');
     } finally {
       console.timeEnd('[Add] total');
@@ -601,8 +581,7 @@ private buildPayload(): AntennaUpsertDraft {
     a.click();
     a.remove();
 
-    console.log('[AntennaAddModal] template download clicked');
-  }
+      }
 
   private readonly NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 

@@ -88,11 +88,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   private refreshProfiles(): void {
     const risID = Number(this.risID);
 
-    console.log('[RisConfigManageModal][DBG] refreshProfiles ENTER', {
-      risID,
-      risName: this.risName
-    });
-
+    
     if (!Number.isFinite(risID) || risID <= 0) {
       this.isLoading = false;
       this.errorMsg = '找不到 RIS ID（risID 無效），請關閉後重開再試。';
@@ -108,11 +104,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
       .pipe(take(1))
       .subscribe({
         next: (profiles: any[]) => {
-          console.log('[RisConfigManageModal][DBG] profiles raw', {
-            count: Array.isArray(profiles) ? profiles.length : -1,
-            sample: Array.isArray(profiles) && profiles.length ? profiles[0] : null,
-          });
-
+          
           const list = Array.isArray(profiles) ? profiles : [];
           this.rows = list.map((p: any) => ({
             profileID: Number(p.profileID ?? p.profileId ?? 0),
@@ -142,8 +134,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   }
 
   onView(row: RisProfileListRow): void {
-    console.log('[RisConfigManageModal] view pattern clicked', row);
-
+    
     const risID = Number((this.risID || (row as any)?.risID) ?? 0);
     if (!Number.isFinite(risID) || risID <= 0) {
       this.alertService.error('查看失敗：找不到 risID');
@@ -166,8 +157,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   }
 
   closePattern(): void {
-    console.log('[RisConfigManageModal] close pattern modal');
-    this.patternOpen = false;
+        this.patternOpen = false;
     this.patternTarget = null;
   }
 
@@ -177,8 +167,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
 
   onEdit(row: any): void {
     if (!this.isCustom) return;
-    console.log('[RisConfigManageModal] edit clicked -> open config edit modal', row);
-
+    
     this.openConfigEdit(row);
   }
 
@@ -219,32 +208,24 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
 
   openConfigAdd(): void {
     if (!this.isCustom) return;
-    console.log('[RisConfigManageModal] add clicked -> open config add modal');
-    this.configAddOpen = true;
+        this.configAddOpen = true;
   }
 
   closeConfigAdd(): void {
-    console.log('[RisConfigManageModal] close config add modal');
-    this.configAddOpen = false;
+        this.configAddOpen = false;
   }
 
   openConfigEdit(row: RisProfileListRow): void {
     if (!this.isCustom) return;
 
-    console.log('[RisConfigManageModal] edit clicked -> open config edit modal', row);
-
+    
     this.configEditTarget = row;
     this.configEditOpen = true;
 
-    console.log('[RisConfigManageModal] edit modal state', {
-      configEditOpen: this.configEditOpen,
-      configEditTarget: !!this.configEditTarget,
-    });
-  }
+      }
 
   closeConfigEdit(): void {
-    console.log('[RisConfigManageModal] close config edit modal');
-
+    
     this.configEditOpen = false;
     this.configEditTarget = null;
   }
@@ -254,8 +235,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   }
 
   onConfigAddConfirm(payload: any): void {
-    console.log('[RisConfigManageModal] config add confirm received (API)', payload);
-
+    
     const rid = Number(this.risID);
     if (!Number.isFinite(rid) || rid <= 0) {
       this.alertService.error('新增失敗：risID 無效');
@@ -280,8 +260,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   }
 
   onConfigEditConfirm(payload: any): void {
-    console.log('[RisConfigManageModal] config edit confirm received (API)', payload);
-
+    
     const rid = Number(this.risID);
     if (!Number.isFinite(rid) || rid <= 0) {
       this.alertService.error('更新失敗：risID 無效');

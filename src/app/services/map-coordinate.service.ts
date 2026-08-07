@@ -55,11 +55,7 @@ export class MapCoordinateService {
     this._committedRefPoint = { ...this.refPoint };
     this._committedBBox = bbox ? { ...bbox } : null;
 
-    console.log('[Phase4][Coord] anchor committed', {
-      refPoint: this._committedRefPoint,
-      bbox: this._committedBBox,
-    });
-  }
+      }
 
   /** 設定最後一次 BBox（給貼圖/對齊用） */
   setLastBBox(bbox: { south: number; west: number; north: number; east: number }) {

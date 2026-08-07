@@ -59,9 +59,7 @@ export class ObstacleSerializerBuilder {
     const previewWireFirst3 = tuples
       .slice(0, 3)
       .map((tuple) => this.stringifyTuple(tuple));
-    console.log('[Obstacle][Final][TupleCount]', tuples.length);
-    console.log('[Obstacle][Final][Preview]', previewWireFirst3);
-
+        
     if (mode === 'json_array') {
       return JSON.stringify(tuples);
     }
@@ -106,17 +104,7 @@ export class ObstacleSerializerBuilder {
       Array.isArray(item)
     );
 
-    console.log('[Phase9][ObstacleSerializer][building-tuple-verify]', {
-      buildingRowsInput: (input.buildingRows ?? []).length,
-      buildingRowsSerialized: buildingRowTuples.length,
-      buildingMeshesInput: (input.buildingMeshes ?? []).length,
-      buildingMeshesSerialized: buildingMeshTuples.length,
-      buildingRowIdsTop3: (input.buildingRows ?? []).slice(0, 3).map((r) => r?.id ?? '(no-id)'),
-      buildingMeshNamesTop3: (input.buildingMeshes ?? [])
-        .slice(0, 3)
-        .map((m) => m?.name ?? '(unnamed-building)'),
-    });
-
+    
     const mergedTuples: ObstacleTuple[] = [
       ...basicTuples,
       ...landscapeTuples,
@@ -126,31 +114,10 @@ export class ObstacleSerializerBuilder {
 
     const totalObstacleTupleCount = mergedTuples.length;
 
-    console.log('[ObstacleSerializer][merge-layer][serialize]', {
-      layer: 'ObstacleSerializerBuilder.serialize',
-      basicTupleCount: basicTuples.length,
-      landscapeTupleCount: landscapeTuples.length,
-      buildingRowTupleCount: buildingRowTuples.length,
-      buildingMeshTupleCount: buildingMeshTuples.length,
-      mergedTupleCount: totalObstacleTupleCount,
-    });
-
-    console.log('[Phase3][ObstacleSerializer][merged-total]', {
-      mergeLayer: 'ObstacleSerializerBuilder.serialize',
-      order: 'basic → landscape → buildingRows → buildingMeshes',
-      basicTupleCount: basicTuples.length,
-      landscapeTupleCount: landscapeTuples.length,
-      buildingRowTupleCount: buildingRowTuples.length,
-      buildingMeshTupleCount: buildingMeshTuples.length,
-      totalObstacleTupleCount,
-    });
-
+    
+    
     const allBuildingTuples = [...buildingRowTuples, ...buildingMeshTuples];
-    console.log('[Building][Obstacle][TuplePreview]', {
-      count: allBuildingTuples.length,
-      preview: allBuildingTuples.slice(0, 3).map(t => this.stringifyTuple(t)),
-    });
-
+    
     return mergedTuples;
   }
 
@@ -221,18 +188,7 @@ export class ObstacleSerializerBuilder {
   }
 
   private logBuildingRectPayload(rowId: string, tuple: ObstacleTuple): void {
-    console.log('[BuildingRect][Payload]', {
-      rowId,
-      x: tuple[0],
-      y: tuple[1],
-      width: tuple[3],
-      length: tuple[4],
-      angle: tuple[6],
-      height: tuple[5],
-      shape: tuple[8],
-      material: tuple[7],
-    });
-  }
+      }
 
   private isFiniteXYZ(x: number | null, y: number | null, z: number | null): boolean {
     return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);

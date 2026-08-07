@@ -343,10 +343,7 @@ export class FieldDomainStoreService {
   }
 
   addSubfield(data: SubfieldRowInput): SubfieldRow {
-    console.log('[SUBFIELD_ADD_SERVICE_ENTER][v1]', {
-      currentSubfields: this.snapshot?.subfields ?? [],
-    });
-    const subfieldID = this.takeNextSubfieldNumericId();
+        const subfieldID = this.takeNextSubfieldNumericId();
     const id = `subf_${subfieldID}`;
 
     const newRow: SubfieldRow = {
@@ -361,11 +358,7 @@ export class FieldDomainStoreService {
     };
 
     this.setState(next);
-    console.log('[SUBFIELD_ADD_SERVICE_DONE][v1]', {
-      nextSubfields: this.snapshot?.subfields ?? [],
-    });
-    console.log('[SUBFIELD_STORE_WRITE]', this, this.snapshot.subfields);
-    return newRow;
+            return newRow;
   }
 
   restoreSubfield(row: SubfieldRow): SubfieldRow {

@@ -36,20 +36,7 @@ export class SimulationApiService {
     const body = JSON.stringify(normalizedPayload);
     const headers = this.buildHeaders();
 
-    console.log('[SIM_API_PHASE2][simulation][request]', {
-      url,
-      taskId: normalizedPayload['taskId'],
-      sessionId: normalizedPayload['sessionId'],
-      regionalDivisionCount: Array.isArray((normalizedPayload['field'] as any)?.regionalDivision)
-        ? ((normalizedPayload['field'] as any).regionalDivision as any[]).length
-        : 0,
-      subfieldListCount: Array.isArray((normalizedPayload['field'] as any)?.subfieldList)
-        ? ((normalizedPayload['field'] as any).subfieldList as any[]).length
-        : 0,
-      algorithm: normalizedPayload['algorithm'],
-      bodyIsString: typeof body === 'string',
-    });
-
+    
     return this.http
       .post(url, body, {
         headers,
@@ -58,11 +45,7 @@ export class SimulationApiService {
       })
       .pipe(
         tap((resp: HttpResponse<string>) => {
-          console.log('[SIM_API_PHASE2][simulation][response]', {
-            status: resp.status,
-            ok: resp.ok,
-          });
-        })
+                  })
       );
   }
 

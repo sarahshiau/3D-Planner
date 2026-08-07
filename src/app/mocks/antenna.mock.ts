@@ -9,6 +9,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: 'ITRI',
     band: [410, 7125],
     protocol: '5G',
+    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -32,6 +33,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: 'ITRI',
     band: [24250, 71000],
     protocol: '5G',
+    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -48,6 +50,55 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     ],
   },
   {
+    antennaID: 3,
+    antennaType: 'Omnidirectional',
+    antennaName: 'ITRI_omnidirectional_antenna_WiFi_2.4G',
+    model: 'ITRI_WIFI_24',
+    manufacturer: 'ITRI',
+    band: [2400, 2500],
+    protocol: 'Wi-Fi',
+    property: 'default',
+    user: 'default',
+    availableFrequencies: [
+      {
+        frequency: 2412,
+        frequencyId: 3,
+        ports: [
+          {
+            portId: 3,
+            portName: 'itri_wifi_24_port',
+            portGain: 0,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    antennaID: 4,
+    antennaType: 'Omnidirectional',
+    antennaName: 'ITRI_omnidirectional_antenna_WiFi_5G',
+    model: 'ITRI_WIFI_5',
+    manufacturer: 'ITRI',
+    band: [5150, 5850],
+    protocol: 'Wi-Fi',
+    property: 'default',
+    user: 'default',
+    availableFrequencies: [
+      {
+        frequency: 5180,
+        frequencyId: 4,
+        ports: [
+          {
+            portId: 4,
+            portName: 'itri_wifi_5_port',
+            portGain: 0,
+          },
+        ],
+      },
+    ],
+  },
+
+  {
     antennaID: 12,
     antennaType: 'Directional',
     antennaName: 'test_problem',
@@ -55,6 +106,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: '123',
     band: [4850, 4850],
     protocol: '5G',
+    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -119,6 +171,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: 'sdf',
     band: [1500, 60000],
     protocol: '5G',
+    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -142,6 +195,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: 'dafs',
     band: [4850, 4850],
     protocol: 'Wi-Fi',
+    property: 'default',
     user: 'default',
     availableFrequencies: [
       {
@@ -180,6 +234,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: '000',
     band: [4850, 4850],
     protocol: '5G',
+    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -218,6 +273,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: '000',
     band: [4850, 4850],
     protocol: '5G',
+    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {
@@ -256,6 +312,7 @@ export const MOCK_ANTENNAS: AntennaApiDto[] = [
     manufacturer: '000',
     band: [4500, 5445],
     protocol: '5G',
+    property: 'customized',
     user: 'boway',
     availableFrequencies: [
       {

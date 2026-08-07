@@ -765,6 +765,8 @@
 <app-existing-bs-settings-modal
   [visible]="existingBsSettingsOpen"
   [row]="existingBsSettingsTarget"
+  [wifiBand]="fieldSettingsState.wifiBand"
+  [fiveGBand]="fieldSettingsState.band"
   [zIndexBase]="4000"
   (close)="closeExistingBsSettings()"
   (confirm)="onConfirmExistingBsSettings($event)">

@@ -293,7 +293,7 @@
               <option [ngValue]="null" disabled>
                 {{ loadingAntennaOptions ? '載入中...' : '請選擇天線' }}
               </option>
-              <option *ngFor="let opt of antennaOptions" [ngValue]="opt.id">
+              <option *ngFor="let opt of filteredAntennaOptions" [ngValue]="opt.id">
                 {{ opt.name }}
               </option>
             </select>

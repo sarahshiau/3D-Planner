@@ -107,11 +107,7 @@ export class MapGeneratorService {
   generateBuildings(scene: Scene, data: any, bbox?: BBox): Mesh[] {
 
     // [2D2U4WJ6][Stage2-D0] ✅ generateBuildings 入口：確認當下 refPoint（必須等於 bbox center）
-    console.log('[2D2U4WJ6][Stage2-D0][GenerateEnter]', {
-      refPointNow: this.coord.refPoint,
-      elements: data?.elements?.length ?? 0,
-    });
-
+    
     const meshes: Mesh[] = [];
 
     const groundClipRect = bbox ? this.buildSceneClipRectFromBBox(bbox) : null;
@@ -147,20 +143,10 @@ export class MapGeneratorService {
       // 如果 bbox 是你畫框那個：它在 MapTestComponent 裡，不在 service。
       // 所以這裡只先印 raw 範圍，待會在 component 端用 bbox 對照也可。
       // 若你想在 service 端直接比較 bbox，需把 bbox 傳進 generateBuildings。
-      console.log('[2D2U4WJ6][Stage2-C][RawLatLonExtents]', {
-        osmId,
-        raw: { minLat: rawMinLat, maxLat: rawMaxLat, minLon: rawMinLon, maxLon: rawMaxLon },
-        refPointNow: this.coord.refPoint,
-        note: 'If lat≈121 or lon≈25 then swapped. If extents are far from bbox area, Overpass data or bbox mismatch.',
-      });
-
+      
       // 3) lat/lon -> local Vector3（以 MapCoordinateService 的中心點為基準）
       const disableMirror = (window as any).__dbgDisableBuildingMirror === true;
-      if ((meshes.length === 0) && bbox) {
-        // 每次 generateBuildings 進來時打一筆模式 log（一次即可）
-        console.log('[DBG][BuildingMirrorMode]', { disableMirror });
-      }
-
+      
       const shape = (w.geometry as any[])
         .map((p) => this.coord.convertToVector3(p.lat, p.lon))
         .map((v) => {
@@ -183,17 +169,7 @@ export class MapGeneratorService {
         const u = (p0.lon - bbox.west) / (bbox.east - bbox.west);
         const v = (bbox.north - p0.lat) / (bbox.north - bbox.south);
 
-        console.log('[DBG][BuildingPointAlign]', {
-          osmId,
-          lat: p0.lat,
-          lon: p0.lon,
-          uv: { u, v },
-          rawLocalFromCoord: { x: rawLocal.x, z: rawLocal.z },
-          finalLocalForMesh: { x: finalLocalForMesh.x, z: finalLocalForMesh.z },
-          disableMirror,
-          refPointNow: this.coord.refPoint,
-        });
-      }
+              }
 
       let cleaned = this.removeDuplicateClosingPoint(shape);
       if (cleaned.length < 3) continue;
@@ -237,16 +213,7 @@ export class MapGeneratorService {
       };
 
       // 只印少量，避免洗版：例如每 30 棟印一次
-      if ((meshes.length % 30) === 0) {
-        console.log('[2D2U4WJ6][Stage2-D][LocalXZExtents]', {
-          osmId,
-          local: { minX, maxX, minZ, maxZ, w: maxX - minX, h: maxZ - minZ },
-          refPointNow: this.coord.refPoint,
-          samplePoint0: cleaned[0] ? { x: cleaned[0].x, z: cleaned[0].z } : null,
-          note: 'If local values are huge (thousands+) while bbox is ~100m, refPoint timing or conversion mismatch. If Z sign seems inverted vs ground, consider z = -mercY delta in MapCoordinateService.',
-        });
-      }
-
+      
       // 4) ExtrudePolygon：depth 沿 +Y 擠出（高度）
       const mesh = MeshBuilder.ExtrudePolygon(
         `building_${osmId}`,
@@ -290,16 +257,7 @@ export class MapGeneratorService {
         angle: footprintRect?.angle ?? null,
       };
 
-      if (footprintRect) {
-        console.log('[BuildingRect][FootprintRect]', {
-          osmId,
-          width: footprintRect.width,
-          length: footprintRect.length,
-          angle: footprintRect.angle,
-          pointCount: cleaned.length,
-        });
-      }
-
+      
       mesh.computeWorldMatrix(true);
       const srcBb = mesh.getBoundingInfo().boundingBox;
       const srcWorldSize = {
@@ -310,22 +268,7 @@ export class MapGeneratorService {
         x: (srcBb.maximum?.x ?? 0) - (srcBb.minimum?.x ?? 0),
         z: (srcBb.maximum?.z ?? 0) - (srcBb.minimum?.z ?? 0),
       };
-      console.log('[BuildingRect][Source]', {
-        rowId: null,
-        osmId,
-        meshName: mesh.name,
-        worldCenter: {
-          x: srcBb.centerWorld?.x ?? null,
-          z: srcBb.centerWorld?.z ?? null,
-        },
-        bboxWorldSize: srcWorldSize,
-        bboxLocalSize: srcLocalSize,
-        meshRotationY: mesh.rotation?.y ?? 0,
-        metadataWidth: (mesh.metadata as any)?.width ?? null,
-        metadataLength: (mesh.metadata as any)?.length ?? null,
-        metadataAngle: (mesh.metadata as any)?.angle ?? null,
-      });
-
+      
       // 7) ✅ Pivot 設在底部：確保 scaling.y 調整高度時「底部固定，只往上長」
       // 原理：
       // - scaling/rotation 以 pivot 為中心
@@ -344,25 +287,7 @@ export class MapGeneratorService {
         const applyVertexMirror = (vx: Vector3) =>
           disableMirror ? new Vector3(vx.x, 0, vx.z) : new Vector3(vx.x, 0, vx.z);
 
-        console.log('[NS_PROBE][BUILD_PLACE_VERTEX]', {
-          osmId,
-          // 1–3 same sampled vertex (geom[0] → cleaned[0])
-          latLon: { lat: p0.lat, lon: p0.lon },
-          convertedWorldXZ: { x: rawLocal0.x, z: rawLocal0.z },
-          rawLocalFromCoord: { x: rawLocal0.x, z: rawLocal0.z },
-          // 4 footprint center stored on metadata; sampled vertex footprint point:
-          finalLocalForMesh: { x: finalLocalForMesh.x, z: finalLocalForMesh.z },
-          sampledVertex_finalLocalXZ: { x: v0.x, z: v0.z },
-          // 5–6
-          meshPosition: {
-            x: mesh.position.x,
-            y: mesh.position.y,
-            z: mesh.position.z,
-          },
-          disableMirrorFlag: disableMirror,
-          note: 'convertedWorldXZ === rawLocalFromCoord. sampledVertex_finalLocalXZ is first cleaned polygon point for that lat/lon.',
-        });
-
+        
         let pMinLat = geom[0];
         let pMaxLat = geom[0];
         for (const p of geom) {
@@ -375,31 +300,8 @@ export class MapGeneratorService {
           const rawNorth = this.coord.convertToVector3(pMaxLat.lat, pMaxLat.lon);
           const finalSouth = applyVertexMirror(rawSouth);
           const finalNorth = applyVertexMirror(rawNorth);
-          console.log('[NS_PROBE][BUILD_PLACE_NORTH_SOUTH_PAIR]', {
-            osmId,
-            southernVertex: {
-              latLon: { lat: pMinLat.lat, lon: pMinLat.lon },
-              rawLocalFromCoord: { x: rawSouth.x, z: rawSouth.z },
-              finalLocalForMeshZ_vertexAfterMirror: finalSouth.z,
-            },
-            northernVertex: {
-              latLon: { lat: pMaxLat.lat, lon: pMaxLat.lon },
-              rawLocalFromCoord: { x: rawNorth.x, z: rawNorth.z },
-              finalLocalForMeshZ_vertexAfterMirror: finalNorth.z,
-            },
-            latitudeOrdering_north_gt_south: pMaxLat.lat > pMinLat.lat,
-            finalLocalZOrdering_north_gt_south: finalNorth.z > finalSouth.z,
-            zOrderingMatchesLatitudeOrdering:
-              (finalNorth.z > finalSouth.z) === (pMaxLat.lat > pMinLat.lat),
-          });
-        } else {
-          console.log('[NS_PROBE][BUILD_PLACE_NORTH_SOUTH_PAIR]', {
-            osmId,
-            skipped: true,
-            reason: 'footprint lat spread ~0; pick another way or use bbox corners',
-            latSpread,
-          });
-        }
+                  } else {
+                  }
 
         mesh.computeWorldMatrix(true);
         const biW = mesh.getBoundingInfo();
@@ -460,27 +362,7 @@ export class MapGeneratorService {
           };
         }
 
-        console.log('[NS_PROBE][BUILD_WORLD_PLACE]', {
-          osmId,
-          meshPosition: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
-          meshAbsolutePosition: { x: absPos.x, y: absPos.y, z: absPos.z },
-          meshParentName: mesh.parent?.name ?? null,
-          boundingBoxMinimumWorld: { x: bbMnW.x, y: bbMnW.y, z: bbMnW.z },
-          boundingBoxMaximumWorld: { x: bbMxW.x, y: bbMxW.y, z: bbMxW.z },
-          firstVertexLocal: firstVertexLocal,
-          firstVertexWorld: firstVertexWorld,
-          footprintCentroidLocalXZ: { x: finalLocalForMesh.x, z: finalLocalForMesh.z },
-          footprintCentroidLocal_withY: footprintCentroidLocal,
-          meshBoundingBoxCenterLocal: { x: bbCenterL.x, y: bbCenterL.y, z: bbCenterL.z },
-          meshBoundingBoxCenterWorld: { x: bbCenterW.x, y: bbCenterW.y, z: bbCenterW.z },
-          footprintCentroidWorld_fromXZ_timesYlocal: {
-            x: footprintCentroidWorldVec.x,
-            y: footprintCentroidWorldVec.y,
-            z: footprintCentroidWorldVec.z,
-          },
-          floorGround: floorProbe,
-        });
-
+        
         let pMinLon = geom[0];
         let pMaxLon = geom[0];
         for (const p of geom) {
@@ -502,34 +384,8 @@ export class MapGeneratorService {
             new Vector3(finalEast.x, baseY, finalEast.z),
             wm
           );
-          console.log('[NS_PROBE][BUILD_PLACE_EAST_WEST_PAIR]', {
-            osmId,
-            westernVertex: {
-              latLon: { lat: pMinLon.lat, lon: pMinLon.lon },
-              finalLocalX_vertexAfterMirror: finalWest.x,
-            },
-            easternVertex: {
-              latLon: { lat: pMaxLon.lat, lon: pMaxLon.lon },
-              finalLocalX_vertexAfterMirror: finalEast.x,
-            },
-            longitudeOrdering_east_gt_west: pMaxLon.lon > pMinLon.lon,
-            finalLocalXOrdering_east_gt_west: finalEast.x > finalWest.x,
-            worldXOrdering_east_gt_west: wEast.x > wWest.x,
-            xOrderingMatchesLongitudeOrdering:
-              (finalEast.x > finalWest.x) === (pMaxLon.lon > pMinLon.lon),
-            worldXOrderingMatchesLongitudeOrdering:
-              (wEast.x > wWest.x) === (pMaxLon.lon > pMinLon.lon),
-            worldXWest: wWest.x,
-            worldXEast: wEast.x,
-          });
-        } else {
-          console.log('[NS_PROBE][BUILD_PLACE_EAST_WEST_PAIR]', {
-            osmId,
-            skipped: true,
-            reason: 'footprint lon spread ~0',
-            lonSpread,
-          });
-        }
+                  } else {
+                  }
 
         // --- Coordinate-frame diagnosis (no fixes): floor vs geo vs building root/pivot ---
         const diag: Record<string, unknown> = { osmId };
@@ -981,8 +837,7 @@ export class MapGeneratorService {
 
         diag.disableMirrorFlag = disableMirror;
 
-        console.log('[NS_PROBE][COORD_FRAME_DIAG]', diag);
-      }
+              }
 
       meshes.push(mesh);
     }
@@ -1000,9 +855,7 @@ export class MapGeneratorService {
         };
       }),
     };
-    console.log('[Building][FootprintSummary][JSON]');
-    console.log(JSON.stringify(footprintSummary, null, 2));
-
+        
     return meshes;
   }
 

@@ -29,8 +29,7 @@ export class EditFilePanelComponent {
 
   saveProject() {
     if (this.isSaving) return;
-    console.log('[EditFilePanel] saveProject clicked → delegating to parent via saveClick');
-    this.saveClick.emit();
+        this.saveClick.emit();
   }
 
   exportGlb(): void {
@@ -40,8 +39,7 @@ export class EditFilePanelComponent {
 
 
   addLayer() {
-    console.log('[EditFilePanel] 新增圖層');
-
+    
     // 先用最簡單可 debug 的方式：直接 append 一筆假資料
     const nextIndex = this.layers.length + 1;
     this.layers = [
@@ -49,7 +47,6 @@ export class EditFilePanelComponent {
       { name: `新圖層 ${nextIndex}`, file: `NewLayer_${nextIndex}.glb` },
     ];
   }
-
 
 
 }

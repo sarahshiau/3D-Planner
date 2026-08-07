@@ -12,15 +12,26 @@ import { take } from 'rxjs/operators';
 import {
   ExistingBsSettingsConfirmPayload,
   readExistingBsSettingsFromRow,
+  resolveAntennaTypeLabel,
 } from 'src/app/models/existing-bs-settings.helper';
 import { ExistingBsFieldRow } from 'src/app/models/field-domain.model';
 import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.helper';
 import { AntennaService } from 'src/app/services/antenna.service';
 import {
-  getWifiChannelOptions,
   resolveWifiFrequency,
   wifiFrequencyToChannel,
 } from 'src/app/utils/wifi-channel.util';
+import {
+  antennaModeToProperty,
+  ensureOptionValue,
+  getNrBandFormOptions,
+  getWifiBandFormOptions,
+  matchesAntennaNetworkKind,
+  normalizeFiveGFieldBand,
+  normalizeWifiFieldBand,
+  type SelectOptionNumber,
+  type SelectOptionString,
+} from 'src/app/utils/radio-band-options.util';
 
 export type { ExistingBsSettingsConfirmPayload };
 
@@ -32,6 +43,7 @@ export interface AntennaSelectOption {
   type: string;
   manufacturer: string;
   typeLabel: string;
+  property?: string;
 }
 
 @Component({
@@ -44,6 +56,11 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   @Input() row: ExistingBsSettingsRowLike | null = null;
   @Input() zIndexBase = 4000;
 
+  /** 場域設定 Wi-Fi 頻段：2.4GHz / 5GHz / 6GHz / 900MHz */
+  @Input() wifiBand = '5GHz';
+  /** 場域設定 5G 頻段：n78 / n79 / n257 / n258 */
+  @Input() fiveGBand = 'n78';
+
   @Input() antennaOptions: AntennaSelectOption[] = [];
   @Input() loadingAntennaOptions = false;
 
@@ -52,96 +69,22 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   form!: FormGroup;
   isWifiMode = false;
-  wifiChannelOptions: Array<{ value: number; label: string }> = [];
 
-  readonly subcarrierSpacingOptions = [
-    { value: 15, label: '15' },
-    { value: 30, label: '30' },
-    { value: 60, label: '60' },
-  ];
+  private allAntennaOptions: AntennaSelectOption[] = [];
 
-  readonly bandwidthOptions = [
-    { value: 5, label: '5' },
-    { value: 10, label: '10' },
-    { value: 15, label: '15' },
-    { value: 20, label: '20' },
-    { value: 25, label: '25' },
-    { value: 30, label: '30' },
-    { value: 40, label: '40' },
-    { value: 50, label: '50' },
-    { value: 60, label: '60' },
-    { value: 70, label: '70' },
-    { value: 80, label: '80' },
-    { value: 90, label: '90' },
-    { value: 100, label: '100' },
-  ];
+  wifiProtocolOptions: SelectOptionString[] = [];
+  wifiBandwidthOptions: SelectOptionNumber[] = [];
+  wifiChannelOptions: SelectOptionNumber[] = [];
+  wifiMimoOptions: SelectOptionNumber[] = [];
+  guardIntervalOptions: SelectOptionNumber[] = [];
+  wifiModulationOptions: SelectOptionString[] = [];
 
-  readonly layerOptions = [
-    { value: 1, label: '1' },
-    { value: 2, label: '2' },
-    { value: 3, label: '3' },
-    { value: 4, label: '4' },
-    { value: 5, label: '5' },
-    { value: 6, label: '6' },
-    { value: 7, label: '7' },
-    { value: 8, label: '8' },
-  ];
+  subcarrierSpacingOptions: SelectOptionNumber[] = [];
+  filteredBandwidthOptions: SelectOptionNumber[] = [];
+  layerOptions: SelectOptionNumber[] = [];
+  modulationOptions: SelectOptionString[] = [];
 
-  readonly modulationOptions = [
-    { value: '64QAM-table', label: '64QAM-table' },
-    { value: '256QAM-table', label: '256QAM-table' },
-  ];
-
-  readonly wifiProtocolOptions = [
-    { value: 'Wi-Fi 4', label: 'Wi-Fi 4' },
-    { value: 'Wi-Fi 5', label: 'Wi-Fi 5' },
-    { value: 'Wi-Fi 6', label: 'Wi-Fi 6' },
-    { value: 'Wi-Fi 6E', label: 'Wi-Fi 6E' },
-    { value: 'Wi-Fi 7', label: 'Wi-Fi 7' },
-    { value: 'HaLow', label: 'HaLow' },
-  ];
-
-  readonly wifiBandwidthOptions = [
-    { value: 20, label: '20' },
-    { value: 40, label: '40' },
-    { value: 80, label: '80' },
-    { value: 160, label: '160' },
-  ];
-
-  readonly wifiMimoOptions = [
-    { value: 1, label: '1' },
-    { value: 2, label: '2' },
-    { value: 3, label: '3' },
-    { value: 4, label: '4' },
-    { value: 5, label: '5' },
-    { value: 6, label: '6' },
-    { value: 7, label: '7' },
-    { value: 8, label: '8' },
-  ];
-
-  readonly guardIntervalOptions = [
-    { value: 400, label: '400' },
-    { value: 800, label: '800' },
-    { value: 1600, label: '1600' },
-    { value: 3200, label: '3200' },
-  ];
-
-  readonly wifiModulationOptions = [
-    { value: 'BPSK', label: 'BPSK' },
-    { value: 'QPSK', label: 'QPSK' },
-    { value: '16-QAM', label: '16-QAM' },
-    { value: '64-QAM', label: '64-QAM' },
-    { value: '256-QAM', label: '256-QAM' },
-    { value: '1024-QAM', label: '1024-QAM' },
-  ];
-
-  readonly bandwidthByScs: Record<number, number[]> = {
-    15: [5, 10, 15, 20, 25, 30, 40, 50],
-    30: [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100],
-    60: [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100],
-  };
-
-  filteredBandwidthOptions: Array<{ value: number; label: string }> = [];
+  filteredAntennaOptions: AntennaSelectOption[] = [];
 
   constructor(
     private readonly fb: FormBuilder,
@@ -153,7 +96,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
       centerFrequency: [3600, [Validators.required, Validators.min(1)]],
       subcarrierSpacing: [30, [Validators.required]],
-      bandwidth: [100, [Validators.required]],
+      bandwidth: [50, [Validators.required]],
 
       ulLayers: [1, [Validators.required]],
       dlLayers: [1, [Validators.required]],
@@ -161,7 +104,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       ulModulation: ['64QAM-table', [Validators.required]],
       dlModulation: ['256QAM-table', [Validators.required]],
 
-      wifiProtocol: ['Wi-Fi 4', [Validators.required]],
+      wifiProtocol: ['Wi-Fi 6', [Validators.required]],
       wifiBandwidth: [20, [Validators.required]],
       wifiChannel: [36, [Validators.required]],
       wifiMimo: [1, [Validators.required]],
@@ -182,31 +125,45 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       this.applySelectedAntenna(antennaId);
     });
 
-    this.form.get('subcarrierSpacing')?.valueChanges.subscribe((scs: number | null) => {
-      this.updateFilteredBandwidthOptions(scs);
+    this.form.get('antennaMode')?.valueChanges.subscribe(() => {
+      this.refreshFilteredAntennaOptions(true);
     });
 
-    this.form.get('wifiProtocol')?.valueChanges.subscribe((protocol: string | null) => {
-      this.updateWifiChannelOptions(protocol);
+    this.form.get('wifiProtocol')?.valueChanges.subscribe(() => {
+      if (!this.isWifiMode) return;
+      this.refreshWifiProtocolDependentOptions(true);
     });
 
-    this.updateFilteredBandwidthOptions(this.form.get('subcarrierSpacing')?.value);
-    this.updateWifiChannelOptions(this.form.get('wifiProtocol')?.value);
+    this.refreshBandDependentOptions(false);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if ((changes['visible'] || changes['row']) && this.visible && this.row) {
+    const bandInputsChanged = !!(changes['wifiBand'] || changes['fiveGBand']);
+    const rowOrVisibleChanged = !!(changes['visible'] || changes['row']);
+
+    if ((rowOrVisibleChanged || bandInputsChanged) && this.visible && this.row) {
       this.isWifiMode = isWifiExistingBsProtocol(this.row.protocol);
       this.patchFormFromRow(this.row);
+    } else if (bandInputsChanged && this.visible) {
+      this.refreshBandDependentOptions(true);
     }
 
-    if (changes['visible'] && this.visible && this.antennaOptions.length === 0) {
-      this.loadAntennaOptions();
+    if (changes['visible'] && this.visible) {
+      // 每次開啟都確保選項就緒；已快取則重套用選中項，避免時序造成類型／製造商空白
+      if (this.allAntennaOptions.length === 0) {
+        this.loadAntennaOptions();
+      } else {
+        this.refreshFilteredAntennaOptions(false);
+        this.applySelectedAntenna(this.form.get('antennaId')?.value ?? null);
+      }
     }
 
     if (changes['antennaOptions'] && this.visible) {
-      const antennaId = this.form.get('antennaId')?.value ?? null;
-      this.applySelectedAntenna(antennaId);
+      if (this.antennaOptions.length > 0) {
+        this.allAntennaOptions = [...this.antennaOptions];
+      }
+      this.refreshFilteredAntennaOptions(false);
+      this.applySelectedAntenna(this.form.get('antennaId')?.value ?? null);
     }
   }
 
@@ -241,6 +198,8 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       antennaName: raw.antennaName ?? '',
       antennaTypeLabel: raw.antennaTypeLabel ?? '',
       manufacturer: raw.manufacturer ?? '',
+      wifiBand: normalizeWifiFieldBand(this.wifiBand),
+      fiveGBand: normalizeFiveGFieldBand(this.fiveGBand),
     };
 
     if (this.isWifiMode) {
@@ -265,48 +224,33 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   private loadAntennaOptions(): void {
     this.loadingAntennaOptions = true;
+    const preferredId = this.form.get('antennaId')?.value ?? null;
 
     this.antennaService
       .getAntennas()
       .pipe(take(1))
       .subscribe({
         next: (rows) => {
-          this.antennaOptions = rows.map((row) => ({
+          this.allAntennaOptions = rows.map((row) => ({
             id: Number(row.id),
             name: row.name,
             type: row.type,
-            manufacturer: row.vendor,
-            typeLabel: this.mapAntennaTypeLabel(row.type),
+            manufacturer: String(row.vendor ?? (row as any).manufacturer ?? ''),
+            typeLabel: resolveAntennaTypeLabel(row.type),
+            property: row.property,
           }));
-
+          this.antennaOptions = this.allAntennaOptions;
           this.loadingAntennaOptions = false;
-
-          const currentAntennaId = this.form.get('antennaId')?.value;
-          if ((currentAntennaId == null || currentAntennaId === '') && this.antennaOptions.length > 0) {
-            const first = this.antennaOptions[0];
-            this.form.patchValue(
-              {
-                antennaId: first.id,
-                antennaName: first.name,
-                antennaTypeLabel: first.typeLabel,
-                manufacturer: first.manufacturer,
-              },
-              { emitEvent: false }
-            );
-          }
+          // 選項剛到時優先保留表單／row 既有 antennaId；無效才回退第一筆
+          this.refreshFilteredAntennaOptions(true);
+          const idAfter = this.form.get('antennaId')?.value ?? preferredId;
+          this.applySelectedAntenna(idAfter != null ? Number(idAfter) : null);
         },
         error: (err) => {
           console.error('[ExistingBsSettings] failed to load antenna options', err);
           this.loadingAntennaOptions = false;
         },
       });
-  }
-
-  private mapAntennaTypeLabel(type: string): string {
-    const normalized = (type || '').toLowerCase();
-    if (normalized === 'omnidirectional') return '全向';
-    if (normalized === 'directional') return '指向';
-    return type || '-';
   }
 
   private patchFormFromRow(row: ExistingBsSettingsRowLike): void {
@@ -324,12 +268,12 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
         manufacturer: values.manufacturer,
         centerFrequency: values.centerFrequency ?? 3600,
         subcarrierSpacing: values.subcarrierSpacing ?? 30,
-        bandwidth: values.bandwidth ?? 100,
+        bandwidth: values.bandwidth ?? 50,
         ulLayers: values.ulLayers ?? 1,
         dlLayers: values.dlLayers ?? 1,
         ulModulation: values.ulModulation ?? '64QAM-table',
         dlModulation: values.dlModulation ?? '256QAM-table',
-        wifiProtocol: values.wifiProtocol ?? 'Wi-Fi 4',
+        wifiProtocol: values.wifiProtocol ?? 'Wi-Fi 6',
         wifiBandwidth: values.wifiBandwidth ?? 20,
         wifiChannel: values.wifiChannel ?? 36,
         wifiMimo: values.wifiMimo ?? 1,
@@ -339,8 +283,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       { emitEvent: false }
     );
 
-    this.updateFilteredBandwidthOptions(this.form.get('subcarrierSpacing')?.value);
-    this.updateWifiChannelOptions(this.form.get('wifiProtocol')?.value);
+    this.refreshBandDependentOptions(true);
 
     const currentChannel = Number(this.form.get('wifiChannel')?.value);
     if (
@@ -348,77 +291,187 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       this.wifiChannelOptions.length > 0 &&
       !this.wifiChannelOptions.some((opt) => opt.value === currentChannel)
     ) {
-      const freq = resolveWifiFrequency(currentChannel);
-      const fallback = wifiFrequencyToChannel(freq) ?? this.wifiChannelOptions[0].value;
+      const freq = resolveWifiFrequency(currentChannel, 5180, this.wifiBand);
+      const fallback =
+        wifiFrequencyToChannel(freq, this.wifiBand) ?? this.wifiChannelOptions[0].value;
       this.form.patchValue({ wifiChannel: fallback }, { emitEvent: false });
     }
 
-    this.applySelectedAntenna(this.form.get('antennaId')?.value ?? null);
+    this.refreshFilteredAntennaOptions(true);
+  }
 
-    const antennaId = this.form.get('antennaId')?.value;
-    if ((antennaId == null || antennaId === '') && this.antennaOptions.length > 0) {
-      const first = this.antennaOptions[0];
+  private refreshBandDependentOptions(clampCurrentValues: boolean): void {
+    if (this.isWifiMode) {
+      const protocol = this.form.get('wifiProtocol')?.value;
+      const wifiOpts = getWifiBandFormOptions(this.wifiBand, protocol);
+      this.wifiProtocolOptions = wifiOpts.protocols;
+      this.applyWifiDependentOptionLists(wifiOpts);
+
+      if (clampCurrentValues) {
+        this.form.patchValue(
+          {
+            wifiProtocol: ensureOptionValue(
+              this.form.get('wifiProtocol')?.value,
+              this.wifiProtocolOptions
+            ),
+          },
+          { emitEvent: false }
+        );
+        // 協定校正後再依最終協定刷新相依選項
+        this.refreshWifiProtocolDependentOptions(true);
+      }
+      return;
+    }
+
+    const nrOpts = getNrBandFormOptions(this.fiveGBand);
+    this.subcarrierSpacingOptions = nrOpts.subcarrierSpacings;
+    this.filteredBandwidthOptions = nrOpts.bandwidths;
+    this.layerOptions = nrOpts.layers;
+    this.modulationOptions = nrOpts.modulations;
+
+    if (clampCurrentValues) {
       this.form.patchValue(
         {
-          antennaId: first.id,
-          antennaName: first.name,
-          antennaTypeLabel: first.typeLabel,
-          manufacturer: first.manufacturer,
+          subcarrierSpacing: ensureOptionValue(
+            Number(this.form.get('subcarrierSpacing')?.value),
+            this.subcarrierSpacingOptions
+          ),
+          bandwidth: ensureOptionValue(
+            Number(this.form.get('bandwidth')?.value),
+            this.filteredBandwidthOptions
+          ),
+          ulLayers: ensureOptionValue(
+            Number(this.form.get('ulLayers')?.value),
+            this.layerOptions
+          ),
+          dlLayers: ensureOptionValue(
+            Number(this.form.get('dlLayers')?.value),
+            this.layerOptions
+          ),
+          ulModulation: ensureOptionValue(
+            this.form.get('ulModulation')?.value,
+            this.modulationOptions
+          ),
+          dlModulation: ensureOptionValue(
+            this.form.get('dlModulation')?.value,
+            this.modulationOptions
+          ),
         },
         { emitEvent: false }
       );
     }
   }
 
-  private applySelectedAntenna(antennaId: number | null): void {
-    if (antennaId == null) {
-      this.form.patchValue(
-        {
-          antennaName: '',
-          antennaTypeLabel: '',
-          manufacturer: '',
-        },
-        { emitEvent: false }
-      );
-      return;
-    }
+  private refreshWifiProtocolDependentOptions(clampCurrentValues: boolean): void {
+    const wifiOpts = getWifiBandFormOptions(
+      this.wifiBand,
+      this.form.get('wifiProtocol')?.value
+    );
+    this.applyWifiDependentOptionLists(wifiOpts);
 
-    const selected = this.antennaOptions.find((item) => item.id === Number(antennaId));
-    if (!selected) return;
+    if (!clampCurrentValues) return;
 
     this.form.patchValue(
       {
-        antennaName: selected.name,
-        antennaTypeLabel: selected.typeLabel,
-        manufacturer: selected.manufacturer,
+        wifiBandwidth: ensureOptionValue(
+          Number(this.form.get('wifiBandwidth')?.value),
+          this.wifiBandwidthOptions
+        ),
+        wifiChannel: ensureOptionValue(
+          Number(this.form.get('wifiChannel')?.value),
+          this.wifiChannelOptions
+        ),
+        wifiMimo: ensureOptionValue(
+          Number(this.form.get('wifiMimo')?.value),
+          this.wifiMimoOptions
+        ),
+        guardInterval: ensureOptionValue(
+          Number(this.form.get('guardInterval')?.value),
+          this.guardIntervalOptions
+        ),
+        wifiModulation: ensureOptionValue(
+          this.form.get('wifiModulation')?.value,
+          this.wifiModulationOptions
+        ),
       },
       { emitEvent: false }
     );
   }
 
-  private updateFilteredBandwidthOptions(scs: number | null | undefined): void {
-    const allowed = this.bandwidthByScs[Number(scs)] ?? [];
-    this.filteredBandwidthOptions = allowed.map((v) => ({ value: v, label: String(v) }));
-
-    const currentBw = Number(this.form.get('bandwidth')?.value);
-    const isValid = allowed.includes(currentBw);
-
-    if (!isValid && allowed.length > 0) {
-      this.form.patchValue({ bandwidth: allowed[0] }, { emitEvent: false });
-    }
+  private applyWifiDependentOptionLists(
+    wifiOpts: ReturnType<typeof getWifiBandFormOptions>
+  ): void {
+    this.wifiBandwidthOptions = wifiOpts.bandwidths;
+    this.wifiChannelOptions = wifiOpts.channels;
+    this.wifiMimoOptions = wifiOpts.spatialStreams;
+    this.guardIntervalOptions = wifiOpts.guardIntervals;
+    this.wifiModulationOptions = wifiOpts.modulations;
   }
 
-  private updateWifiChannelOptions(protocol: string | null | undefined): void {
-    this.wifiChannelOptions = getWifiChannelOptions(protocol ?? undefined);
-    const current = Number(this.form.get('wifiChannel')?.value);
-    if (
-      this.wifiChannelOptions.length > 0 &&
-      !this.wifiChannelOptions.some((opt) => opt.value === current)
-    ) {
-      this.form.patchValue(
-        { wifiChannel: this.wifiChannelOptions[0].value },
-        { emitEvent: false }
-      );
+  private refreshFilteredAntennaOptions(resetIfInvalid: boolean): void {
+    // 選項尚未載入時不要 reset，否則會清掉 row 帶來的類型／製造商
+    if (this.allAntennaOptions.length === 0) {
+      return;
     }
+
+    const mode = String(this.form.get('antennaMode')?.value ?? 'default');
+    const targetProperty = antennaModeToProperty(mode);
+
+    this.filteredAntennaOptions = this.allAntennaOptions.filter((opt) => {
+      const property = String(opt.property ?? 'customized').trim().toLowerCase();
+      if (property !== targetProperty) return false;
+      return matchesAntennaNetworkKind(opt.name, this.isWifiMode);
+    });
+
+    const currentId = this.form.get('antennaId')?.value;
+    const stillValid = this.filteredAntennaOptions.some(
+      (opt) => Number(opt.id) === Number(currentId)
+    );
+
+    if (stillValid) {
+      this.applySelectedAntenna(Number(currentId));
+      return;
+    }
+
+    if (!resetIfInvalid) {
+      this.applySelectedAntenna(currentId ?? null);
+      return;
+    }
+
+    const first = this.filteredAntennaOptions[0] ?? null;
+    if (!first) {
+      // 過濾後無選項時保留既有顯示欄位，避免畫面被清空
+      return;
+    }
+
+    this.form.patchValue(
+      {
+        antennaId: first.id,
+        antennaName: first.name,
+        antennaTypeLabel: first.typeLabel,
+        manufacturer: first.manufacturer,
+      },
+      { emitEvent: false }
+    );
+  }
+
+  private applySelectedAntenna(antennaId: number | null): void {
+    if (antennaId == null) {
+      return;
+    }
+
+    const selected =
+      this.filteredAntennaOptions.find((item) => item.id === Number(antennaId)) ??
+      this.allAntennaOptions.find((item) => item.id === Number(antennaId));
+    if (!selected) return;
+
+    this.form.patchValue(
+      {
+        antennaName: selected.name,
+        antennaTypeLabel: selected.typeLabel || resolveAntennaTypeLabel(selected.type),
+        manufacturer: selected.manufacturer,
+      },
+      { emitEvent: false }
+    );
   }
 }

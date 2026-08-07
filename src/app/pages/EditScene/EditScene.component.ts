@@ -46,6 +46,7 @@ import {
   Material,
   VertexBuffer,
   PointerDragBehavior,
+  AssetContainer,
 } from '@babylonjs/core';
 
 import { HighlightLayer } from '@babylonjs/core/Layers/highlightLayer';
@@ -147,8 +148,10 @@ import {
   buildExistingBsSettingsPatch,
   mapApParamsToExistingBsRow,
   mapBsParamsToExistingBsRow,
+  resolveAntennaDisplayFieldsFromAntenna,
 } from 'src/app/models/existing-bs-settings.helper';
 import { normalizeBuildingObstacle } from 'src/app/utils/building-obstacle-normalize.helper';
+import { isWifiAntennaName } from 'src/app/utils/radio-band-options.util';
 
 import { ViewFilters, type ComputeEngineMode } from './components/banner/banner.component';
 import { environment } from 'src/environments/environment';
@@ -766,6 +769,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('babylonMountStageB', { static: false }) babylonMountStageBRef!: ElementRef<HTMLDivElement>;
   @ViewChild('plotlyHost', { static: false }) private plotlyHostRef?: ElementRef<HTMLDivElement>;
   @ViewChild('plotlyColorbarHost', { static: false }) plotlyColorbarHostRef?: ElementRef<HTMLElement>;
+  @ViewChild('floatingMenu', { static: false }) private floatingMenuRef?: ElementRef<HTMLDivElement>;
   @ViewChild('rightSidebarRef', { static: false }) rightSidebarRef?: any;
   @ViewChild(EditTaskPanelComponent) private editTaskPanel?: EditTaskPanelComponent;
   @ViewChild(EditFieldPanelComponent) private editFieldPanel?: EditFieldPanelComponent;
@@ -809,8 +813,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   latestPlanningSnapshot: any = null;
   onPlanningSnapshotChange(snapshot: any): void {
     this.latestPlanningSnapshot = snapshot;
-    console.log('[SIM_API_PHASE3][planningSnapshotChange][EditScene]', snapshot);
-  }
+      }
 
 
   // ===== Simulation Result =====
@@ -1956,8 +1959,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.lastSavedAt = new Date().toISOString();
-    console.log('[StoreTask] success', { action, taskId: this.storedTaskId, taskName });
-    return newTaskId;
+        return newTaskId;
   }
 
   async saveCurrentTask(action: StoreTaskAction, taskNameOverride?: string): Promise<void> {
@@ -2146,7 +2148,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         });
       }
     }
-    const listOptions = { planningMode: isPlanningMode, candidateBs: candidateBsForStore };
+    const listOptions = {
+      planningMode: isPlanningMode,
+      candidateBs: candidateBsForStore,
+      wifiBand: this.fieldSettingsState.wifiBand,
+      fiveGBand: this.fieldSettingsState.band,
+    };
 
     payload.bsList = normalizeStoreTaskBsList(
       buildStoreTaskBsListV2(cellularRows, listOptions),
@@ -2163,19 +2170,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     payload.risList = buildStoreTaskRisListV2(intelligentPanels as IntelligentPanelFieldRow[]);
     payload.ris = payload.risList.defaultRis;
-    console.log('[StoreTask][risList]', {
-      panelCount: intelligentPanels.length,
-      defaultRisCount: payload.risList.defaultRis.length,
-      panels: intelligentPanels.map((r: IntelligentPanelFieldRow) => ({
-        id: r.id,
-        risID: r.risID ?? r.risId,
-        profileID: r.profileID ?? r.profileId,
-        x: r.x,
-        y: r.y,
-        z: r.z,
-      })),
-    });
-
+    
     if (!ueRows.length) {
       payload.ueCoordinate = '';
       payload.ueRxGain = '[]';
@@ -2184,22 +2179,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const obstacles = this.resolveAllObstaclesForStoreTask();
     payload.obstacleList = this.buildStoreTaskObstacleListFromRows(obstacles);
-    console.log('[StoreTask][obstacleList]', {
-      totalRows: obstacles.length,
-      buildingRows: obstacles.filter(
-        (r: any) =>
-          r?.isBuildingObstacle === true ||
-          String(r?.shape ?? '').toLowerCase() === 'building' ||
-          String(r?.id ?? '').startsWith('building_')
-      ).length,
-      polygonRows: payload.obstacleList.filter((o: any) => Number(o?.shape) === 4).length,
-      preview: (payload.obstacleList as any[]).slice(0, 3).map((o) => ({
-        name: o?.name,
-        shape: o?.shape,
-        footprintCount: Array.isArray(o?.footprintPoints) ? o.footprintPoints.length : 0,
-      })),
-    });
-
+    
     if (
       !obstacles.length &&
       !(input?.basicField?.buildingMeshes?.length)
@@ -2261,8 +2241,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     await this.ensureIntelligentPanelsRisLibraryIds();
     const input = this.collectExecutionInputs();
     const payload = this.baseTaskPayloadBuilder.build(input);
-    console.log('[STORETASK_RESOLUTION_CHECK] heatmapGrid:', input.basicField.heatmapGrid, '-> resolution:', payload.resolution);
-    return this.prepareStoreTaskPayload(payload, input);
+        return this.prepareStoreTaskPayload(payload, input);
   }
 
   private finitePositiveId(value: unknown): number | null {
@@ -2404,20 +2383,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const hasExistingTaskId = String(this.storedTaskId ?? '').trim().length > 0;
     if (hasExistingTaskId) {
-      console.log('[AutoStoreTask][enter-edit] skipped: existing task detected', {
-        taskId: this.storedTaskId,
-      });
-      return;
+            return;
     }
 
     try {
       await this.executeStoreTask('create');
-      console.log('[AutoStoreTask][enter-edit] success', {
-        action: 'create',
-        taskId: this.storedTaskId,
-        lastSavedAt: this.lastSavedAt,
-      });
-    } catch (err) {
+          } catch (err) {
       console.error('[AutoStoreTask][enter-edit] failed', err);
     }
   }
@@ -2425,13 +2396,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     // ===== [RESULT:A-FEATURE] RightSidebar actions =====
   onRightSidebarSaveProject(): void {
     // MVP：目前只做 UI 成功提示（RightSidebar 已顯示），這裡保留 log 方便驗收
-    console.log('[EditScene] onRightSidebarSaveProject()');
-    // 未來若接 API：在此呼叫 save API，成功後再通知 sidebar 顯示成功
+        // 未來若接 API：在此呼叫 save API，成功後再通知 sidebar 顯示成功
   }
 
   async onRightSidebarExportProject(): Promise<void> {
-    console.log('[EditScene] onRightSidebarExportProject()');
-    await this.exportSceneAsGlb();
+        await this.exportSceneAsGlb();
   }
 
   isExportingGlb = false;
@@ -2456,8 +2425,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       await scene.whenReadyAsync();
       restoreMaterials = prepareSceneMaterialsForGlbExport(scene);
-      console.log('[Export] GLBAsync start', { baseName });
-      const glb = await GLTF2Export.GLBAsync(scene, baseName, {
+            const glb = await GLTF2Export.GLBAsync(scene, baseName, {
         shouldExportNode: (node: any) => this.shouldExportNode(node),
       });
 
@@ -2467,8 +2435,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       }
 
       this.downloadBlob(glbBlob, fileName);
-      console.log('[Export] GLB download ready', { file: fileName });
-      this.lastExportedGlbFileName = fileName;
+            this.lastExportedGlbFileName = fileName;
       this.alertService.success('GLB 匯出成功');
     } catch (err) {
       console.error('[Export] GLB failed', err);
@@ -2689,14 +2656,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           ? `建築物${seq ?? '—'}`
           : this.buildContextMenuDisplayId(kind, rowId, seq);
 
-    console.log('[BuildingConsume][ResolvedTarget]', {
-      rowId,
-      kind,
-      subtitle: subtitleText,
-      isBuildingObstacle: resolvedRowResult.isBuildingObstacle === true,
-      shape: resolvedRow?.shape ?? null,
-    });
-
+    
     const result: ContextMenuResolvedTarget = {
       rowId,
       kind,
@@ -2709,41 +2669,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       result.row?.id != null
         ? this.fieldDomainStore?.snapshot?.obstacles?.find((r: any) => r.id === result.row?.id) ?? null
         : null;
-    console.log('[DEBUG][ResolvedTarget]', {
-      rowId: result.row?.id ?? null,
-      shape: result.row?.shape ?? null,
-      isBuildingObstacle: result.isBuildingObstacle === true,
-      metadata: result.row?.metadata ?? null,
-      subtitle: result.displayId,
-    });
-    console.log('[DEBUG][StoreRow]', {
-      rowId: storeRow?.id ?? null,
-      shape: storeRow?.shape ?? null,
-      isBuildingObstacle: (storeRow as any)?.isBuildingObstacle ?? null,
-      metadata: (storeRow as any)?.metadata ?? null,
-    });
-    console.log('[CTX_KIND_RESOLVE]', {
-      metadataType: meta?.type ?? null,
-      metadataCategory: meta?.category ?? null,
-      itemId: meta?.itemId ?? null,
-      fieldRowId: meta?.fieldRowId ?? null,
-      resolvedKind: result.kind,
-      rowId: result.rowId,
-    });
-    console.log('[CTX_KIND_RESOLVE_DEEP]', {
-      selectedMeshName: this.selectedMesh?.name ?? null,
-      selectedMeshType: (this.selectedMesh as any)?.metadata?.type ?? null,
-      selectedMeshItemId: (this.selectedMesh as any)?.metadata?.itemId ?? null,
-      ownerName: (owner as any)?.name ?? null,
-      metadataType: meta?.type ?? null,
-      metadataCategory: meta?.category ?? null,
-      itemId: meta?.itemId ?? null,
-      fieldRowId: meta?.fieldRowId ?? null,
-      entryCategory: entry?.category ?? null,
-      resolvedKind: kind,
-      rowId,
-    });
-    return result;
+                    return result;
   }
 
   /** 從 picked mesh 往上最多 depth 層，找第一個帶有 type/category/fieldRowId/itemId 的節點並 resolve 成場景 owner */
@@ -3026,13 +2952,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const resolved = this.resolveContextMenuTarget();
     const inputSubtitle = resolved.displayId;
     const finalSubtitle = inputSubtitle;
-    console.log('[DEBUG][FinalSubtitle]', {
-      inputSubtitle,
-      finalSubtitle,
-      rowShape: resolved.row?.shape ?? null,
-      isBuildingObstacle: resolved.isBuildingObstacle === true,
-    });
-    return finalSubtitle;
+        return finalSubtitle;
   }
 
   /** Field panel 已成功依 pending 開啟 RIS/UE modal 後呼叫，清除 pending 避免殘留重複開啟 */
@@ -3306,8 +3226,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmZonePathLoss(payload: any[]): void {
-    console.log('[ZonePathLoss][confirm]', payload);
-
+    
     (payload || []).forEach((p) => {
       this.fieldDomainStore.updateZone(p.rowId, {
         pathLossModelId: p.pathLossModelId,
@@ -3342,17 +3261,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     );
     const rowIsBuildingCandidate = this.isBuildingObstacle(row, sceneTarget, owner);
 
-    console.log('[BuildingMode][OpenObjectSettings]', {
-      rowId: row?.id ?? null,
-      rowShape: row?.shape ?? null,
-      rowMetadata: rowMeta,
-      rowIsBuildingCandidate,
-      sceneTargetName: (sceneTarget as any)?.name ?? null,
-      sceneTargetMetadata: targetMeta,
-      ownerName: (owner as any)?.name ?? null,
-      ownerMetadata: ownerMeta,
-    });
-
+    
     this.objectSettingsTarget = {
       ...row,
       ...resolveObstacleMaterialFields({
@@ -3387,8 +3296,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private applyObjectSettingsPatch(payload: any, closeModal: boolean): void {
-    console.log('[ObjectSettings][apply]', { closeModal, payload });
-
+    
     const target = this.objectSettingsTarget;
     if (!target) {
       if (closeModal) this.closeObjectSettings();
@@ -3442,20 +3350,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     };
 
     if (closeModal) {
-      console.log('[ObjectSettings][updated]', {
-        rowId: payload.rowId,
-        startHeight: payload.startHeight,
-        height: payload.height,
-        width: payload.width,
-        length: payload.length,
-        angle: payload.angle,
-        shape: payload.shape,
-        color: payload.color,
-        materialId: materialFields.materialId,
-        materialName: materialFields.materialName,
-        materialDecay: patch.materialDecay,
-      });
-      this.closeObjectSettings();
+            this.closeObjectSettings();
     }
   }
 
@@ -3529,16 +3424,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   risSettingsTarget: IntelligentPanelFieldRow | null = null;
 
   openRisSettings(row: IntelligentPanelFieldRow): void {
-    console.log('[RisSettings][open]', {
-      rowId: row?.id,
-      frontendRowId: row?.id,
-      backendRisID: row?.risID ?? row?.risId ?? null,
-      profileID: row?.profileID ?? row?.profileId ?? null,
-      insHorizontal: row?.insHorizontal ?? row?.installHorizontalAngle ?? null,
-      insVertical: row?.insVertical ?? row?.installVerticalAngle ?? null,
-      position: row?.position ?? { x: row?.x, y: row?.y, z: row?.z },
-    });
-    this.risSettingsTarget = row;
+        this.risSettingsTarget = row;
     this.risSettingsOpen = true;
   }
 
@@ -3548,35 +3434,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmRisSettings(payload: any): void {
-    console.log('[RIS][REAL_CONFIRM_ENTRY]', {
-      source: 'app-intelligent-panel-settings-modal(confirm)',
-      payload,
-    });
-    console.log('[RisSettings][confirm]', payload);
-    const beforeRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === payload.rowId) as any;
-    console.log('[RIS][STORE_BEFORE_PATCH]', {
-      rowId: payload?.rowId,
-      row: beforeRow
-        ? {
-            id: beforeRow.id,
-            risID: beforeRow.risID ?? beforeRow.risId ?? null,
-            profileID: beforeRow.profileID ?? beforeRow.profileId ?? null,
-            insHorizontal: beforeRow.insHorizontal ?? beforeRow.installHorizontalAngle ?? null,
-            insVertical: beforeRow.insVertical ?? beforeRow.installVerticalAngle ?? null,
-            position: beforeRow.position ?? { x: beforeRow.x, y: beforeRow.y, z: beforeRow.z },
-          }
-        : null,
-    });
-    console.log('[RisSettings][row-before-update][store-bound]', {
-      rowId: payload?.rowId,
-      frontendRowId: beforeRow?.id ?? payload?.rowId,
-      backendRisID: beforeRow?.risID ?? beforeRow?.risId ?? null,
-      profileID: beforeRow?.profileID ?? beforeRow?.profileId ?? null,
-      insHorizontal: beforeRow?.insHorizontal ?? beforeRow?.installHorizontalAngle ?? null,
-      insVertical: beforeRow?.insVertical ?? beforeRow?.installVerticalAngle ?? null,
-      position: beforeRow?.position ?? (beforeRow ? { x: beforeRow.x, y: beforeRow.y, z: beforeRow.z } : null),
-    });
-
+            const beforeRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === payload.rowId) as any;
+        
     const risID = payload?.risId == null ? null : Number(payload.risId);
     const profileID = payload?.profileId == null ? null : Number(payload.profileId);
     const insHorizontal = Number(payload?.installHorizontalAngle ?? 0);
@@ -3593,45 +3452,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       installVerticalAngle: insVertical,
     } as any);
     const updatedRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === payload.rowId) as any;
-    console.log('[RIS][STORE_AFTER_PATCH]', {
-      rowId: payload?.rowId,
-      row: updatedRow
-        ? {
-            id: updatedRow.id,
-            risID: updatedRow.risID ?? updatedRow.risId ?? null,
-            profileID: updatedRow.profileID ?? updatedRow.profileId ?? null,
-            insHorizontal: updatedRow.insHorizontal ?? updatedRow.installHorizontalAngle ?? null,
-            insVertical: updatedRow.insVertical ?? updatedRow.installVerticalAngle ?? null,
-            position: updatedRow.position ?? { x: updatedRow.x, y: updatedRow.y, z: updatedRow.z },
-          }
-        : null,
-    });
-    console.log('[RisSettings][row-after-update][store-bound]', {
-      rowId: payload.rowId,
-      frontendRowId: updatedRow?.id ?? payload.rowId,
-      backendRisID: updatedRow?.risID ?? updatedRow?.risId ?? null,
-      profileID: updatedRow?.profileID ?? updatedRow?.profileId ?? null,
-      insHorizontal: updatedRow?.insHorizontal ?? updatedRow?.installHorizontalAngle ?? null,
-      insVertical: updatedRow?.insVertical ?? updatedRow?.installVerticalAngle ?? null,
-      row: updatedRow
-        ? {
-            id: updatedRow.id,
-            risID: updatedRow.risID ?? updatedRow.risId,
-            risId: updatedRow.risId ?? updatedRow.risID,
-            profileID: updatedRow.profileID ?? updatedRow.profileId,
-            profileId: updatedRow.profileId ?? updatedRow.profileID,
-            insHorizontal: updatedRow.insHorizontal ?? updatedRow.installHorizontalAngle,
-            insVertical: updatedRow.insVertical ?? updatedRow.installVerticalAngle,
-            installHorizontalAngle: updatedRow.installHorizontalAngle ?? updatedRow.insHorizontal,
-            installVerticalAngle: updatedRow.installVerticalAngle ?? updatedRow.insVertical,
-            position: updatedRow.position ?? { x: updatedRow.x, y: updatedRow.y, z: updatedRow.z },
-            x: updatedRow.x,
-            y: updatedRow.y,
-            z: updatedRow.z,
-          }
-        : null,
-    });
-
+        
     this.closeRisSettings();
   }
 
@@ -3647,27 +3468,23 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    console.log('[RightClickMenu] Action:', action, 'on mesh:', this.selectedMesh?.name ?? null);
-
+    
     switch (action) {
       case 'enterScaleEdit': {
         if (this.stage !== 'edit') break;
-        console.log('[CTX][GIZMO] clicked');
-
+        
         const target =
           (this.ctxMenuTargetMesh
             ? this.resolveSceneObjectOwner(this.ctxMenuTargetMesh as any) ??
               this.ctxMenuTargetMesh
             : null) ?? this.getActiveSelectedOwner();
-        console.log('[CTX][GIZMO] target=', target?.name, target?.uniqueId);
-
+        
         if (!target) {
           console.warn('[CTX][GIZMO] abort: missing ctxMenuTargetMesh');
           return;
         }
 
-        console.log('[CTX][GIZMO] entering Gizmo Mode...');
-        this.enterGizmoMode(target as AbstractMesh);
+                this.enterGizmoMode(target as AbstractMesh);
         break;
       }
       case 'delete':
@@ -3721,9 +3538,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
              null)
           : null;
 
-        console.log('[PARAM_ACTION_ENTER]', { action: 'bsParams', resolved });
-        console.log('[PARAM_ROW_RESOLVE]', { action: 'bsParams', rowId, row });
-
+                
         if (!row) {
           console.warn('[bsParams] row not found');
           return;
@@ -3743,9 +3558,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
              null)
           : null;
 
-        console.log('[PARAM_ACTION_ENTER]', { action: 'antennaParams', resolved });
-        console.log('[PARAM_ROW_RESOLVE]', { action: 'antennaParams', rowId, row });
-
+                
         if (!row) {
           console.warn('[antennaParams] row not found');
           return;
@@ -3765,28 +3578,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
              null)
           : null;
 
-        console.log('[PARAM_ACTION_ENTER]', { action: 'risParams', resolved });
-        console.log('[PARAM_ROW_RESOLVE]', { action: 'risParams', rowId, row });
-
+                
         if (!row) {
           console.warn('[risParams] row not found');
           return;
         }
 
-        console.log('[RIS][REAL_SETTINGS_ENTRY]', {
-          source: 'onMenuAction:risParams',
-          action: 'risParams',
-          resolved,
-          row: {
-            id: row.id,
-            risID: (row as any).risID ?? (row as any).risId ?? null,
-            profileID: (row as any).profileID ?? (row as any).profileId ?? null,
-            insHorizontal: (row as any).insHorizontal ?? (row as any).installHorizontalAngle ?? null,
-            insVertical: (row as any).insVertical ?? (row as any).installVerticalAngle ?? null,
-            position: (row as any).position ?? { x: (row as any).x, y: (row as any).y, z: (row as any).z },
-          },
-        });
-        this.openRisSettings(row);
+                this.openRisSettings(row);
         return;
       }
 
@@ -3795,8 +3593,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.rightPanelType = 'field';
         this.selectedContextRowId = resolved.rowId;
         this.pendingSettingsOpenAction = 'ue';
-        console.log('[CTX][OPEN_UE_SETTINGS]', resolved);
-        return;
+                return;
       }
 
       case 'zonePathLossModel': {
@@ -3829,18 +3626,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
               }
             : row;
 
-        console.log('[BuildingConsume][BeforeOpenModal]', {
-          rowId: rowForModal?.id ?? null,
-          isBuildingObstacle: rowForModal?.isBuildingObstacle === true,
-          shape: rowForModal?.shape ?? null,
-          subtitle: resolved?.displayId ?? null,
-        });
-        console.log('[DEBUG][BeforeOpenModal]', {
-          rowId: rowForModal?.id ?? null,
-          shape: rowForModal?.shape ?? null,
-          isBuildingObstacle: rowForModal?.isBuildingObstacle === true,
-        });
-
+                
         this.openObjectSettings(rowForModal);
         return;
       }
@@ -3851,10 +3637,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isMenuVisible = true; // Explicitly keep menu visible
         this.isCurrentlyRightClick = true; // Lock state to prevent accidental closure
         
-        // ✅ [POSITION] Move menu to screen center when entering properties mode
-        this.menuPosition.y = window.innerHeight / 2 - 150;
-        console.log('[RightClickMenu] Menu repositioned to center:', this.menuPosition);
-        
+        // ✅ [POSITION] Move menu to screen center when entering properties mode（並夾在螢幕／側欄內）
+        this.menuPosition = this.clampMenuPosition(
+          this.menuPosition.x,
+          window.innerHeight / 2 - 150
+        );
+        this.scheduleMenuPositionReclamp();
+                
         // ✅ [SNAPSHOT] Capture initial transform state for cancel operation (owner for GLB proxies)
         if (this.selectedMesh) {
           const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
@@ -3863,24 +3652,15 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
             rotation: transformMesh.rotation.clone(),
             scaling: transformMesh.scaling.clone(),
           };
-          console.log('[RightClickMenu] Initial transform captured:', this.initialTransform);
-        }
+                  }
         
         // Ensure Gizmo is not attached during properties view
         if (this.gizmoManager?.attachedMesh) {
-          console.log('[RightClickMenu] Properties: Clearing Gizmo for clean view');
-          this.gizmoManager.attachToMesh(null);
+                    this.gizmoManager.attachToMesh(null);
           this.phase2AttachGizmo(null);
         }
         
-        console.log('[RightClickMenu] Mode switched to Properties');
-        console.log('[RightClickMenu] Properties mode enabled for:', {
-          name: this.selectedMesh.name,
-          scaling: this.selectedMesh.scaling,
-          position: this.selectedMesh.position,
-          rotation: this.selectedMesh.rotation
-        });
-        
+                        
         // ✅ [CRITICAL FIX] Return early to keep menu visible and persistent
         // Do NOT call closeContextMenu() when entering properties mode
         return;
@@ -3912,13 +3692,91 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     document.addEventListener('mouseup', this.menuMouseUpListener);
   }
 
+  private getUiOverlayHorizontalInsets(): { left: number; right: number } {
+    const pad = 12;
+    let leftInset = pad;
+    let rightInset = window.innerWidth - pad;
+
+    const markLeft = (el: Element | null) => {
+      if (!el) return;
+      const r = (el as HTMLElement).getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) {
+        leftInset = Math.max(leftInset, r.right + pad);
+      }
+    };
+    const markRight = (el: Element | null) => {
+      if (!el) return;
+      const r = (el as HTMLElement).getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) {
+        rightInset = Math.min(rightInset, r.left - pad);
+      }
+    };
+
+    markLeft(document.querySelector('app-left-sidebar'));
+    markLeft(document.querySelector('.left-panel'));
+    markRight(document.querySelector('app-right-sidebar'));
+    markRight(document.querySelector('.right-panel'));
+    markRight(document.querySelector('.rs-result-panel'));
+    markRight(document.querySelector('.rs-result-shell .rs-result-panel'));
+
+    if (rightInset < leftInset + 80) {
+      // 面板幾乎佔滿時仍保留最小可用寬度
+      rightInset = Math.max(leftInset + 80, window.innerWidth - pad);
+    }
+    return { left: leftInset, right: rightInset };
+  }
+
+  private getScenePointerClientPosition(offsetX = 10, offsetY = 0): { x: number; y: number } {
+    const host = this.babylonHostRef?.nativeElement;
+    const rect = host?.getBoundingClientRect();
+    if (!this.scene || !rect) {
+      return { x: Math.max(0, offsetX), y: Math.max(0, offsetY) };
+    }
+    return {
+      x: rect.left + this.scene.pointerX + offsetX,
+      y: rect.top + this.scene.pointerY + offsetY,
+    };
+  }
+
+  private clampMenuPosition(x: number, y: number): { x: number; y: number } {
+    const el = this.floatingMenuRef?.nativeElement;
+    const menuW = Math.max(
+      el?.offsetWidth || 0,
+      this.isPropertiesMode ? 340 : 220
+    );
+    const menuH = Math.max(
+      el?.offsetHeight || 0,
+      this.isPropertiesMode ? 480 : 260
+    );
+    const pad = 12;
+    const insets = this.getUiOverlayHorizontalInsets();
+    const minX = insets.left;
+    const maxX = Math.max(minX, insets.right - menuW);
+    const maxY = Math.max(pad, window.innerHeight - menuH - pad);
+    return {
+      x: Math.min(Math.max(minX, x), maxX),
+      y: Math.min(Math.max(pad, y), maxY),
+    };
+  }
+
+  /** 選單顯示後依實際 DOM 尺寸再夾一次（含右側 bar 展開） */
+  private scheduleMenuPositionReclamp(): void {
+    const run = () => {
+      if (!this.isMenuVisible) return;
+      this.menuPosition = this.clampMenuPosition(this.menuPosition.x, this.menuPosition.y);
+      this.cdr.detectChanges();
+    };
+    queueMicrotask(run);
+    requestAnimationFrame(run);
+  }
+
   private onMenuMouseMove(event: MouseEvent): void {
     if (!this.isDraggingMenu) return;
     event.preventDefault();
-    this.menuPosition = {
-      x: event.clientX - this.menuDragOffset.x,
-      y: event.clientY - this.menuDragOffset.y,
-    };
+    this.menuPosition = this.clampMenuPosition(
+      event.clientX - this.menuDragOffset.x,
+      event.clientY - this.menuDragOffset.y
+    );
   }
 
   private onMenuMouseUp(event: MouseEvent): void {
@@ -3930,8 +3788,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private logCameraHeight(tag: string, camera: Camera | null | undefined): void {
     if (!camera) {
-      console.log('[CameraHeight]', { tag, camera: null });
-      return;
+            return;
     }
 
     const cameraAny = camera as any;
@@ -3945,14 +3802,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       targetY = null;
     }
 
-    console.log('[CameraHeight]', {
-      tag,
-      name: camera.name,
-      type: (camera as any)?.getClassName?.() ?? camera.constructor?.name ?? 'Camera',
-      positionY,
-      targetY,
-    });
-  }
+      }
 
   onMenuHeaderClose(event: MouseEvent): void {
     event.stopPropagation();
@@ -3968,13 +3818,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.scene) return;
     if (!this.isEditMode()) return;
 
-    console.log('[RightClickMenu] RIGHT-CLICK detected, processing...');
-
+    
     // [CRITICAL] Clear any existing Gizmo IMMEDIATELY
     if (this.gizmoManager?.attachedMesh) {
       if (!this.guardEditWrite('pointer:right-click detach gizmo')) return;
-      console.log('[RightClickMenu] Clearing existing Gizmo:', this.gizmoManager.attachedMesh.name);
-      this.gizmoManager.attachToMesh(null);
+            this.gizmoManager.attachToMesh(null);
       this.phase2AttachGizmo(null);
     }
 
@@ -3982,21 +3830,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const pickResult = this.scene.pick(this.scene.pointerX, this.scene.pointerY);
 
     // ✅ [DIAGNOSTICS] Log pick result
-    console.log('[RightClickMenu] Pick Result:', {
-      hit: pickResult.hit,
-      pickedMesh: pickResult.pickedMesh?.name ?? 'null',
-      pickedPoint: pickResult.pickedPoint?.toString() ?? 'null',
-      metadata: (pickResult.pickedMesh as any)?.metadata
-    });
-
+    
     if (pickResult.hit && pickResult.pickedMesh) {
       const meshType = (pickResult.pickedMesh as any)?.metadata?.type;
       if (meshType === 'ground' || meshType === 'floor' || pickResult.pickedMesh.name.toLowerCase().includes('ground')) {
-        console.log('[RightClickMenu] ⚠️  Ground mesh detected - ignoring right-click', {
-          meshName: pickResult.pickedMesh.name,
-          meshType
-        });
-        return;
+                return;
       }
 
       const pickedMesh = pickResult.pickedMesh as AbstractMesh;
@@ -4014,26 +3852,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       this.ctxMenuTargetMesh = owner as any;
       this.ctxMenuTargetUniqueId = owner?.uniqueId ?? null;
 
-      console.log('[CTX][OwnerOnly]', {
-        picked: pickedMesh?.name ?? null,
-        owner: owner?.name ?? null,
-        ownerUid: (owner as any)?.uniqueId ?? null,
-      });
-      this.menuPosition = {
-        x: this.scene.pointerX + 10,
-        y: this.scene.pointerY
-      };
+            const pointerClient = this.getScenePointerClientPosition(10, 0);
+      this.menuPosition = this.clampMenuPosition(pointerClient.x, pointerClient.y);
       this.isMenuVisible = true;
       this.isCurrentlyRightClick = true;
+      this.scheduleMenuPositionReclamp();
 
-      console.log('[RightClickMenu] ✅ Menu should be visible now', {
-        visible: this.isMenuVisible,
-        mesh: this.selectedMesh?.name ?? null,
-        position: this.menuPosition
-      });
-    } else {
-      console.log('[RightClickMenu] ⚠️  No mesh picked - right-click on empty space');
-      this.ctxMenuTargetMesh = null;
+          } else {
+            this.ctxMenuTargetMesh = null;
       this.ctxMenuTargetUniqueId = null;
     }
   }
@@ -4050,8 +3876,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isDraggingMenu = false;
     this.initialTransform = null; // Clear snapshot
     this.teardownMenuDragListeners();
-    console.log('[RightClickMenu] Menu closed, all state flags reset');
-  }
+      }
 
   // ===== [Selection][OwnerOnly] helpers =====
   private setSelectedSceneObject(
@@ -4065,13 +3890,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedMesh = effectiveMesh;
     this.selectedOwner = owner;
 
-    console.log('[Selection][OwnerOnly]', {
-      picked: pickedMesh?.name ?? null,
-      pickedUid: pickedMesh?.uniqueId ?? null,
-      owner: owner?.name ?? null,
-      ownerUid: (owner as any)?.uniqueId ?? null,
-    });
-  }
+      }
 
   private getActiveSelectedOwner(): TransformNode | AbstractMesh | null {
     if (this.selectedOwner) return this.selectedOwner;
@@ -4105,11 +3924,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     if (this.sceneObjectRegistry.has(rowId)) {
       this.sceneObjectRegistry.delete(rowId);
-      console.log('[Delete][Registry]', {
-        rowId,
-        action: 'deleted',
-      });
-    }
+          }
   }
 
   private removeFieldRowByRegistryEntry(
@@ -4148,12 +3963,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           break;
       }
 
-      console.log('[Delete][FieldStore]', {
-        rowId,
-        category,
-        action: 'removed',
-      });
-    } catch (err) {
+          } catch (err) {
       console.error('[Delete][FieldStore] failed', {
         rowId,
         category,
@@ -4187,12 +3997,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.fieldDomainStore.removeObserve?.(rowId);
       }
 
-      console.log('[Delete][FieldStoreFallback]', {
-        rowId,
-        type,
-        action: 'removed',
-      });
-    } catch (err) {
+          } catch (err) {
       console.error('[Delete][FieldStoreFallback] failed', {
         rowId,
         type,
@@ -4210,8 +4015,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       const attachedUid = (this.gizmoManager.attachedMesh as any)?.uniqueId ?? null;
       if (attachedUid === ownerUid) {
         this.gizmoManager.attachToMesh(null);
-        console.log('[Delete][State] gizmo detached');
-      }
+              }
     }
 
     if (this.selectedOwner?.uniqueId === ownerUid) {
@@ -4282,11 +4086,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.activeCardVM = null;
     this.updateHighlight?.();
 
-    console.log('[Delete][State]', {
-      ownerUid,
-      action: 'cleared',
-    });
-  }
+      }
 
   private deleteSceneObjectByOwner(
     target: TransformNode | AbstractMesh | null | undefined
@@ -4300,15 +4100,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const entry = this.getRegistryEntryByOwner(owner as any);
 
-    console.log('[Delete][Owner]', {
-      targetName: (target as any)?.name ?? null,
-      ownerName: (owner as any)?.name ?? null,
-      ownerUid: (owner as any)?.uniqueId ?? null,
-      rowId: entry?.rowId ?? (owner as any)?.metadata?.fieldRowId ?? null,
-      category: entry?.category ?? (owner as any)?.metadata?.category ?? null,
-      type: (owner as any)?.metadata?.type ?? null,
-    });
-
+    
     // 1) clear UI / interaction first
     this.clearOwnerInteractionState(owner as any);
 
@@ -4343,12 +4135,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         (owner as any).dispose(false, true);
       }
 
-      console.log('[Delete][Dispose]', {
-        owner: (owner as any)?.name ?? null,
-        ownerUid: (owner as any)?.uniqueId ?? null,
-        childCount: childMeshes.length,
-      });
-    } catch (err) {
+          } catch (err) {
       console.error('[Delete][Dispose] failed', err);
     }
 
@@ -4361,8 +4148,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // Purpose: Enter/exit properties editing mode
   // ==========================================
   closePropertiesMode(): void {
-    console.log('[RightClickMenu] Exiting properties mode');
-    this.isPropertiesMode = false;
+        this.isPropertiesMode = false;
     // Keep menu visible but switch back to action buttons
   }
 
@@ -4371,8 +4157,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ==========================================
   confirmChanges(): void {
     if (!this.guardEditWrite('confirmChanges')) return;
-    console.log('[RightClickMenu] Changes confirmed');
-    // Changes are already applied in real-time via updateMeshTransform
+        // Changes are already applied in real-time via updateMeshTransform
     // Just clear snapshot and close
     this.initialTransform = null;
     this.closeContextMenu();
@@ -4380,20 +4165,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   cancelChanges(): void {
     if (!this.guardEditWrite('cancelChanges')) return;
-    console.log('[RightClickMenu] Changes cancelled, restoring initial transform');
-    
+        
     if (this.selectedMesh && this.initialTransform) {
       const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
       transformMesh.position.copyFrom(this.initialTransform.position);
       transformMesh.rotation.copyFrom(this.initialTransform.rotation);
       transformMesh.scaling.copyFrom(this.initialTransform.scaling);
       
-      console.log('[RightClickMenu] Transform restored:', {
-        position: this.selectedMesh.position,
-        rotation: this.selectedMesh.rotation,
-        scaling: this.selectedMesh.scaling
-      });
-    }
+          }
     
     this.initialTransform = null;
     this.closeContextMenu();
@@ -4463,8 +4242,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (typeof ownerUid === 'number' && this.scene) {
       const ownerMesh = this.scene.getMeshByUniqueId(ownerUid);
       if (ownerMesh) {
-        console.log('[getTransformTargetMesh] Using owner mesh:', ownerMesh.name);
-        return ownerMesh;
+                return ownerMesh;
       }
     }
 
@@ -4533,6 +4311,71 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return name.includes('cylinder') || name.includes('圓柱');
   }
 
+  /** 基站／終端／RIS／景觀樹木：僅允許等比縮放 */
+  private isUniformScaleOnlyOwner(
+    owner: AbstractMesh | TransformNode | null | undefined
+  ): boolean {
+    if (!owner) return false;
+    const meta = (owner as any).metadata ?? {};
+    const t = String(meta.type ?? meta.category ?? '').toLowerCase();
+    if (
+      t === 'antenna' ||
+      t === 'terminal' ||
+      t === 'ris' ||
+      t === 'intelligentpanel' ||
+      t === 'landscape'
+    ) {
+      return true;
+    }
+    const itemId = String(meta.itemId ?? meta.shape ?? '').toLowerCase();
+    if (
+      itemId === 'antenna_1' ||
+      itemId === 'das_antenna' ||
+      itemId === 'phone' ||
+      itemId === 'ris_panel' ||
+      itemId === 'tree' ||
+      itemId === 'landscape' ||
+      itemId.includes('tree')
+    ) {
+      return true;
+    }
+    const entry = this.getRegistryEntryByOwner(owner as any);
+    const cat = String(entry?.category ?? '').toLowerCase();
+    if (
+      cat === 'existingbs' ||
+      cat === 'ue' ||
+      cat === 'ris' ||
+      cat === 'intelligentpanel'
+    ) {
+      return true;
+    }
+    // 景觀樹寫入 obstacle store，需再看 itemId／metadata
+    if (cat === 'obstacle') {
+      const shape = String(
+        entry?.itemId ?? meta.shape ?? meta.itemId ?? ''
+      ).toLowerCase();
+      if (shape === 'tree' || shape === 'landscape' || shape.includes('tree')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  isUniformScalePropertiesTarget(): boolean {
+    const owner =
+      this.getActiveSelectedOwner() ??
+      (this.selectedMesh ? this.getTransformTargetMesh(this.selectedMesh) : null);
+    return this.isUniformScaleOnlyOwner(owner as any);
+  }
+
+  private enforceUniformScaleOwner(owner: AbstractMesh): void {
+    if (!this.isUniformScaleOnlyOwner(owner)) return;
+    const s = Math.max(0.1, owner.scaling.x);
+    owner.scaling.x = s;
+    owner.scaling.y = s;
+    owner.scaling.z = s;
+  }
+
   private enforceCylinderUniformDiameter(owner: AbstractMesh): void {
     if (!this.isCylinderObstacleOwner(owner)) return;
     owner.scaling.z = owner.scaling.x;
@@ -4543,6 +4386,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const rotGizmo: any = this.gizmoManager?.gizmos?.rotationGizmo;
     const scaleGizmo: any = this.gizmoManager?.gizmos?.scaleGizmo;
     const isCylinder = this.isCylinderObstacleOwner(owner);
+    const uniformOnly = this.isUniformScaleOnlyOwner(owner);
 
     if (rotGizmo) {
       if (rotGizmo.xGizmo) rotGizmo.xGizmo.isEnabled = false;
@@ -4551,7 +4395,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     if (scaleGizmo) {
-      if (isCylinder) {
+      if (uniformOnly) {
+        if (scaleGizmo.xGizmo) scaleGizmo.xGizmo.isEnabled = false;
+        if (scaleGizmo.yGizmo) scaleGizmo.yGizmo.isEnabled = false;
+        if (scaleGizmo.zGizmo) scaleGizmo.zGizmo.isEnabled = false;
+        if (scaleGizmo.uniformScaleGizmo) scaleGizmo.uniformScaleGizmo.isEnabled = true;
+      } else if (isCylinder) {
         if (scaleGizmo.xGizmo) scaleGizmo.xGizmo.isEnabled = true;
         if (scaleGizmo.yGizmo) scaleGizmo.yGizmo.isEnabled = true;
         if (scaleGizmo.zGizmo) scaleGizmo.zGizmo.isEnabled = false;
@@ -4582,14 +4431,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       // Compensate position to align bottom to surface
       target.position.y += diff;
       
-      console.log('[alignToGround] Aligned to ground:', {
-        meshName: target.name,
-        minBoundY,
-        surfaceY,
-        diff,
-        newPositionY: target.position.y
-      });
-    } catch (error) {
+          } catch (error) {
       console.error('[alignToGround] Error aligning mesh:', error);
     }
   }
@@ -5142,17 +4984,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.applyObstacleColorToScene(newMesh, row.color);
 
-    console.log('[FieldSceneSync][Building] applied', {
-      rowId: row.id,
-      mesh: newMesh.name,
-      startHeight,
-      height: targetHeight,
-      length: row.length,
-      width: row.width,
-      angle: row.angle,
-      footprintVerts: sceneVerts.length,
-    });
-  }
+      }
 
   private beginGizmoScaleBottomPreservation(
     owner: AbstractMesh,
@@ -5219,8 +5051,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       ? this.fieldDomainStore.snapshot.obstacles.find((r) => r.id === targetMeta.fieldRowId)
       : null;
     
-    console.log('[updateMeshTransform] Updating', property, 'to', value, 'on mesh:', targetMesh.name);
-
+    
     try {
       switch (property) {
         case 'scale':
@@ -5237,29 +5068,20 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           break;
 
         case 'scaleX':
-          targetMesh.scaling.x = Math.max(0.1, value);
-          if (!targetIsBuilding) {
-            if (obstacleRow) {
-              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
-            } else {
-              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
-            }
-          }
-          break;
-
         case 'scaleY':
-          targetMesh.scaling.y = Math.max(0.1, value);
-          if (!targetIsBuilding) {
-            if (obstacleRow) {
-              this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
-            } else {
-              this.alignToGround(targetMesh, this.getObstacleGroundSurfaceY());
-            }
-          }
-          break;
-
         case 'scaleZ':
-          targetMesh.scaling.z = Math.max(0.1, value);
+          if (this.isUniformScaleOnlyOwner(targetMesh)) {
+            const uniform = Math.max(0.1, value);
+            targetMesh.scaling.x = uniform;
+            targetMesh.scaling.y = uniform;
+            targetMesh.scaling.z = uniform;
+          } else if (property === 'scaleX') {
+            targetMesh.scaling.x = Math.max(0.1, value);
+          } else if (property === 'scaleY') {
+            targetMesh.scaling.y = Math.max(0.1, value);
+          } else {
+            targetMesh.scaling.z = Math.max(0.1, value);
+          }
           if (!targetIsBuilding) {
             if (obstacleRow) {
               this.alignObstacleMeshToRowBottom(targetMesh, obstacleRow);
@@ -5280,22 +5102,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           // Convert degrees to radians
           const radX = value * (Math.PI / 180);
           targetMesh.rotation.x = radX;
-          console.log('[updateMeshTransform] Rotation X updated to:', value, 'degrees (', radX, 'radians)');
-          break;
+                    break;
 
         case 'rotationY':
           // Convert degrees to radians
           const radY = value * (Math.PI / 180);
           targetMesh.rotation.y = radY;
-          console.log('[updateMeshTransform] Rotation Y updated to:', value, 'degrees (', radY, 'radians)');
-          break;
+                    break;
 
         case 'rotationZ':
           // Convert degrees to radians
           const radZ = value * (Math.PI / 180);
           targetMesh.rotation.z = radZ;
-          console.log('[updateMeshTransform] Rotation Z updated to:', value, 'degrees (', radZ, 'radians)');
-          break;
+                    break;
       }
 
       const syncReason: 'position' | 'rotation' | 'scale' | 'manual' =
@@ -5318,8 +5137,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.isEditMode()) return;
     // ✅ [LOCK] Completely block any action when properties mode is active
     if (this.isPropertiesMode) {
-      console.log('[CanvasClick] Blocked - properties mode active');
-      return;
+            return;
     }
     
     // ✅ [TRANSACTION] Do NOT auto-close when in properties editing mode
@@ -5336,11 +5154,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.guardEditWrite('onShapeButtonClick')) return;
     // Stage gate
     if (this.stage !== 'edit') {
-      console.log('[Phase4][PlacementMode][Shape] ignored (not in edit stage)', {
-        stage: this.stage,
-        shapeId,
-      });
-      return;
+            return;
     }
 
     // Toggle: clicking the active button again cancels placement mode
@@ -5407,18 +5221,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       this.placementMode = 'obstacle';
     }
 
-    console.log('[ShapeSelect][Mode]', {
-      shapeId,
-      placementMode: this.placementMode,
-    });
-
-    console.log('[Phase4][PlacementMode][Shape]', {
-      stage: this.stage,
-      shapeId,
-      placementMode: this.placementMode,
-      pendingItemId: this.phase4PendingItemId,
-    });
-
+    
+    
     // Entering placement mode should cancel Phase 2 click-chain
     this.phase2LastClickAt = 0;
     this.phase2LastClickPickId = null;
@@ -5488,8 +5292,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const metaBlob = new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' });
     this.downloadBlob(metaBlob, `${baseName}.project.json`);
-    console.log('[Export] project json download ready', { file: `${baseName}.project.json` });
-  }
+      }
 
   // =====================
   // DEBUG Flag
@@ -5577,6 +5380,85 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.phase4PendingItemId = null;
     this.phase4SingleShot = null;
   }
+
+  private syncCommittedNetworkSettingsFromState(): void {
+    this.committedNetworkType = normalizeProjectNetworkType(this.fieldSettingsState.networkType);
+    this.committedFiveGBand = String(this.fieldSettingsState.band ?? '');
+    this.committedWifiBand = String(this.fieldSettingsState.wifiBand ?? '');
+    this.committedPathLossModel = {
+      ...(this.fieldSettingsState.defaultPathLossModel ??
+        buildDefaultPathLossModelForNetwork(this.committedNetworkType)),
+    };
+  }
+
+  private revertNetworkTypeSettingsToCommitted(): void {
+    this.fieldSettingsState.networkType = this.committedNetworkType;
+    this.fieldSettingsState.band = this.committedFiveGBand;
+    this.fieldSettingsState.wifiBand = this.committedWifiBand;
+    this.fieldSettingsState.defaultPathLossModel = { ...this.committedPathLossModel };
+    this.cdr.detectChanges();
+  }
+
+  /** 與目前網路種類不相符的既有基站／AP */
+  private collectExistingBsNotAllowedForNetwork(
+    network: ProjectNetworkType
+  ): Array<{ id: string; owner: AbstractMesh | TransformNode | null }> {
+    const allow5g = is5gPathLossEnabled(network);
+    const allowWifi = isWifiPathLossEnabled(network);
+    const rows = this.fieldDomainStore.snapshot?.existingBs ?? [];
+    const out: Array<{ id: string; owner: AbstractMesh | TransformNode | null }> = [];
+
+    for (const row of rows) {
+      const isWifi = isWifiExistingBsProtocol(row.protocol);
+      if ((isWifi && allowWifi) || (!isWifi && allow5g)) {
+        continue;
+      }
+      const owner = this.findSceneOwnerByFieldRow('existingBs', row.id);
+      out.push({ id: row.id, owner: owner as any });
+    }
+    return out;
+  }
+
+  private removeExistingBsNotAllowedForNetwork(
+    targets: Array<{ id: string; owner: AbstractMesh | TransformNode | null }>
+  ): void {
+    for (const target of targets) {
+      if (target.owner) {
+        this.deleteSceneObjectByOwner(target.owner);
+      } else {
+        this.fieldDomainStore.removeExistingBs?.(target.id);
+        this.unregisterSceneObjectByRowId(target.id);
+      }
+    }
+  }
+
+  private applyFieldNetworkTypeSideEffects(network: ProjectNetworkType): void {
+    this.cancelBsPlacementIfNotAllowedForNetwork();
+
+    // 已回到編輯頁時：只處理基站放置／清單，不要重啟結果頁 heatmap／上方工具列
+    // （否則 completeCalcResult 仍在會 flash banner + heatmap，滑鼠移動後又被 edit mode 清掉）
+    if (this.isEditMode()) {
+      return;
+    }
+
+    if (!this.isSimulationDone && !this.completeCalcResult && !this.lastCompleteCalcResult) {
+      return;
+    }
+
+    const targetProtocol = this.resultProtocolFromNetworkType(network);
+    if (!this.resultProtocolOptions.includes(targetProtocol)) {
+      return;
+    }
+
+    if (this.resultProtocol !== targetProtocol) {
+      this.onResultProtocolChange(targetProtocol);
+      return;
+    }
+
+    this.hideHeatmapTooltip();
+    this.clearHeatmapRenderCache();
+    void this.rerenderHeatmapByCurrentControls();
+  }
   
   public get visibleAntennaShapes() {
     const allowedByLicense = this.antennaShapes.filter((shape) => {
@@ -5608,8 +5490,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private guardEditWrite(op: string): boolean {
     if (this.isEditMode()) return true;
-    console.log('[ResultMode][WRITE-BLOCK]', op);
-    return false;
+        return false;
   }
 
   // ===== [B1:SIGRAY_MESH_CACHE] =====
@@ -6030,16 +5911,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const sampleItem = items[0] as Record<string, unknown> | undefined;
     const samplePoints = sampleItem ? extractRayTracingItemPaths([sampleItem])[0] : null;
 
-    console.log('[RayTracing][paths rendered]', {
-      itemCount: items.length,
-      pathCount: renderedCount,
-      meshCount: this.__rayTracingLineMeshes.length,
-      sampleApiPoint: samplePoints?.[0] ?? null,
-      sampleScenePoint: samplePoints?.[0]
-        ? this.toHistoryScenePoint(samplePoints[0])
-        : null,
-    });
-  }
+      }
 
   private async rerenderHeatmapByCurrentControlsAndSyncBanner(): Promise<void> {
     await this.requestHeatmapRerender('mode');
@@ -6059,17 +5931,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const out = this.getActiveProtocolOutput();
     const modeForLog = distributionMode;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][MODE_SOURCE]', {
-        mode: modeForLog,
-        hasSinrMap: !!out?.sinrMap,
-        hasRsrpMap: !!out?.rsrpMap,
-        hasThroughputMap: !!out?.throughputMap,
-        hasUlThroughputMap: !!out?.ulThroughputMap,
-        actualSource,
-      });
-    }
-
+    
     const rangeUnit =
       distributionMode === 'coverage'
         ? 'state'
@@ -6081,20 +5943,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
               ? 'Mbps'
               : '';
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][RANGE]', {
-        mode: modeForLog,
-        zmin,
-        zmax,
-        unit: rangeUnit || undefined,
-      });
-    }
-  }
+      }
 
   private debugHeatmapMatrix(tag: string, matrix: number[][]): void {
     if (!Array.isArray(matrix) || matrix.length === 0) {
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][MATRIX_DEBUG]', { tag, empty: true }); }
-      return;
+            return;
     }
 
     const flat = matrix.flat().filter((v) => Number.isFinite(v));
@@ -6117,26 +5970,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       : null;
     const std = variance != null ? Math.sqrt(variance) : null;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][MATRIX_DEBUG]', {
-        tag,
-        rows: matrix.length,
-        cols: matrix[0]?.length ?? 0,
-        count: flat.length,
-        min: flat.length ? sorted[0] : null,
-        max: flat.length ? sorted[sorted.length - 1] : null,
-        mean,
-        std,
-        p10: pick(0.10),
-        p50: pick(0.50),
-        p90: pick(0.90),
-        uniqueApprox: new Set(flat.map((v) => Number(v).toFixed(2))).size,
-        headRows,
-        midRows,
-        tailRows,
-      });
-    }
-  }
+      }
 
   private coverageThreshold: CoverageFilter = 'rsrp_minus_120';
   private coverageOverlayMap = new Map<string, { mesh: AbstractMesh; rsrpRep: number; sinrRep: number }>();
@@ -6150,6 +5984,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     screenX: 0,
     screenY: 0,
     tooltipKind: 'heatmap' as 'heatmap' | 'bs' | 'antenna' | 'ue',
+    ueContentKind: null as 'quality' | 'coverage' | 'strength' | 'rate' | null,
     positionX: 0,
     positionY: 0,
     positionZ: 0,
@@ -6584,8 +6419,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // }
 
   async onStartCompute(): Promise<void> {
-    console.log('[DBG] onStartCompute click');
-
+    
     if (!this.guardEditWrite('onStartCompute')) return;
 
     this.distMode = 'sinr';
@@ -6593,12 +6427,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.openComputeLoading();
 
     try {
-      console.log('[SIM_API] start runSimulationApiFlow');
-
+      
       await this.runSimulationApiFlow();
 
-      console.log('[SIM_API] flow success');
-
+      
       this.closeComputeLoading();
 
       } catch (e: any) {
@@ -6620,26 +6452,17 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private overlaySignalRaysAfterHeatmap(scene: Scene, source: string): void {
     try {
       const enable = (window as any).__enableRayOverlay !== false; // default ON
-      console.log('[SignalHeatRay][Overlay] enable?', enable, { source });
-
+      
       if (!enable) return;
 
       // Avoid stacking duplicate rays across multiple computes / batch steps
       this.clearSignalRays();
-      console.log('[SignalHeatRay][Overlay] cleared previous rays', { source });
-
+      
       const { antennas, terminals, blockers } = this.p2_collectSignalNodes(scene);
-      console.log('[SignalHeatRay][Overlay] nodes', {
-        antenna: antennas.length,
-        terminal: terminals.length,
-        blocker: blockers.length,
-        source,
-      });
-
+      
       if (antennas.length > 0 && terminals.length > 0) {
         this.p4_computeFanoutFromAntennas(scene, antennas, terminals, blockers);
-        console.log('[SignalHeatRay][Overlay] fanout called', { source });
-      } else {
+              } else {
         console.warn('[SignalHeatRay][Overlay] skip: need antenna+terminal', { source });
       }
     } catch (e) {
@@ -6665,8 +6488,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.heatmapDynTexture?.dispose();
     this.heatmapDynTexture = undefined;
 
-    console.log('[Heatmap][Legacy] disposed');
-  }
+      }
 
 // 用途：從 resultMvp.analysis.charts 取得指定 id 的圖表資料
 private getMvpChart(id: string): { title: string; unit: string; data: { label: string; value: number }[] } | null {
@@ -6744,8 +6566,7 @@ private buildLineOption(title: string, labels: string[], values: number[]): any 
 private buildStatsChartsFromMvp(): void {
   const mvp: any = this.resultService.resultMvp?.() ?? null;
   const ids = (mvp?.analysis?.charts ?? []).map((c: any) => c.id);
-  console.log('[StatsCharts] build enter', { hasMvp: !!mvp, chartIds: ids });
-
+  
   const modHist = this.getMvpChart('modulation_hist');
   const modCdf = this.getMvpChart('modulation_cdf');
   const stHist = this.getMvpChart('strength_hist');
@@ -6765,20 +6586,13 @@ private buildStatsChartsFromMvp(): void {
   this.chartOptStrengthHist = this.buildBarOption(stHist.title, stHist.data.map(d => d.label), stHist.data.map(d => d.value));
   this.chartOptStrengthCdf = this.buildLineOption(stCdf.title, stCdf.data.map(d => d.label), stCdf.data.map(d => d.value));
 
-  console.log('[StatsCharts] options ready', {
-    modHist: !!this.chartOptModHist,
-    modCdf: !!this.chartOptModCdf,
-    strHist: !!this.chartOptStrengthHist,
-    strCdf: !!this.chartOptStrengthCdf,
-  });
-}
+  }
 
 // 用途：保存 echarts 實例並在 panel 顯示/切換後強制 resize，避免空白
 private _echartsInstances: any[] = [];
 
 onChartInit(ec: any): void {
-  console.log('[ECharts] chartInit', ec);
-  this._echartsInstances.push(ec);
+    this._echartsInstances.push(ec);
 
   // 初次 init 後延遲一次 resize（確保 DOM layout 已完成）
   setTimeout(() => {
@@ -6806,27 +6620,17 @@ private clearSignalRays(): void {
   const nLegacy = this.__signalRayMeshes?.length ?? 0;
 
   if (nGreased === 0 && nLegacy === 0) {
-    console.log('[SignalHeatRay][B1.7] cleanup: no rays to dispose');
-    return;
+        return;
   }
 
   // 1) Primary: dispose GreasedLine meshes (actual rays)
   if (nGreased > 0) {
     try {
-      console.log('[SignalHeatRay][B1.7.2] cleanup snapshot', {
-        cachedGreased: this.__sigRayLineMeshes.length,
-      });
-
-      console.log('[SignalHeatRay][B1.7.3] before dispose', {
-        cachedGreased: this.__sigRayLineMeshes.length,
-      });
-
+      
+      
       this.p4_clearPreviousRay(); // already disposes + clears __sigRayLineMeshes
 
-      console.log('[SignalHeatRay][B1.7.3] after dispose', {
-        cachedGreased: this.__sigRayLineMeshes.length,
-      });
-
+      
     } catch {}
   }
 
@@ -6838,8 +6642,7 @@ private clearSignalRays(): void {
     this.__signalRayMeshes = [];
   }
 
-  console.log('[SignalHeatRay][B1.7] rays disposed', { disposedGreased: nGreased, disposedLegacy: nLegacy });
-}
+  }
 
   // ===== [SIGRAY:P2:NODE_COLLECTOR] =====
   // Purpose: Collect antennas/terminals/blockers from scene.meshes by metadata.type,
@@ -7005,12 +6808,7 @@ private p3_computeSingleLinkBudget(
   const penalties = dedupedHits.map((h: any) => Number(h.penaltyDb ?? 0));
   const penetrationLossDb = penalties.reduce((sum: number, v: number) => sum + v, 0);
 
-  console.log('[SignalHeatRay][P3] penalty check', {
-    hitCount: hits.length,
-    penalties,
-    penetrationLossDb,
-  });
-
+  
   // FSPL(dB)=32.44 + 20log10(f_MHz) + 20log10(d_km)
   const dKm = Math.max(distanceM / 1000, 0.001);
   const fsplDb = 32.44 + 20 * Math.log10(Math.max(FREQ_MHZ, 1)) + 20 * Math.log10(dKm);
@@ -7020,24 +6818,9 @@ private p3_computeSingleLinkBudget(
   // ===== [SIGRAY:P4:CALL_RENDER] =====
   this.p4_renderSingleRay(scene, from, to, rxDbm);
 
-  console.log('[SignalHeatRay][P3] link budget (A0->T0)', {
-    antennaId: antennaMesh.uniqueId,
-    terminalId: terminalMesh.uniqueId,
-    distanceM,
-    txDbm: TX_DBM,
-    freqMHz: FREQ_MHZ,
-    fsplDb,
-    penetrationLossDb,
-    hitCount: hits.length,
-    rxDbm,
-  });
-
+  
   // Optional: print first few hits to validate ordering & penalty
-  console.log('[SignalHeatRay][P3] hits summary', {
-    hitsLen: hits.length,
-    first: hits[0] ?? null,
-  });
-
+  
   if (hits.length > 0) {
     console.table(
       hits.slice(0, 10).map((h: any, idx: number) => ({
@@ -7073,20 +6856,11 @@ private p4_computeFanoutFromAntennas(
   // 清一次就好，讓多基站結果累積
   this.p4_clearPreviousRay();
 
-  console.log('[SignalHeatRay][P4.4] fanout-all start', {
-    antennaCount: antennas.length,
-    terminalCount: terminals.length,
-    blockerCount: blockers.length,
-  });
-
+  
   const before = this.__sigRayLineMeshes.length;
 
   antennas.forEach((antenna, ai) => {
-    console.log('[SignalHeatRay][P4.4] antenna start', {
-      ai,
-      antennaId: antenna.uniqueId,
-    });
-
+    
     for (let ti = 0; ti < terminals.length; ti++) {
       const t = terminals[ti];
 
@@ -7104,18 +6878,9 @@ private p4_computeFanoutFromAntennas(
     }
 
 
-    console.log('[SignalHeatRay][P4.4] antenna done', {
-      ai,
-      antennaId: antenna.uniqueId,
-      cachedLines: this.__sigRayLineMeshes.length,
-    });
-  });
+      });
 
-  console.log('[SignalHeatRay][P4.4] fanout-all done', {
-    addedThisRun: this.__sigRayLineMeshes.length - before,
-    totalCached: this.__sigRayLineMeshes.length,
-  });
-}
+  }
 
 // ===== [SIGRAY:P4:CLEAR] =====
 // Purpose: Remove previously rendered ray line (so we don't accumulate lines).
@@ -7167,8 +6932,7 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   const { bucket, label } = this.p4_mapRxToHeat(rxDbm);
   const color = this.p4_bucketToColor3(bucket);
 
-  console.log('[SignalHeatRay][P4] render', { rxDbm, bucket, label });
-
+  
 
   const points = [from, to];
   const line = CreateGreasedLine('signal_heat_ray', { points }, scene) as any;
@@ -7184,12 +6948,7 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
 
   this.__sigRayLineMeshes.push(line);
 
-  console.log('[SignalHeatRay][B1.7.2] cached line', {
-    cached: this.__sigRayLineMeshes.length,
-    meshName: line?.name,
-    meshId: line?.uniqueId,
-  });
-
+  
 }
 
   // -------------------- loading overlay --------------------
@@ -7374,28 +7133,30 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     sinrThreshold: SIMULATION_SEED_FALLBACK.sinrThreshold,
   };
 
+  /** 已確認的網路種類（切換需確認清除基站時可還原） */
+  private committedNetworkType: ProjectNetworkType = '5G';
+  private committedFiveGBand = '';
+  private committedWifiBand = '2.4GHz';
+  private committedPathLossModel: DefaultPathLossModel = buildDefaultPathLossModelForNetwork('5G');
+
   private readonly R_EARTH_META = 6378137;
 
   //---------------------左右工具欄--------------------
   // 用途：接收 LeftSidebar 的 toolChange（Edit/Result 共用），並在 charts 時生成圖表 options
   handleLeftToolChange(tool: LeftToolType): void {
-    console.log('原本的值:', this.leftToolType, '傳入的值:', tool);
-
-    console.log('左側工具切換:', tool);
-    this.leftToolType = tool; // 更新後 *ngIf / ngSwitch 才會過關
+    
+        this.leftToolType = tool; // 更新後 *ngIf / ngSwitch 才會過關
 
     // 只在打開「統計資訊」時生成（避免時序問題導致 options 永遠是 null）
     if (tool === 'charts') {
       this.buildStatsChartsFromMvp();
     }
 
-    console.log('更新後的值:', this.leftToolType);
-  }
+      }
 
 
   handleRightPanelChange(panel: RightPanelType): void {
-    console.log('右側面板切換:', panel);
-    this.rightPanelType = panel;
+        this.rightPanelType = panel;
   }
 
   // -------------------- Babylon --------------------
@@ -7592,8 +7353,7 @@ private __antennaPlaceableSeq = 0;
       for (const m of childMeshes) {
         this.attachFieldRowMetadata(m, candidateBsRow.id);
       }
-      console.log('[FieldStore][CandidateBs] added row', candidateBsRow);
-      this.registerSceneObjectForFieldRow(
+            this.registerSceneObjectForFieldRow(
         candidateBsRow.id,
         'candidateBs',
         root,
@@ -7609,16 +7369,7 @@ private __antennaPlaceableSeq = 0;
         'spawnPlaceablePinMarkerAt'
       );
 
-      console.log('[COORD][Spawn->Row]', {
-        type: 'candidate-bs',
-        scenePosition: scenePos,
-        mathPosition: {
-          x: candidateBsRow.x,
-          y: candidateBsRow.y,
-          z: candidateBsRow.z,
-        },
-      });
-      this.debugFieldStore('CandidateBs');
+            this.debugFieldStore('CandidateBs');
     } else if (markerType === 'ris_placeable') {
       const candidateRisRow = this.fieldDomainStore.addCandidateRis({
         x: mathPos.x,
@@ -7633,8 +7384,7 @@ private __antennaPlaceableSeq = 0;
       for (const m of childMeshes) {
         this.attachFieldRowMetadata(m, candidateRisRow.id);
       }
-      console.log('[FieldStore][CandidateRis] added row', candidateRisRow);
-      this.registerSceneObjectForFieldRow(
+            this.registerSceneObjectForFieldRow(
         candidateRisRow.id,
         'candidateRis',
         root,
@@ -7650,20 +7400,10 @@ private __antennaPlaceableSeq = 0;
         'spawnPlaceablePinMarkerAt'
       );
 
-      console.log('[COORD][Spawn->Row]', {
-        type: 'ris',
-        scenePosition: scenePos,
-        mathPosition: {
-          x: candidateRisRow.x,
-          y: candidateRisRow.y,
-          z: candidateRisRow.z,
-        },
-      });
-      this.debugFieldStore('CandidateRis');
+            this.debugFieldStore('CandidateRis');
     }
 
-    console.log('[PlaceablePin] spawned', { markerType, placedOn, seq, pos: root.position });
-  }
+      }
 
   // -------------------- Phase 4: Antenna GLB cache (Stage B spawn) --------------------
   // 用於快取載入後的天線模板（避免每次放置都重新 load glb）
@@ -7671,7 +7411,7 @@ private __antennaPlaceableSeq = 0;
   private isLoadingAntennaTemplate = false;
   // -------------------- Phase 4: DAS Antenna GLB cache (Stage B spawn) --------------------
   // DAS 天線模板快取（分開管理以支援多種天線類型）
-  private dasAntennaTemplateRoot: any | null = null;
+  private dasAntennaAssetContainer: AssetContainer | null = null;
   private isLoadingDasAntennaTemplate = false;
   // -------------------- Phase 4: Terminal(Phone) GLB cache (Stage B spawn) --------------------
   private terminalTemplateRoot: any | null = null;
@@ -7857,23 +7597,7 @@ private __antennaPlaceableSeq = 0;
 
     const children = owner.getChildMeshes?.(false) ?? [];
 
-    console.log('[HierarchyCheck]', {
-      tag,
-      owner: (owner as any).name ?? null,
-      ownerUid: (owner as any).uniqueId ?? null,
-      ownerType: (owner as any)?.metadata?.type ?? null,
-      childCount: children.length,
-      children: children.map((m: any) => ({
-        name: m.name,
-        uid: m.uniqueId,
-        parent: m.parent?.name ?? null,
-        parentUid: m.parent?.uniqueId ?? null,
-        type: m.metadata?.type ?? null,
-        ownerMeshUniqueId: m.metadata?.ownerMeshUniqueId ?? null,
-        fieldRowId: m.metadata?.fieldRowId ?? null,
-      })),
-    });
-  }
+      }
 
   private debugOwnerTransform(
     owner: TransformNode | AbstractMesh | null | undefined,
@@ -7889,58 +7613,11 @@ private __antennaPlaceableSeq = 0;
 
     const children = owner.getChildMeshes?.(false) ?? [];
 
-    console.log('[TransformDebug][Owner]', {
-      tag,
-      ownerName: ownerAny.name ?? null,
-      ownerUid: ownerAny.uniqueId ?? null,
-      ownerType: ownerAny.metadata?.type ?? null,
-      ownerPosition: ownerAny.position
-        ? { x: ownerAny.position.x, y: ownerAny.position.y, z: ownerAny.position.z }
-        : null,
-      ownerRotation: ownerAny.rotation
-        ? { x: ownerAny.rotation.x, y: ownerAny.rotation.y, z: ownerAny.rotation.z }
-        : null,
-      ownerScaling: ownerAny.scaling
-        ? { x: ownerAny.scaling.x, y: ownerAny.scaling.y, z: ownerAny.scaling.z }
-        : null,
-      childCount: children.length,
-    });
-
-    console.log(
-      '[TransformDebug][Children]',
-      children.map((m: any) => ({
-        name: m.name,
-        uid: m.uniqueId,
-        parent: m.parent?.name ?? null,
-        type: m.metadata?.type ?? null,
-        ownerMeshUniqueId: m.metadata?.ownerMeshUniqueId ?? null,
-        position: m.position
-          ? { x: m.position.x, y: m.position.y, z: m.position.z }
-          : null,
-        rotation: m.rotation
-          ? { x: m.rotation.x, y: m.rotation.y, z: m.rotation.z }
-          : null,
-        scaling: m.scaling
-          ? { x: m.scaling.x, y: m.scaling.y, z: m.scaling.z }
-          : null,
-      }))
-    );
-
+    
+    
     try {
       const hv = owner.getHierarchyBoundingVectors?.(true);
-      if (hv) {
-        console.log('[TransformDebug][Bounds]', {
-          tag,
-          min: { x: hv.min.x, y: hv.min.y, z: hv.min.z },
-          max: { x: hv.max.x, y: hv.max.y, z: hv.max.z },
-          size: {
-            x: hv.max.x - hv.min.x,
-            y: hv.max.y - hv.min.y,
-            z: hv.max.z - hv.min.z,
-          },
-        });
-      }
-    } catch (err) {
+          } catch (err) {
       console.warn('[TransformDebug][Bounds] failed', { tag, err });
     }
   }
@@ -7980,13 +7657,7 @@ private __antennaPlaceableSeq = 0;
       if (predicate(mesh)) {
         mesh.parent = owner as any;
 
-        console.log('[HierarchyRepair][Reparent]', {
-          mesh: mesh.name,
-          meshUid: mesh.uniqueId,
-          owner: (owner as any).name ?? null,
-          ownerUid,
-        });
-      }
+              }
     }
   }
 
@@ -8256,8 +7927,7 @@ private __antennaPlaceableSeq = 0;
 
     this.recomputeActiveCardVM();
     this.debugFieldStore('Duplicate');
-    console.log('[Duplicate] done', { rowId, category, clone: (cloned as any)?.name });
-  }
+      }
 
   private finishDuplicateObstacle(
     clone: TransformNode | AbstractMesh,
@@ -8664,12 +8334,7 @@ private __antennaPlaceableSeq = 0;
       z: row.startHeight ?? 0,
     };
     const obstacleScenePos = this.toScenePositionFromMath(obstacleMathPos);
-    console.log('[COORD][Row->Scene][Object]', {
-      kind: isLandscape ? 'landscape-object' : 'basic-object',
-      mathPosition: obstacleMathPos,
-      scenePosition: obstacleScenePos,
-    });
-
+    
     const angleRadians =
       typeof row.angle === 'number' && Number.isFinite(row.angle)
         ? (row.angle * Math.PI) / 180
@@ -8678,12 +8343,7 @@ private __antennaPlaceableSeq = 0;
     // Landscape / GLB-like objects do not run primitive scale sync, so their angle can be applied immediately.
     if (isLandscape && angleRadians != null && target.rotation) {
       target.rotation.y = angleRadians;
-      console.log('[ObstacleAngle][SceneApply]', {
-        rowId: row.id,
-        angle: row.angle,
-        radians: angleRadians,
-      });
-    }
+          }
 
     if (!isLandscape) {
       this.refreshMeshWorldBounds(target);
@@ -8750,35 +8410,10 @@ private __antennaPlaceableSeq = 0;
 
     this.alignObstacleMeshToRowBottom(target, row);
 
-    if (isLandscape) {
-      console.log('[FieldSceneSync][Obstacle->Landscape] skip scale sync', {
-        rowId: row.id,
-        seq: row.seq,
-        mesh: target.name,
-        x: row.x,
-        y: row.y,
-        startHeight: row.startHeight,
-        angle: row.angle,
-      });
-    }
-
+    
     this.applyObstacleColorToScene(target, row.color);
 
-    console.log('[FieldSceneSync][Obstacle] applied', {
-      rowId: row.id,
-      seq: row.seq,
-      mesh: target.name,
-      isLandscape,
-      material: row.material,
-      x: row.x,
-      y: row.y,
-      startHeight: row.startHeight,
-      height: row.height,
-      length: row.length,
-      width: row.width,
-      angle: row.angle,
-    });
-  }
+      }
 
   private applyZoneRowToScene(row: ZoneFieldRow): void {
     const target = this.getSceneTargetByFieldRow(row);
@@ -8803,23 +8438,8 @@ private __antennaPlaceableSeq = 0;
 
     target.rotation.y = (row.angle * Math.PI) / 180;
 
-    console.log('[FieldSceneSync][Zone] applied', {
-      rowId: row.id,
-      seq: row.seq,
-      mesh: target.name,
-      x: row.x,
-      y: row.y,
-      length: row.length,
-      width: row.width,
-      angle: row.angle,
-    });
-
-    console.log('[COORD][Row->Scene][Area]', {
-      kind: 'custom-zone',
-      mathData: { x: row.x, y: row.y },
-      sceneData: { x: scenePos.x, y: target.position.y, z: scenePos.z },
-    });
-  }
+    
+      }
 
   private applyObserveRowToScene(row: ObserveFieldRow): void {
     const target = this.getSceneTargetByFieldRow(row);
@@ -8836,20 +8456,8 @@ private __antennaPlaceableSeq = 0;
       new Vector3(scenePos.x, scenePos.y, scenePos.z)
     );
 
-    console.log('[COORD][Row->Scene][Area]', {
-      kind: 'observe-zone',
-      mathData: { x: row.x, y: row.y, z: zHeight },
-      sceneData: { x: scenePos.x, y: scenePos.y, z: scenePos.z },
-    });
-
-    console.log('[FieldSceneSync][Observe] applied', {
-      rowId: row.id,
-      seq: row.seq,
-      mesh: target.name,
-      x: row.x,
-      y: row.y,
-    });
-  }
+    
+      }
 
   private applyExistingBsRowToScene(row: any): void {
     // [Step2A][ExistingBsRegistry] Try registry lookup first
@@ -8871,24 +8479,9 @@ private __antennaPlaceableSeq = 0;
       return;
     }
 
-    console.log('[COORD][Row->Scene]', {
-      type: 'existing-bs',
-      rowId: row.id,
-      rowXY: { x: rowX, y: rowY, z: rowZ },
-      scenePos,
-      path: scenePos.path,
-      inBounds: scenePos.inBounds,
-    });
-    target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
+        target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
-    console.log('[FieldSceneSync][ExistingBS]', {
-      id: row.id,
-      mesh: (target as any).name,
-      x: row.x,
-      y: row.y,
-      z: rowZ,
-    });
-  }
+      }
 
   private applyRisRowToScene(row: any): void {
     // [Step2A][RisRegistry] Try registry lookup first
@@ -8910,23 +8503,8 @@ private __antennaPlaceableSeq = 0;
     }
     target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
-    console.log('[COORD][Row->Scene]', {
-      type: 'ris-or-ue',
-      rowId: row.id,
-      rowXY: { x: rowX, y: rowY },
-      scenePos,
-      path: scenePos.path,
-      inBounds: scenePos.inBounds,
-    });
-
-    console.log('[FieldSceneSync][RIS]', {
-      id: row.id,
-      mesh: (target as any).name,
-      x: row.x,
-      y: row.y,
-      height: row.height ?? row.z
-    });
-
+    
+    
   }
 
   private applyCandidateBsRowToScene(row: any): void {
@@ -8943,21 +8521,9 @@ private __antennaPlaceableSeq = 0;
     const mathPosition = { x: row.x, y: row.y, z };
     const scenePosition = this.toScenePositionFromMath(mathPosition);
     const scenePos = new Vector3(scenePosition.x, scenePosition.y, scenePosition.z);
-    console.log('[COORD][Row->Scene]', {
-      type: 'candidate-bs',
-      mathPosition,
-      scenePosition,
-    });
-    target.position.copyFrom(scenePos);
+        target.position.copyFrom(scenePos);
 
-    console.log('[FieldSceneSync][CandidateBS]', {
-      id: row.id,
-      mesh: (target as any).name,
-      x: row.x,
-      y: row.y,
-      height: row.height ?? row.z
-    });
-
+    
   }
 
   private applyPositionRowToScene(
@@ -9012,24 +8578,8 @@ private __antennaPlaceableSeq = 0;
     }
     target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
-    console.log('[COORD][Row->Scene]', {
-      type: 'ris-or-ue',
-      rowId: row.id,
-      rowXY: { x: rowX, y: rowY },
-      scenePos,
-      path: scenePos.path,
-      inBounds: scenePos.inBounds,
-    });
-
-    console.log('[FieldSceneSync][Position]', {
-      rowId: row.id,
-      seq: row.seq,
-      mesh: target.name,
-      x: row.x,
-      y: row.y,
-      z: row.z,
-    });
-  }
+    
+      }
 
   /* ===== End Patch 5A ===== */
 
@@ -9321,30 +8871,8 @@ private __antennaPlaceableSeq = 0;
 
     this.fieldDomainStore.updateObstacle(row.id, patch as any);
 
-    console.log('[COORD][Scene->Row][Object]', {
-      kind: isLandscape ? 'landscape-object' : 'basic-object',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: this.roundFieldNum(mathPos.x),
-        y: this.roundFieldNum(mathPos.y),
-        z: this.roundFieldNum(mathPos.z),
-      },
-    });
-
-    console.log('[FieldStore][Scene->Obstacle]', {
-      rowId: row.id,
-      seq: row.seq,
-      reason,
-      isLandscape,
-      x: mathPos.x,
-      y: mathPos.y,
-      startHeight: mathPos.z,
-      height: semanticDims?.height ?? bounds.sizeY,
-      length: semanticDims?.length ?? bounds.sizeX,
-      width: semanticDims?.width ?? bounds.sizeZ,
-      angle: angleDeg,
-    });
-  }
+    
+      }
 
   private updateZoneRowFromScene(
     target: AbstractMesh,
@@ -9383,8 +8911,7 @@ private __antennaPlaceableSeq = 0;
       });
     }
 
-    console.log('[FieldStore][Scene->Zone]', { rowId: row.id, seq: row.seq, reason });
-  }
+      }
 
   private updateObserveRowFromScene(
     target: AbstractMesh,
@@ -9422,15 +8949,8 @@ private __antennaPlaceableSeq = 0;
       });
     }
 
-    console.log('[COORD][Scene->Row][Area]', {
-      kind: 'observe-zone',
-      sceneData: scenePos,
-      rowXY: { x: local.x, y: local.y },
-      path: local.path,
-    });
-
-    console.log('[FieldStore][Scene->Observe]', { rowId: row.id, seq: row.seq, reason });
-  }
+    
+      }
 
   private updateExistingBsRowFromScene(
     target: AbstractMesh,
@@ -9452,26 +8972,10 @@ private __antennaPlaceableSeq = 0;
       z: target.position.z,
     };
 
-    console.log('[BS_POLLUTION][updateExistingBsRowFromScene][beforeMath]', {
-      rowId: row?.id,
-      meshName: target?.name,
-      reason,
-      rawScenePosition: scenePos,
-      fieldSettingsState: {
-        width: this.fieldSettingsState?.width,
-        length: this.fieldSettingsState?.length,
-        height: this.fieldSettingsState?.height,
-      },
-    });
-
+    
     const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
 
-    console.log('[BS_POLLUTION][updateExistingBsRowFromScene][afterMath]', {
-      rowId: row?.id,
-      reason,
-      mathPos,
-    });
-
+    
     // Floor-local write: row.x/y = offset from floorMin (MathCoord3D spec: left-bottom origin).
     // The old sceneToMath(center-origin) was broken when the floor is far from world origin.
     const absPos = target.getAbsolutePosition();
@@ -9494,35 +8998,11 @@ private __antennaPlaceableSeq = 0;
       const floorDW = floorMaxWrite.z - floorMinWrite.z;
       const inLocalX = localX >= -1 && localX <= floorWW + 1;
       const inLocalY = localY >= -1 && localY <= floorDW + 1;
-      console.log('[BS_STORE_WRITE_TRACE]', {
-        rowId: row.id,
-        meshName: target.name,
-        meshUniqueId: target.uniqueId,
-        reason,
-        worldPosition: { x: absPos.x, y: absPos.y, z: absPos.z },
-        rowWritten: { x: localX, y: localY, z: heightZ },
-        floorMin: { x: floorMinWrite.x, z: floorMinWrite.z },
-        floorMax: { x: floorMaxWrite.x, z: floorMaxWrite.z },
-        floorSize: { w: floorWW, d: floorDW },
-        coordSpaceGuess: (inLocalX && inLocalY) ? 'local' : 'out_of_range',
-        rowX_in_0_W: localX >= 0 && localX <= floorWW,
-        rowY_in_0_D: localY >= 0 && localY <= floorDW,
-      });
-    } else {
+          } else {
       console.warn('[BS_STORE_WRITE_TRACE] floorMesh null — stored mathPos fallback', { rowId: row.id, mathPos });
     }
 
-    console.log('[COORD][Scene->Row]', {
-      type: 'existing-bs',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: mathPos.x,
-        y: mathPos.y,
-        z: mathPos.z,
-      },
-    });
-    console.log('[FieldStore][Scene->ExistingBs]', { rowId: row.id, seq: row.seq, reason });
-  }
+          }
 
   private updateIntelligentPanelRowFromScene(
     target: AbstractMesh,
@@ -9551,25 +9031,8 @@ private __antennaPlaceableSeq = 0;
       position: { x: local.x, y: local.y, z: absPos.y },
     });
 
-    console.log('[COORD][Scene->Row]', {
-      type: 'ris-or-ue',
-      rowId: row.id,
-      world: { x: absPos.x, z: absPos.z },
-      rowXY: { x: local.x, y: local.y },
-      path: local.path,
-    });
-    console.log('[FieldStore][Scene->RIS]', { rowId: row.id, seq: row.seq, reason });
-    const updatedRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === row.id) as any;
-    console.log('[FieldStore][Scene->RIS][store-snapshot]', {
-      rowId: row.id,
-      frontendRowId: updatedRow?.id ?? row.id,
-      backendRisID: updatedRow?.risID ?? updatedRow?.risId ?? null,
-      profileID: updatedRow?.profileID ?? updatedRow?.profileId ?? null,
-      insHorizontal: updatedRow?.insHorizontal ?? updatedRow?.installHorizontalAngle ?? null,
-      insVertical: updatedRow?.insVertical ?? updatedRow?.installVerticalAngle ?? null,
-      position: updatedRow?.position ?? { x: updatedRow?.x, y: updatedRow?.y, z: updatedRow?.z },
-    });
-  }
+            const updatedRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === row.id) as any;
+      }
 
   private updateCandidateBsRowFromScene(
     target: AbstractMesh,
@@ -9599,17 +9062,7 @@ private __antennaPlaceableSeq = 0;
       z: mathPos.z,
     });
 
-    console.log('[COORD][Scene->Row]', {
-      type: 'candidate-bs',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: mathPos.x,
-        y: mathPos.y,
-        z: mathPos.z,
-      },
-    });
-    console.log('[FieldStore][Scene->CandidateBs]', { rowId: row.id, seq: row.seq, reason });
-  }
+          }
 
   private updateCandidateRisRowFromScene(
     target: AbstractMesh,
@@ -9639,17 +9092,7 @@ private __antennaPlaceableSeq = 0;
       z: mathPos.z,
     });
 
-    console.log('[COORD][Scene->Row]', {
-      type: 'ris',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: mathPos.x,
-        y: mathPos.y,
-        z: mathPos.z,
-      },
-    });
-    console.log('[FieldStore][Scene->CandidateRis]', { rowId: row.id, seq: row.seq, reason });
-  }
+          }
 
   private updateUeRowFromScene(
     target: AbstractMesh,
@@ -9677,15 +9120,7 @@ private __antennaPlaceableSeq = 0;
       z: absPos.y,
     });
 
-    console.log('[COORD][Scene->Row]', {
-      type: 'ris-or-ue',
-      rowId: row.id,
-      world: { x: absPos.x, z: absPos.z },
-      rowXY: { x: local.x, y: local.y },
-      path: local.path,
-    });
-    console.log('[FieldStore][Scene->UE]', { rowId: row.id, seq: row.seq, reason });
-  }
+          }
 
   /* ===== End Patch 6 ===== */
 
@@ -9702,15 +9137,12 @@ private __antennaPlaceableSeq = 0;
     private resultApiService: ResultApiService,
     private alertService: AlertService
     ) {
-      console.log('[DBG] EditScene constructor fired', new Date().toISOString());
-      console.log('[DBG] mapPreview injected?', !!this.mapPreview);
-
+            
       // ===== [B1:VIEWMODE_EFFECT] =====
       effect(() => {
         const mode = this.resultService.viewMode();
         if (mode === 'edit') {
-          console.log('[EditScene][B1] mode=edit -> clear signal rays and heatmap');
-          this.clearSignalRays();
+                    this.clearSignalRays();
           this.clearRayTracingPathMeshes();
           this.computeEngineMode = 'pathLoss';
           
@@ -9739,11 +9171,7 @@ private __antennaPlaceableSeq = 0;
     }
 
   ngOnInit(): void {
-    console.log('[DEBUG][StoreCheck]', {
-      hasStore: !!this.fieldDomainStore,
-      obstacleCount: this.fieldDomainStore?.snapshot?.obstacles?.length ?? 0,
-    });
-    void firstValueFrom(this.obstacleMasterService.getObstacles()).catch((err) => {
+        void firstValueFrom(this.obstacleMasterService.getObstacles()).catch((err) => {
       console.warn('[EditScene][ObstacleMaterial] preload failed', err);
     });
     this.ensureAntennaPreloadOnce('ngOnInit');
@@ -9779,8 +9207,7 @@ private __antennaPlaceableSeq = 0;
       if (e.key === 'Escape') {
         // ✅ [LOCK] Do NOT close properties panel with Escape
         if (this.isPropertiesMode) {
-          console.log('[Escape] Blocked - properties mode active, use Confirm/Cancel buttons');
-          return;
+                    return;
         }
         
         // ✅ [FIX] Close context menu first if visible
@@ -9798,8 +9225,7 @@ private __antennaPlaceableSeq = 0;
     // ===== [DEV] Attach instance to window for debugging
     if (isDevMode()) {
       (window as any).__editScene = this;
-      console.log('[DEV] window.__editScene attached');
-      this.setupDevHeatmapDebugControls();
+            this.setupDevHeatmapDebugControls();
 
       // ===== Phase 1 debug helpers (window.__es) =====
       const w = window as any;
@@ -9812,11 +9238,7 @@ private __antennaPlaceableSeq = 0;
           rootName: entry.rootMesh?.name ?? null,
           childMeshCount: entry.childMeshIds?.length ?? 0,
         }));
-        console.log('[DBG][Registry]', {
-          size: this.sceneObjectRegistry.size,
-          entries,
-        });
-        return entries;
+                return entries;
       };
       w.__es.debugFieldStoreCounts = () => {
         const s = this.fieldDomainStore.snapshot;
@@ -9830,8 +9252,7 @@ private __antennaPlaceableSeq = 0;
           candidateBs: s.candidateBs?.length ?? 0,
           candidateRis: s.candidateRis?.length ?? 0,
         };
-        console.log('[DBG][FieldStoreCounts]', counts);
-        return counts;
+                return counts;
       };
       w.__es.debugFieldRow = (rowId: string) => {
         const s = this.fieldDomainStore.snapshot;
@@ -9844,20 +9265,13 @@ private __antennaPlaceableSeq = 0;
           ...(s.zones ?? []),
         ];
         const row = pools.find((r: any) => r.id === rowId) ?? null;
-        console.log('[DBG][FieldRow]', { rowId, row });
-        return row;
+                return row;
       };
       w.__es.debugFieldRowId = (meshName: string) => {
         const mesh = this.scene?.getMeshByName?.(meshName) ?? null;
         const meta = (mesh as any)?.metadata ?? null;
         const rowId = meta?.fieldRowId ?? null;
-        console.log('[DBG][FieldRowId]', {
-          meshName,
-          found: !!mesh,
-          rowId,
-          metadata: meta,
-        });
-        return rowId;
+                return rowId;
       };
     }
 
@@ -9943,8 +9357,7 @@ private __antennaPlaceableSeq = 0;
     // [BS_POLLUTION_FIX][Patch2] Safety reset: clear existingBs on component destroy
     // so that if this component is re-created (e.g. route re-entry without full
     // bootstrapCommittedMapIntoStageB), the store never carries stale rows.
-    console.log('[BS_POLLUTION][reset][ngOnDestroy] reset FieldDomainStore on EditScene destroy');
-    this.fieldDomainStore.reset();
+        this.fieldDomainStore.reset();
   }
 
   /**
@@ -9963,14 +9376,22 @@ private __antennaPlaceableSeq = 0;
    * Each BS gets its own copy; modifying one does not affect another.
    * If defaultAntenna not yet loaded: returns null and logs. Placement still proceeds.
    */
-  private getClonedDefaultAntennaForPlacement(): AntennaApiDto | null {
-    if (this.defaultAntenna) {
-      return typeof structuredClone === 'function'
-        ? structuredClone(this.defaultAntenna)
-        : JSON.parse(JSON.stringify(this.defaultAntenna));
+  private getClonedDefaultAntennaForPlacement(preferWifi = false): AntennaApiDto | null {
+    const list = this.antennaList ?? [];
+    const matched = preferWifi
+      ? list.find((a) => isWifiAntennaName(a?.antennaName))
+      : list.find((a) => a && !isWifiAntennaName(a.antennaName));
+    const picked = matched ?? this.defaultAntenna ?? list[0] ?? null;
+    if (!picked) {
+      return null;
     }
-    console.log('[Patch2][BSPlacement] defaultAntenna not loaded yet; placing BS with antenna=null');
-    return null;
+    return typeof structuredClone === 'function'
+      ? structuredClone(picked)
+      : JSON.parse(JSON.stringify(picked));
+  }
+
+  private buildExistingBsAntennaFlatFields(antenna: AntennaApiDto | null | undefined) {
+    return resolveAntennaDisplayFieldsFromAntenna(antenna ?? null);
   }
 
   /**
@@ -9980,8 +9401,7 @@ private __antennaPlaceableSeq = 0;
    */
   private loadAntennaState(): void {
     const session = this.resolvePhase1SessionId();
-    console.log('[Patch1][AntennaPreload] loadAntennaState started', { sessionExists: !!session, sessionLength: (session ?? '').length });
-
+    
     if (!session || String(session).trim() === '') {
       this.antennaList = [];
       this.defaultAntenna = null;
@@ -10000,16 +9420,7 @@ private __antennaPlaceableSeq = 0;
         const defaultFirst = this.antennaList.find((a) => (a?.user ?? '').toLowerCase() === 'default');
         this.defaultAntenna = defaultFirst ?? this.antennaList[0] ?? null;
 
-        console.log('[Patch1][AntennaPreload] antenna list length:', this.antennaList.length);
-        if (this.defaultAntenna) {
-          console.log('[Patch1][AntennaPreload] default antenna:', {
-            id: this.defaultAntenna.antennaID,
-            name: this.defaultAntenna.antennaName,
-          });
-        } else {
-          console.log('[Patch1][AntennaPreload] no default antenna (list empty)');
-        }
-      },
+                      },
       error: (err) => {
         this.antennaList = [];
         this.defaultAntenna = null;
@@ -10142,11 +9553,7 @@ private __antennaPlaceableSeq = 0;
         this.logCameraHeight('bootstrapCamera-created', bootstrapCamera);
 
 
-        console.log('[FIX][Babylon] bootstrapCamera created (inactive)', {
-          cams: this.scene.cameras.map(c => c.name),
-          active: this.scene.activeCamera?.name ?? null,
-        });
-      }
+              }
 
       if (this.scene && !this.antennaLabelBeforeRenderObserver) {
         this.antennaLabelBeforeRenderObserver = this.scene.onBeforeRenderObservable.add(() => {
@@ -10155,18 +9562,8 @@ private __antennaPlaceableSeq = 0;
         });
       }
 
-      console.log('[CHK][BabylonInit] about to start renderloop', {
-        hasEngine: !!this.engine,
-        hasScene: !!this.scene,
-        activeCamera: this.scene?.activeCamera?.name ?? null,
-      });
-
-      console.log('[CHK][Scene@RenderLoop]', {
-        sceneRef: this.scene,
-        cameraNames: this.scene?.cameras?.map(c => c.name),
-        activeCamera: this.scene?.activeCamera?.name ?? null,
-      });
-
+      
+      
       this.ensureHighlightLayer();
 
       // ===== [RIGHT_CLICK_MENU:LISTENER] =====
@@ -10178,8 +9575,7 @@ private __antennaPlaceableSeq = 0;
       this.scene.onPointerObservable.add((pointerInfo) => {
         // ✅ [GLOBAL_LOCK] Block ALL pointer events when properties mode is active
         if (this.isPropertiesMode) {
-          console.log('[PointerObservable] Blocked - properties mode active');
-          return;
+                    return;
         }
 
         // 結果模式：停用障礙物發光、點擊釘選、hover 高亮與右鍵選單（保留熱力圖 hover）
@@ -10211,14 +9607,7 @@ private __antennaPlaceableSeq = 0;
         // ✅ [DIAGNOSTICS] Log all pointer events
         if (pointerInfo.type === PointerEventTypes.POINTERDOWN) {
           const buttonName = pointerInfo.event.button === 2 ? 'RIGHT' : 'LEFT';
-          console.log('[PointerObservable] POINTERDOWN Event:', {
-            button: pointerInfo.event.button,
-            buttonName,
-            pointerX: this.scene.pointerX,
-            pointerY: this.scene.pointerY,
-            timestamp: new Date().toISOString()
-          });
-        }
+                  }
         
         // ✅ RIGHT-CLICK is handled on mouseup by Stage B mouse navigation.
         // This keeps a short right click opening the existing menu while a right-drag pans the camera.
@@ -10242,38 +9631,18 @@ private __antennaPlaceableSeq = 0;
 
             if (!ownerNode) {
               this.clearPinnedHighlight();
-              console.log('[Pinned][OwnerOnly]', {
-                picked: pickedMesh?.name ?? null,
-                owner: null,
-                ownerUid: null,
-                action: 'clear',
-              });
-            } else if (this.pinnedOwnerUniqueId === ownerNode.uniqueId) {
+                          } else if (this.pinnedOwnerUniqueId === ownerNode.uniqueId) {
               this.clearPinnedHighlight();
-              console.log('[Pinned][OwnerOnly]', {
-                picked: pickedMesh?.name ?? null,
-                owner: (ownerNode as any)?.name ?? null,
-                ownerUid: ownerNode.uniqueId,
-                action: 'toggle-off',
-              });
-            } else {
+                          } else {
               this.applyPinnedHighlight(ownerNode as any);
-              console.log('[Pinned][OwnerOnly]', {
-                picked: pickedMesh?.name ?? null,
-                owner: (ownerNode as any)?.name ?? null,
-                ownerUid: ownerNode.uniqueId,
-                action: 'set',
-              });
-            }
+                          }
 
             this.recomputeActiveCardVM();
           }
 
-          console.log('[LeftClickMenu] LEFT-CLICK detected');
-
+          
           if (this.isMenuVisible) {
-            console.log('[LeftClickMenu] Closing right-click menu');
-            this.closeContextMenu();
+                        this.closeContextMenu();
           }
 
           return;
@@ -10314,8 +9683,7 @@ private __antennaPlaceableSeq = 0;
 
       // Prevent default browser context menu
       canvas.oncontextmenu = (e: MouseEvent) => {
-        console.log('[Canvas] Context menu prevented');
-        e.preventDefault();
+                e.preventDefault();
       };
 
 
@@ -10328,11 +9696,7 @@ private __antennaPlaceableSeq = 0;
         this.scene.render();
       });
     }
-    console.log('[CHK][BeforeRenderLoop]', {
-      cameras: this.scene.cameras.map(c => c.name),
-      active: this.scene.activeCamera?.name ?? null,
-    });
-  }
+      }
 
   private registerAntennaLabelForOwner(owner: Mesh, title: string = '基站'): void {
     if (!owner) return;
@@ -10464,16 +9828,14 @@ private __antennaPlaceableSeq = 0;
   }
 
   private async bootstrapCommittedMapIntoStageB(): Promise<void> {
-    console.log('[EditScene][DBG] bootstrap enter');
-
+    
     // [BS_POLLUTION_FIX][Patch1] Reset FieldDomainStore before new Stage B scene.
     // FieldDomainStore is a root singleton; existingBs rows from previous sessions
     // survive navigation. Reset here ensures every new committed map starts clean.
     // Safe because: (a) called once from ngAfterViewInit before any BS placement,
     // (b) retry path (retryBootstrapLoading) only fires after a failed load where
     //     no BSes could have been placed.
-    console.log('[BS_POLLUTION][reset][bootstrapCommittedMapIntoStageB] reset FieldDomainStore before new Stage B scene');
-    this.fieldDomainStore.reset();
+        this.fieldDomainStore.reset();
 
     const existingBsCount =
       this.fieldDomainStore.snapshot?.existingBs?.length ?? 0;
@@ -10483,11 +9845,7 @@ private __antennaPlaceableSeq = 0;
       this.fieldDomainStore.snapshot?.intelligentPanels?.length ?? 0;
     const ueCount = this.fieldDomainStore.snapshot?.ueList?.length ?? 0;
 
-    console.log('[DOMAIN_STORE_RESET_TRACE]', {
-      where: 'bootstrapCommittedMapIntoStageB:afterReset',
-      snapshot: { existingBsCount, obstaclesCount, risCount, ueCount },
-    });
-
+    
     let meta = this.draft.consumeProjectMeta?.() ?? null;
     let committed = this.draft.consumeCommittedMap?.() ?? null;
     const historyDetailRaw = this.draft.consumeHistoryDetailDraft?.() ?? null;
@@ -10732,8 +10090,7 @@ private __antennaPlaceableSeq = 0;
       this.fpsCamera.position.y += direction * step;
     });
 
-    console.log('[StageB][Input] bound');
-  }
+      }
 
   private unbindStageBInput(): void {
     if (!this.scene || !this.stageBInputBound) return;
@@ -10754,8 +10111,7 @@ private __antennaPlaceableSeq = 0;
     this.stageBMouseButton = null;
     this.stageBMouseDragged = false;
 
-    console.log('[StageB][Input] unbound');
-
+    
     // -------------------- Remove mouse look handlers --------------------
     const canvas = this.renderCanvas?.nativeElement;
     const handlers = (this as any)._stageBMouseHandlers;
@@ -10789,19 +10145,13 @@ private __antennaPlaceableSeq = 0;
     (this.scene as any).cameraToUseForPointers = this.fpsCamera;
     this.scene.activeCameras = [this.fpsCamera];
 
-    console.log('[StageB][Init] enter initEditStageRuntime', {
-      hasScene: !!this.scene,
-      hasEngine: !!this.engine,
-      ground: groundMesh?.name,
-    });
-
+    
     if (!this.scene) return;
 
     // 1) floorMesh
     this.floorMesh = groundMesh;
     this.floorMesh.isPickable = true;
-    console.log('[StageB][Init] floorMesh set =', this.floorMesh.name);
-    // ✅ StageB DOM（*ngIf）需要一個 tick 才會出現 mount 點
+        // ✅ StageB DOM（*ngIf）需要一個 tick 才會出現 mount 點
     await new Promise<void>((resolve) => {
       setTimeout(() => {
         this.mountBabylonHostToCurrentStage();
@@ -11076,29 +10426,15 @@ private __antennaPlaceableSeq = 0;
     (this.scene as any).cameraToUseForPointers = this.fpsCamera;
     this.logCameraHeight('stageB-activeCamera', this.scene.activeCamera);
 
-    console.log('[StageB][Init] done initEditStageRuntime', {
-      sceneScale: this.sceneScale,
-      verticalSpeed: this.verticalSpeed,
-      activeCamera: this.scene.activeCamera?.name,
-    });
-
+    
     // resize
     if (this.engine) {
       const c = this.renderCanvas?.nativeElement;
       this.engine.resize();
-      console.log('[DBG][Size] after StageB initEditStageRuntime', {
-        renderW: this.engine.getRenderWidth(),
-        renderH: this.engine.getRenderHeight(),
-        canvasClientW: c?.clientWidth ?? null,
-        canvasClientH: c?.clientHeight ?? null,
-        canvasOffsetW: c?.offsetWidth ?? null,
-        canvasOffsetH: c?.offsetHeight ?? null,
-      });
-    }
+          }
 
     // pointer handlers（你後續要整理 lifecycle；但與黑屏無關）
-    console.log('[StageB][Init] register pointer handlers');
-
+    
     // -------------------- Phase 2: Stage B Editing (double-click to open gizmo) --------------------
     // 規則：
     // - placementMode === 'none' 時才處理 editing
@@ -11124,8 +10460,7 @@ private __antennaPlaceableSeq = 0;
       // ✅ [CRITICAL FIX] Only allow LEFT-CLICK for Phase 2 editing
       // RIGHT-CLICK is handled by the RIGHT_CLICK_MENU listener above and returns early
       if (pi.event.button !== 0) {
-        console.log('[Phase2][EditObserver] Ignoring non-left-click button:', pi.event.button);
-        return;
+                return;
       }
 
       // ✅ HARD GATE: Phase 2 editing must NOT run during placement
@@ -11187,11 +10522,7 @@ private __antennaPlaceableSeq = 0;
       this.phase2LastClickPickId = null;
       return;
 
-      console.log('[DBG][P2-Observer-A][enter]', {
-        type: pi.type,
-        placementMode: this.placementMode,
-      });
-
+      
       const gizmoAttached = !!this.gizmoManager?.attachedMesh;
 
       // (1) 點空白/地面：若 gizmo 開著就關閉，並重置 double-click 狀態
@@ -11316,12 +10647,7 @@ private __antennaPlaceableSeq = 0;
     // Case: single-click editable owner (selection only, no gizmo yet)
     const gizmoAttached = !!this.gizmoManager?.attachedMesh;
 
-    console.log('[DBG][EditingState]', {
-      gizmoAttached,
-      editingOwner: this.phase2EditingOwner?.name ?? null,
-      editingMesh: this.phase2EditingMesh?.name ?? null,
-    });
-
+    
     // Blank / ground: keep gizmo & field-card selection (no phase2ExitEditing)
     if (!owner && gizmoAttached) {
       return;
@@ -11387,17 +10713,7 @@ private __antennaPlaceableSeq = 0;
   // -------------------- End Phase 2.1 --------------------
     // [DBG][ExitGate] place right before Phase4 PickSurface log (stable anchor)
     const __dbgOwner = this.resolvePhase2EditableOwner((mesh as any) ?? null);
-    console.log('[DBG][ExitGate]', {
-      hit: !!pick?.hit,
-      mesh: (mesh as any)?.name ?? null,
-      meshType: (mesh as any)?.metadata?.type ?? null,
-      resolvedOwner: __dbgOwner?.name ?? null,
-      resolvedOwnerType: (__dbgOwner as any)?.metadata?.type ?? null,
-      phase2EditingOwner: this.phase2EditingOwner?.name ?? null,
-      phase2EditingMesh: this.phase2EditingMesh?.name ?? null,
-      gizmoAttached: this.gizmoManager?.attachedMesh?.name ?? null,
-    });
-    
+        
     // -------------------- Phase 2.2: highest priority exit editing --------------------
     if (!this.phase4SingleShot && this.phase2EditingOwner) {
       const hitMesh = (mesh as AbstractMesh) ?? null;
@@ -11440,7 +10756,7 @@ private __antennaPlaceableSeq = 0;
     this.phase4SingleShot = {
       mode: capturedMode as any,
       itemId: this.phase4PendingItemId ?? null,
-      point: surfacePick.pickedPoint.clone(),
+      point: this.clampPointToFloorBounds(surfacePick.pickedPoint.clone()),
       placedOn,
     };
 
@@ -11448,12 +10764,7 @@ private __antennaPlaceableSeq = 0;
     this.placementMode = 'none';
     this.phase4PendingItemId = null;
 
-    console.log('[Phase4][PlacementMode] single-shot auto-exit', {
-      from: capturedMode,
-      to: 'none',
-      shot: this.phase4SingleShot,
-    });
-  }
+      }
 
     // Spawn by the captured single-shot intent (NOT by placementMode, which is now 'none')
     const shot = this.phase4SingleShot;
@@ -11691,12 +11002,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       isSceneObjectOwner: true,
     };
 
-    console.log('[Building][GizmoAnchor] created', {
-      building: building.name,
-      anchorUid: anchor.uniqueId,
-      centerWorld: { x: centerWorld.x, y: centerWorld.y, z: centerWorld.z },
-    });
-
+    
     return anchor;
   }
 
@@ -11728,8 +11034,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       this.selectedOwner = null;
       this.selectedFieldCard = null;
       this.selectedContextRowId = null;
-      console.log('[Phase2][Gizmo] detached');
-      return;
+            return;
     }
 
     const resolvedOwner = this.resolveSceneObjectOwner(target as any) ?? target;
@@ -11743,8 +11048,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       this.selectedOwner = null;
       this.selectedFieldCard = null;
       this.selectedContextRowId = null;
-      console.log('[Gizmo][OwnerAttach] detached (non-AbstractMesh owner)');
-      return;
+            return;
     }
 
     // Ensure drag is fully detached before gizmo takes control
@@ -11761,14 +11065,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.configureGizmoAxesForOwner(owner);
 
     const t = (owner as any)?.metadata?.type ?? null;
-    console.log('[Phase3][GizmoPolicy]', {
-      type: t,
-      attachMesh: gizmoAttachMesh.name,
-      scale: true,
-      rotation: true,
-      position: false,
-    });
-
+    
     // Re-bind rotation drag observers on the new gizmo instance created by rotationGizmoEnabled = true.
     // The instance from init-time bindFieldStoreSyncToGizmos() was disposed when rotationGizmoEnabled = false ran during init.
     const rotGizmoNew: any = this.gizmoManager.gizmos?.rotationGizmo;
@@ -11814,6 +11111,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
           if (this.isCylinderObstacleOwner(owner)) {
             owner.scaling.z = owner.scaling.x;
           }
+          this.enforceUniformScaleOwner(owner);
           this.preserveGizmoScaleBottomY();
         });
       }
@@ -11824,6 +11122,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
           this.isGizmoDragging = false;
           this.attachActiveCameraControlAfterGizmo();
           this.enforceCylinderUniformDiameter(owner);
+          this.enforceUniformScaleOwner(owner);
           this.syncSelectedSceneObjectToFieldStore('scale');
         });
       }
@@ -11842,26 +11141,10 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.selectedOwner = owner;
     // NOTE: intentionally no attachMovePointerDragBehavior here — gizmo mode is exclusive
 
-    console.log('[Gizmo][OwnerAttach]', {
-      target: (target as any)?.name ?? null,
-      owner: owner?.name ?? null,
-      ownerUid: owner?.uniqueId ?? null,
-    });
-
-    console.log('[Phase2][Gizmo] attached', {
-      name: owner.name,
-      type: (owner as any)?.metadata?.type ?? null,
-      id: owner.uniqueId,
-    });
-
-  console.log('[DBG][GizmoState]', {
-    editingOwner: this.phase2EditingOwner?.name ?? null,
-    editingMesh: this.phase2EditingMesh?.name ?? null,
-    gizmoAttached: this.gizmoManager?.attachedMesh?.name ?? null,
-  });
-
-  console.log('[DBG][AttachCalled]', { owner: owner?.name ?? null });
-
+    
+    
+  
+  
   }
 
   /**
@@ -11943,8 +11226,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
           host.removeBehavior(this.movePointerDragBehavior);
         }
       } catch { /* ignore disposal errors */ }
-      console.log('[TransformMode][Drag] detachMovePointerDragBehavior', { owner: this.movePointerDragOwner?.name ?? null });
-      this.movePointerDragBehavior = null;
+            this.movePointerDragBehavior = null;
       this.movePointerDragOwner = null;
       this.isObjectDragging = false;
     }
@@ -11963,8 +11245,24 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     // owner orientation and the drag direction becomes off-plane.
     drag.useObjectOrientationForDragging = false;
 
+    // 硬牆：在套用 absolutePosition 前夾住目標，游標出界時物件停在邊緣（不會先超出再彈回）
+    drag.validateDrag = (targetAbsolute: Vector3) => {
+      if (!verticalMode) {
+        this.clampAbsolutePositionToFloorBounds(owner, targetAbsolute);
+      }
+      return true;
+    };
+
     drag.onDragStartObservable.add(() => { this.isObjectDragging = true; });
+    drag.onDragObservable.add(() => {
+      if (!verticalMode) {
+        this.clampOwnerPositionToFloorBounds(owner);
+      }
+    });
     drag.onDragEndObservable.add(() => {
+      if (!verticalMode) {
+        this.clampOwnerPositionToFloorBounds(owner);
+      }
       this.isObjectDragging = false;
       // Sync the EXACT node that was dragged, not whatever the global selection
       // helpers think is "active". Otherwise dragging a clone could write to the
@@ -11975,20 +11273,17 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     owner.addBehavior(drag);
     this.movePointerDragBehavior = drag;
     this.movePointerDragOwner = owner;
-    console.log('[TransformMode][Drag] attachMovePointerDragBehavior', { owner: owner.name, verticalMode });
-  }
+      }
 
   // -------------------- Transform control mode (mutual exclusion) --------------------
 
   /** Single-click: select + XZ drag only. No gizmo. */
   private enterDragMode(owner: AbstractMesh, verticalMode = false): void {
     if (this.transformControlMode === 'gizmo') {
-      console.log('[TransformMode] enterDragMode blocked — gizmo mode is active', { owner: owner.name });
-      return;
+            return;
     }
     const vertical = verticalMode || this.altHeld;
-    console.log('[TransformMode] enterDragMode → start', { owner: owner.name, prevMode: this.transformControlMode, vertical });
-    this.transformControlMode = 'drag';
+        this.transformControlMode = 'drag';
     this.detachMovePointerDragBehavior();
     if (this.gizmoManager) {
       this.gizmoManager.attachToMesh(null);
@@ -11997,17 +11292,14 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.phase2EditingMesh = owner;
     this.selectedOwner = owner;
     this.attachMovePointerDragBehavior(owner, vertical);
-    console.log('[TransformMode] enterDragMode → done', { owner: owner.name, mode: this.transformControlMode, vertical });
-  }
+      }
 
   /** Right-click menu: open gizmo (rotate+scale only), detach drag. Delegates to phase2AttachGizmo for gizmo policy. */
   private enterGizmoMode(owner: AbstractMesh): void {
-    console.log('[TransformMode] enterGizmoMode → start', { owner: owner.name, prevMode: this.transformControlMode });
-    this.transformControlMode = 'gizmo';
+        this.transformControlMode = 'gizmo';
     this.detachMovePointerDragBehavior();
     this.phase2AttachGizmo(owner);
-    console.log('[TransformMode] enterGizmoMode → done', { owner: owner.name, mode: this.transformControlMode, positionGizmo: this.gizmoManager?.positionGizmoEnabled ?? null });
-  }
+      }
 
   // -------------------- End Transform control mode --------------------
 
@@ -12034,8 +11326,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     this.phase2LastClickAt = 0;
     this.phase2LastClickPickId = null;
 
-    console.log('[Phase2][Gizmo] exit editing');
-  }
+      }
   // -------------------- End Phase 2.2 --------------------
 
 // -------------------- Phase 4: Antenna spawn helpers --------------------
@@ -12070,10 +11361,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
     this.antennaTemplateRoot = root;
 
-    console.log('[Phase4][Antenna] template loaded', {
-      meshes: result.meshes.length,
-    });
-  } catch (e) {
+      } catch (e) {
     console.error('[Phase4][Antenna] template load failed', e);
     this.antennaTemplateRoot = null;
   } finally {
@@ -12084,41 +11372,22 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   // ================== DAS Antenna Template Loader ==================
   private async ensureDasAntennaTemplateLoaded(): Promise<void> {
     if (!this.guardEditWrite('ensureDasAntennaTemplateLoaded')) return;
-    if (this.dasAntennaTemplateRoot) return;
+    if (this.dasAntennaAssetContainer) return;
     if (this.isLoadingDasAntennaTemplate) return;
 
     this.isLoadingDasAntennaTemplate = true;
 
     try {
       // WiFi 基站模型：assets/models/antenna/basestation.glb
-      const result = await SceneLoader.ImportMeshAsync(
-        '',
+      // 使用 AssetContainer，放置時 instantiate + cloneMaterials，避免 TransformNode.clone 遺失貼圖變白
+      this.dasAntennaAssetContainer = await SceneLoader.LoadAssetContainerAsync(
         'assets/models/antenna/',
         'basestation.glb',
         this.scene
       );
-
-      // 將所有載入的 meshes 組織到模板根節點下
-      const root = new TransformNode('das_antenna_template_root', this.scene);
-      for (const mesh of result.meshes) {
-        // 避免把 scene root mesh 也掛進來
-        if (!mesh) continue;
-        if (mesh === this.scene.meshes[0]) continue;
-
-        // 隱藏模板，不干擾使用者視覺與 pick
-        mesh.setEnabled(false);
-        mesh.isPickable = false;
-        mesh.parent = root;
-      }
-
-      this.dasAntennaTemplateRoot = root;
-
-      console.log('[Phase4][DasAntenna] 模板已載入', {
-        meshes: result.meshes.length,
-      });
     } catch (e) {
       console.error('[Phase4][DasAntenna] 模板載入失敗', e);
-      this.dasAntennaTemplateRoot = null;
+      this.dasAntennaAssetContainer = null;
     } finally {
       this.isLoadingDasAntennaTemplate = false;
     }
@@ -12151,22 +11420,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
           ? { x: m.rotation.x, y: m.rotation.y, z: m.rotation.z }
           : null,
       }));
-    console.log('[AntennaRotation][BeforeApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationBefore: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsBefore: getAntennaChildRotations(),
-    });
-    owner.rotation = this.DEFAULT_ANTENNA_ROT.clone();
-    console.log('[AntennaRotation][AfterApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationAfter: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsAfter: getAntennaChildRotations(),
-    });
-
+        owner.rotation = this.DEFAULT_ANTENNA_ROT.clone();
+    
     (instanceRoot as any).parent = owner;
     instanceRoot.position = Vector3.Zero();
 
@@ -12228,41 +11483,17 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       minY = Math.min(minY, bb.minimumWorld.y);
     }
     owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.clampOwnerPositionToFloorBounds(owner);
 
     // ===== Store Integration =====
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][beforeAdd]', {
-      ownerName: owner?.name,
-      ownerUniqueId: owner?.uniqueId,
-      rawScenePosition: {
-        x: owner?.position?.x,
-        y: owner?.position?.y,
-        z: owner?.position?.z,
-      },
-      fieldSettingsState: {
-        width: this.fieldSettingsState?.width,
-        length: this.fieldSettingsState?.length,
-        height: this.fieldSettingsState?.height,
-      },
-    });
-    
+        
     const scenePos = {
       x: owner.position.x,
       y: owner.position.y,
       z: owner.position.z,
     };
 
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][beforeAdd]', {
-      label: 'AntennaPlacement', // 第二處可改成 'StandardAntennaPlacement'
-      ownerName: owner?.name,
-      ownerUniqueId: owner?.uniqueId,
-      rawScenePosition: scenePos,
-      fieldSettingsState: {
-        width: this.fieldSettingsState?.width,
-        length: this.fieldSettingsState?.length,
-        height: this.fieldSettingsState?.height,
-      },
-    });
-
+    
     const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
     const floorBB = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
     const floorMin = floorBB?.minimumWorld ?? null;
@@ -12272,8 +11503,12 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const bsRowX = floorMin ? owner.position.x - floorMin.x : mathPos.x;
     const bsRowY = floorMin ? owner.position.z - floorMin.z : mathPos.y;
     const bsRowZ = owner.position.y;
-    const antennaForBs = this.getClonedDefaultAntennaForPlacement();
-    const defaults = getExistingBsFieldDefaults(antennaForBs);
+    const antennaForBs = this.getClonedDefaultAntennaForPlacement(false);
+    const antennaFlat = this.buildExistingBsAntennaFlatFields(antennaForBs);
+    const defaults = getExistingBsFieldDefaults(
+      antennaForBs,
+      this.fieldSettingsState.band
+    );
     const existingBsRow = this.fieldDomainStore.addExistingBs({
       x: bsRowX,
       y: bsRowY,
@@ -12281,31 +11516,13 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
       antenna: antennaForBs,
-      antennaName: 'antenna',
       ...defaults,
+      ...antennaFlat,
+      antennaName: antennaFlat.antennaName || 'antenna',
     });
 
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][afterAdd]', {
-      label: 'AntennaPlacement', // 第二處可改成 'StandardAntennaPlacement'
-      row: {
-        id: existingBsRow?.id,
-        x: existingBsRow?.x,
-        y: existingBsRow?.y,
-        z: existingBsRow?.z,
-      },
-    });
-
-    console.log('[BS_POLLUTION][snapshotAfterAdd]', {
-      existingBsCount: this.fieldDomainStore.snapshot?.existingBs?.length ?? 0,
-      rows: (this.fieldDomainStore.snapshot?.existingBs ?? []).map((r: any) => ({
-        id: r?.id,
-        x: r?.x,
-        y: r?.y,
-        z: r?.z,
-        ownerMeshId: r?.ownerMeshId,
-      })),
-    });
-
+    
+    
     // [Step2A][ExistingBsRegistry] Register scene object for row tracking
     this.attachFieldRowMetadata(owner, existingBsRow.id);
     if (childMeshes.length > 0) {
@@ -12313,8 +11530,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         this.attachFieldRowMetadata(m, existingBsRow.id);
       }
     }
-    console.log('[FieldStore][ExistingBs][Antenna] added row', existingBsRow);
-    this.registerSceneObjectForFieldRow(
+        this.registerSceneObjectForFieldRow(
       existingBsRow.id,
       'existingBs',
       owner,
@@ -12331,8 +11547,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     );
     this.debugOwnerTransform(owner, 'spawnAntennaAt:final');
 
-    console.log('[Patch2][BSPlacement] position:', { x: scenePos.x, y: scenePos.y, z: scenePos.z }, 'mathPosition:', mathPos, 'antenna:', antennaForBs ? { id: antennaForBs.antennaID, name: antennaForBs.antennaName } : null);
-    this.debugFieldStore('ExistingBs-Antenna');
+        this.debugFieldStore('ExistingBs-Antenna');
   }
 
   private spawnStandardAntennaProceduralAt(point: Vector3, placedOn: 'ground' | 'building'): void {
@@ -12352,22 +11567,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
           ? { x: m.rotation.x, y: m.rotation.y, z: m.rotation.z }
           : null,
       }));
-    console.log('[AntennaRotation][BeforeApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationBefore: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsBefore: [],
-    });
-    owner.rotation = new Vector3(0, yaw, 0);
-    console.log('[AntennaRotation][AfterApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationAfter: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsAfter: [],
-    });
-
+        owner.rotation = new Vector3(0, yaw, 0);
+    
     owner.metadata = owner.metadata ?? {};
     owner.metadata.type = 'antenna';
     owner.metadata.itemId = 'antenna_1';
@@ -12380,12 +11581,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const meshes = root.getChildMeshes(false);
     const poleMeshes = meshes.filter((m) => (m as any)?.metadata?.role === 'pole');
     const topMeshes = meshes.filter((m) => (m as any)?.metadata?.role !== 'pole');
-    console.log('[ALIGN][roles]', {
-      total: meshes.length,
-      poleCount: poleMeshes.length,
-      topCount: topMeshes.length,
-    });
-
+    
     let poleTopY = -Infinity;
     for (const m of poleMeshes) {
       m.computeWorldMatrix(true);
@@ -12419,16 +11615,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         const b = m.getBoundingInfo().boundingBox;
         alignedTopMinY = Math.min(alignedTopMinY, b.minimumWorld.y);
       }
-      console.log('[ALIGN]', {
-        poleTopY,
-        topMinYBefore: topMinY,
-        deltaY,
-        topNodeFound: !!topNode,
-        topNodeY: topNode ? topNode.position.y : null,
-        topMinYAfter: alignedTopMinY,
-        alignError: Number.isFinite(alignedTopMinY) ? poleTopY - alignedTopMinY : null,
-      });
-    } else {
+          } else {
       console.warn('[ALIGN] invalid bounds', {
         poleTopY,
         topMinY,
@@ -12437,23 +11624,9 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       });
     }
 
-    console.log('[AntennaRotation][BeforeApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationBefore: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsBefore: getStdAntennaChildRotations(),
-    });
-    owner.rotation.x = 0;
+        owner.rotation.x = 0;
     owner.rotation.z = 0;
-    console.log('[AntennaRotation][AfterApply]', {
-      defaultAntennaRot: this.DEFAULT_ANTENNA_ROT,
-      ownerRotationAfter: owner.rotation
-        ? { x: owner.rotation.x, y: owner.rotation.y, z: owner.rotation.z }
-        : null,
-      childRotationsAfter: getStdAntennaChildRotations(),
-    });
-
+    
     const childMeshes = root.getChildMeshes ? root.getChildMeshes() : [];
     for (const m of childMeshes) {
       m.isPickable = true;
@@ -12493,12 +11666,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
           m.position.y += deltaYAfterHierarchy;
         }
       }
-      console.log('[ALIGN][postHierarchy]', {
-        poleTopY: poleTopYAfter,
-        topMinYBefore: topMinYAfterHierarchy,
-        deltaY: deltaYAfterHierarchy,
-      });
-    }
+          }
 
     let minY = Infinity;
     let maxY = -Infinity;
@@ -12519,53 +11687,24 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       minY = Math.min(minY, bb.minimumWorld.y);
     }
     owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.clampOwnerPositionToFloorBounds(owner);
 
     // ===== Store Integration =====
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][beforeAdd]', {
-      ownerName: owner?.name,
-      ownerUniqueId: owner?.uniqueId,
-      rawScenePosition: {
-        x: owner?.position?.x,
-        y: owner?.position?.y,
-        z: owner?.position?.z,
-      },
-      fieldSettingsState: {
-        width: this.fieldSettingsState?.width,
-        length: this.fieldSettingsState?.length,
-        height: this.fieldSettingsState?.height,
-      },
-    });
-
+    
     const scenePos = {
       x: owner.position.x,
       y: owner.position.y,
       z: owner.position.z,
     };
 
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][beforeAdd]', {
-      label: 'StandardAntennaPlacement',
-      ownerName: owner?.name,
-      ownerUniqueId: owner?.uniqueId,
-      rawScenePosition: scenePos,
-      fieldSettingsState: {
-        width: this.fieldSettingsState?.width,
-        length: this.fieldSettingsState?.length,
-        height: this.fieldSettingsState?.height,
-      },
-    });
-
+    
     const mathPos = this.toMathPositionFromSceneXYZ(
       scenePos.x,
       scenePos.y,
       scenePos.z
     );
 
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][mathPosBeforeAdd]', {
-      label: 'StandardAntennaPlacement',
-      scenePos,
-      mathPos,
-    });
-
+    
     const floorBB = this.floorMesh?.getBoundingInfo().boundingBox ?? null;
     const floorMin = floorBB?.minimumWorld ?? null;
 
@@ -12575,8 +11714,12 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const bsRowY = floorMin ? owner.position.z - floorMin.z : mathPos.y;
     const bsRowZ = owner.position.y;
 
-    const antennaForBs = this.getClonedDefaultAntennaForPlacement();
-    const defaults = getExistingBsFieldDefaults(antennaForBs);
+    const antennaForBs = this.getClonedDefaultAntennaForPlacement(false);
+    const antennaFlat = this.buildExistingBsAntennaFlatFields(antennaForBs);
+    const defaults = getExistingBsFieldDefaults(
+      antennaForBs,
+      this.fieldSettingsState.band
+    );
 
     const existingBsRow = this.fieldDomainStore.addExistingBs({
       x: bsRowX,
@@ -12585,32 +11728,14 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
       antenna: antennaForBs,
-      antennaName: 'antenna',
       ...defaults,
+      ...antennaFlat,
+      antennaName: antennaFlat.antennaName || 'antenna',
     });
 
-    console.log('[BS_POLLUTION][STORE_WRITE_BS][afterAdd]', {
-      label: 'StandardAntennaPlacement',
-      row: {
-        id: existingBsRow?.id,
-        x: existingBsRow?.x,
-        y: existingBsRow?.y,
-        z: existingBsRow?.z,
-      },
-    });
-
-
-    console.log('[BS_POLLUTION][snapshotAfterAdd]', {
-      existingBsCount: this.fieldDomainStore.snapshot?.existingBs?.length ?? 0,
-      rows: (this.fieldDomainStore.snapshot?.existingBs ?? []).map((r: any) => ({
-        id: r?.id,
-        x: r?.x,
-        y: r?.y,
-        z: r?.z,
-        ownerMeshId: r?.ownerMeshId,
-      })),
-    });
     
+
+        
     // [Step2A][ExistingBsRegistry] Attach metadata and register
     this.attachFieldRowMetadata(owner, existingBsRow.id);
     if (childMeshes.length > 0) {
@@ -12618,8 +11743,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         this.attachFieldRowMetadata(m, existingBsRow.id);
       }
     }
-    console.log('[FieldStore][ExistingBs][StandardAntenna] added row', existingBsRow);
-    this.registerSceneObjectForFieldRow(
+        this.registerSceneObjectForFieldRow(
       existingBsRow.id,
       'existingBs',
       owner,
@@ -12636,11 +11760,9 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     );
     this.debugOwnerTransform(owner, 'spawnStandardAntennaProceduralAt:final');
 
-    console.log('[Patch2][BSPlacement] position:', { x: scenePos.x, y: scenePos.y, z: scenePos.z }, 'mathPosition:', mathPos, 'antenna:', antennaForBs ? { id: antennaForBs.antennaID, name: antennaForBs.antennaName } : null);
-    this.debugFieldStore('ExistingBs-StandardAntenna');
+        this.debugFieldStore('ExistingBs-StandardAntenna');
 
-    console.log('[Phase4][Antenna][Procedural] spawned standard antenna', { placedOn });
-  }
+      }
 
   private spawnBaseStationPlaceableMarkerAt(point: Vector3, placedOn: 'ground' | 'building'): void {
     if (!this.guardEditWrite('spawnBaseStationPlaceableMarkerAt')) return;
@@ -12688,32 +11810,42 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   // ================== WiFi 基站（basestation.glb）Spawn Helper ==================
   private spawnDasAntennaAt(point: any, placedOn: 'ground' | 'building'): void {
     if (!this.guardEditWrite('spawnDasAntennaAt')) return;
-    if (!this.dasAntennaTemplateRoot) {
+    if (!this.dasAntennaAssetContainer || !this.scene) {
       console.warn('[Phase4][WiFiBs] 生成中止：模板未載入');
       return;
     }
 
-    const instanceRoot = this.dasAntennaTemplateRoot.clone('das_antenna_instance_root');
-    if (!instanceRoot) {
-      console.warn('[Phase4][WiFiBs] 複製失敗');
-      return;
-    }
+    const stamp = `${Date.now()}_${Math.floor(Math.random() * 1e5)}`;
+    const entries = this.dasAntennaAssetContainer.instantiateModelsToScene(
+      (name) => `${name}_das_${stamp}`,
+      true
+    );
 
-    instanceRoot.setEnabled(true);
+    const instanceRoot = new TransformNode(`das_antenna_instance_root_${stamp}`, this.scene);
+    for (const node of entries.rootNodes ?? []) {
+      if (!node) continue;
+      node.parent = instanceRoot;
+      node.setEnabled(true);
+    }
 
     const owner = MeshBuilder.CreateBox('das_antenna_owner', { size: 0.01 }, this.scene);
     owner.isVisible = false;
     owner.isPickable = true;
     owner.position = point.clone ? point.clone() : point;
-    owner.rotation = this.DEFAULT_ANTENNA_ROT.clone();
+    // AssetContainer 實例會保留 glTF __root__ 的座標系轉換；
+    // 再套 DEFAULT_ANTENNA_ROT（-90°）會變成橫躺，故這裡維持 identity。
+    owner.rotation = Vector3.Zero();
 
-    (instanceRoot as any).parent = owner;
+    instanceRoot.parent = owner;
     instanceRoot.position = Vector3.Zero();
+    instanceRoot.rotation = Vector3.Zero();
+    instanceRoot.scaling = Vector3.One();
 
-    const childMeshes = instanceRoot.getChildMeshes ? instanceRoot.getChildMeshes() : [];
+    const childMeshes = instanceRoot.getChildMeshes ? instanceRoot.getChildMeshes(false) : [];
     for (const m of childMeshes) {
       m.setEnabled(true);
       m.isPickable = true;
+      m.isVisible = true;
       m.metadata = {
         ...(m.metadata ?? {}),
         type: 'antenna',
@@ -12753,6 +11885,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       minY = Math.min(minY, bb.minimumWorld.y);
     }
     owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.clampOwnerPositionToFloorBounds(owner);
 
     const scenePos = {
       x: owner.position.x,
@@ -12766,8 +11899,12 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const bsRowY = floorMin ? owner.position.z - floorMin.z : mathPos.y;
     const bsRowZ = owner.position.y;
 
-    const antennaForBs = this.getClonedDefaultAntennaForPlacement();
-    const defaults = getWifiExistingBsFieldDefaults(antennaForBs);
+    const antennaForBs = this.getClonedDefaultAntennaForPlacement(true);
+    const antennaFlat = this.buildExistingBsAntennaFlatFields(antennaForBs);
+    const defaults = getWifiExistingBsFieldDefaults(
+      antennaForBs,
+      this.fieldSettingsState.wifiBand
+    );
     const existingBsRow = this.fieldDomainStore.addExistingBs({
       x: bsRowX,
       y: bsRowY,
@@ -12775,8 +11912,9 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
       antenna: antennaForBs,
-      antennaName: 'WiFi AP',
       ...defaults,
+      ...antennaFlat,
+      antennaName: antennaFlat.antennaName || 'WiFi AP',
     });
 
     this.attachFieldRowMetadata(owner, existingBsRow.id);
@@ -12831,10 +11969,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
       this.terminalTemplateRoot = root;
 
-      console.log('[Phase4][Terminal] template loaded', {
-        meshes: result.meshes.length,
-      });
-    } catch (e) {
+          } catch (e) {
       console.error('[Phase4][Terminal] template load failed', e);
       this.terminalTemplateRoot = null;
     } finally {
@@ -12878,10 +12013,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
         this.mapleTreeTemplateRoot = root;
 
-        console.log('[Landscape] maple_tree template loaded', {
-          meshes: res.meshes?.length ?? 0,
-        });
-      })
+              })
       .finally(() => {
         // allow retries only if failed and root still null
         if (!this.mapleTreeTemplateRoot) {
@@ -12959,6 +12091,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       minY = Math.min(minY, bb.minimumWorld.y);
     }
     owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.clampOwnerPositionToFloorBounds(owner);
 
     // ===== Store Integration =====
     const scenePos = {
@@ -12976,39 +12109,14 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
     });
-    console.log('[COORD][Scene->Row]', {
-      type: 'ris-or-ue',
-      rowId: ueRow.id,
-      world: { x: scenePos.x, z: scenePos.z },
-      rowXY: { x: local.x, y: local.y },
-      path: local.path,
-    });
-
-    console.log('[UE_CREATE][ROW]', {
-      id: ueRow.id,
-      x: ueRow.x,
-      y: ueRow.y,
-      z: ueRow.z,
-      rxGain: ueRow.rxGain,
-      ownerMeshId: ueRow.ownerMeshId,
-    });
-    console.log('[COORD][Spawn->Row]', {
-      type: 'ue',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: ueRow.x,
-        y: ueRow.y,
-        z: ueRow.z,
-      },
-    });
-    // [Step2A][UeRegistry] Attach metadata and register
+    
+            // [Step2A][UeRegistry] Attach metadata and register
     this.attachFieldRowMetadata(owner, ueRow.id);
     const ueChildMeshes = instanceRoot.getChildMeshes ? instanceRoot.getChildMeshes(false) : [];
     for (const m of ueChildMeshes) {
       this.attachFieldRowMetadata(m, ueRow.id);
     }
-    console.log('[FieldStore][UE][Terminal] added row', ueRow);
-    this.registerSceneObjectForFieldRow(
+        this.registerSceneObjectForFieldRow(
       ueRow.id,
       'ue',
       owner,
@@ -13025,13 +12133,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     );
     this.debugFieldStore('UE-Terminal');
 
-    console.log('[Phase4][Terminal] spawned', {
-      placedOn,
-      x: instanceRoot.position.x,
-      y: instanceRoot.position.y,
-      z: instanceRoot.position.z,
-    });
-  }
+      }
   // -------------------- End Phase 4: Terminal(Phone) spawn helpers --------------------
 
   /* ================== Field Domain Store Helpers ================== */
@@ -13097,6 +12199,69 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       floorW: floorMax.x - floorMin.x,
       floorD: floorMax.z - floorMin.z,
     };
+  }
+
+  /** 放置點夾在地板 XZ 範圍內（隱形牆） */
+  private clampPointToFloorBounds(point: Vector3): Vector3 {
+    const bounds = this.getFloorBoundsForFieldRows();
+    if (!bounds || !point) return point;
+    const x = Math.min(Math.max(point.x, bounds.floorMin.x), bounds.floorMax.x);
+    const z = Math.min(Math.max(point.z, bounds.floorMin.z), bounds.floorMax.z);
+    if (x === point.x && z === point.z) return point;
+    return new Vector3(x, point.y, z);
+  }
+
+  /**
+   * 以 absolutePosition 目標做硬牆夾限（PointerDragBehavior.validateDrag 用）。
+   * 直接改寫 target，讓物件在邊界停住，不會先超出再彈回。
+   */
+  private clampAbsolutePositionToFloorBounds(
+    owner: AbstractMesh,
+    absoluteTarget: Vector3
+  ): void {
+    if (!owner || !absoluteTarget) return;
+    const floor = this.getFloorBoundsForFieldRows();
+    if (!floor) return;
+
+    owner.computeWorldMatrix(true);
+    const world = this.getWorldBoundsInfo(owner);
+    const abs = owner.getAbsolutePosition();
+    const offsetX = world.centerX - abs.x;
+    const offsetZ = world.centerZ - abs.z;
+    const halfX = Math.max(0, world.sizeX * 0.5);
+    const halfZ = Math.max(0, world.sizeZ * 0.5);
+
+    const minCenterX = floor.floorMin.x + halfX;
+    const maxCenterX = floor.floorMax.x - halfX;
+    const minCenterZ = floor.floorMin.z + halfZ;
+    const maxCenterZ = floor.floorMax.z - halfZ;
+
+    const proposedCenterX = absoluteTarget.x + offsetX;
+    const proposedCenterZ = absoluteTarget.z + offsetZ;
+
+    const clampCenterX =
+      minCenterX <= maxCenterX
+        ? Math.min(Math.max(proposedCenterX, minCenterX), maxCenterX)
+        : (floor.floorMin.x + floor.floorMax.x) * 0.5;
+    const clampCenterZ =
+      minCenterZ <= maxCenterZ
+        ? Math.min(Math.max(proposedCenterZ, minCenterZ), maxCenterZ)
+        : (floor.floorMin.z + floor.floorMax.z) * 0.5;
+
+    absoluteTarget.x += clampCenterX - proposedCenterX;
+    absoluteTarget.z += clampCenterZ - proposedCenterZ;
+  }
+
+  /** 拖曳中／結束時將物件水平包圍盒夾在地板範圍內（備援，validateDrag 為主） */
+  private clampOwnerPositionToFloorBounds(owner: AbstractMesh): void {
+    if (!owner) return;
+    const floor = this.getFloorBoundsForFieldRows();
+    if (!floor) return;
+
+    const abs = owner.getAbsolutePosition().clone();
+    this.clampAbsolutePositionToFloorBounds(owner, abs);
+    owner.setAbsolutePosition(abs);
+    owner.computeWorldMatrix(true);
   }
 
   private sceneWorldToFloorLocalRow(
@@ -13406,36 +12571,16 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
   private debugFieldStore(tag: string): void {
     const snapshot = this.fieldDomainStore.snapshot;
-    console.log(`[FieldStore][${tag}] snapshot`, snapshot);
-    console.log(`[FieldStore][${tag}] counts`, this.fieldDomainStore.getCounts(snapshot));
-  }
+          }
 
   public debugExistingBsStore(): void {
     const snapshot = this.fieldDomainStore.snapshot;
-    console.log('[DEBUG][existingBs]', snapshot?.existingBs ?? []);
-  }
+      }
 
   public debugExistingBsRich(): void {
     const rows = this.fieldDomainStore.snapshot?.existingBs ?? [];
 
-    console.log('[DEBUG][ExistingBs][Rich]', rows.map((r: any) => ({
-      id: r.id,
-      pos: [r.x, r.y, r.z],
-      antennaId: r.antenna?.antennaID,
-
-      freq: r.antennaRuntime?.selectedFrequency,
-      port: r.antennaRuntime?.selectedPortId,
-      gain: r.antennaRuntime?.selectedPortGain,
-
-      txPower: r.radioConfig?.txPower,
-      band: r.radioConfig?.band,
-
-      install: r.placementConfig?.installation,
-      angle: r.placementConfig?.angle,
-
-      color: r.displayConfig?.color,
-    })));
-  }
+      }
 
   private getWorldBoundsInfo(target: AbstractMesh | null | undefined) {
     if (!target) {
@@ -13597,10 +12742,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   }
 
   private clearBuildingReprojectDebug(): void {
-    console.log('[Building][ReprojectDebug][Clear]', {
-      count: this.buildingReprojectDebugMeshes.length,
-    });
-    for (const m of this.buildingReprojectDebugMeshes) {
+        for (const m of this.buildingReprojectDebugMeshes) {
       try { m.dispose(); } catch { /* ignore if already disposed */ }
     }
     this.buildingReprojectDebugMeshes = [];
@@ -13617,11 +12759,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     meshName: string;
     osmId: string;
   }): void {
-    console.log('[Building][ReprojectDebug][Enter]', {
-      enabled: (window as any).__dbgBuildingReproject,
-      limit: (window as any).__dbgBuildingReprojectLimit,
-    });
-    if (!this.scene) return;
+        if (!this.scene) return;
     const { bboxCenterWorldX, bboxCenterWorldZ, floorMinWorldX, floorMinWorldZ,
             finalX, finalZ, worldY, meshName, osmId } = args;
 
@@ -13651,23 +12789,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     redSphere.material = redMat;
     this.buildingReprojectDebugMeshes.push(redSphere);
 
-    console.log('[Building][ReprojectDebug][Created]', {
-      meshName,
-      total: this.buildingReprojectDebugMeshes.length,
-    });
-
-    console.log('[Building][ReprojectCheck]', {
-      meshName,
-      osmId,
-      bboxCenterWorld: { x: bboxCenterWorldX, z: bboxCenterWorldZ },
-      payloadLocal: { x: finalX, y: finalZ },
-      reprojectedScene: { x: reprojectedSceneX, z: reprojectedSceneZ },
-      delta: {
-        dx: reprojectedSceneX - bboxCenterWorldX,
-        dz: reprojectedSceneZ - bboxCenterWorldZ,
-      },
-    });
-  }
+    
+      }
 
   private getDefaultObstacleMaterial(kind: 'primitive' | 'landscape'): string {
     return kind === 'landscape' ? 'Wood' : '304牆壁_殼';
@@ -13803,19 +12926,11 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       }
     }
 
-    console.log('[Step2A][ObstacleClear]', {
-      rowId,
-      target: target?.name,
-      owner: owner?.name,
-      childMeshCount: childMeshes.length,
-      childTransformCount: childTransformNodes.length,
-    });
-  }
+      }
 
   // [Step2A][ClearPipeline] Dispose obstacle/observe/zone (non-registry categories)
   private disposeNonRegistrySceneObjectByFieldRowId(rowId: string): void {
-    console.log('[Step2A][ClearPipeline][NON_REGISTRY][START]', { rowId });
-
+    
     try {
       const target = this.findSceneNodeByFieldRowId(rowId) as any;
       const rowCategory = target?.metadata?.category;
@@ -13882,8 +12997,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         }
       }
     } finally {
-      console.log('[Step2A][ClearPipeline][NON_REGISTRY][DONE]', { rowId });
-    }
+          }
   }
 
   // [Step2A][ClearPipeline] Unified dispose entry (registry vs non-registry)
@@ -13899,11 +13013,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   private reconcileRemovedRegisteredSceneObjects(state: FieldDomainState): void {
     if (!this.sceneObjectRegistry?.size) return;
 
-    console.log('[Step2A][Registry][STATE]', {
-      registrySize: this.sceneObjectRegistry.size,
-      registryKeys: Array.from(this.sceneObjectRegistry.keys()),
-    });
-
+    
     const activeRowIds = this.getActiveRegistryRowIds(state);
     const removedRowIds: string[] = [];
 
@@ -13920,11 +13030,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
   // [Step2A][ClearPipeline] Dispose owner/root/children and unregister row registry mapping
   private disposeRegisteredSceneObject(rowId: string): void {
-    console.log('[Step2A][ClearPipeline][START]', {
-      rowId,
-      entry: this.getRegistryEntryByRowId(rowId),
-    });
-
+    
     const entry = this.getRegistryEntryByRowId(rowId);
     if (!entry) return;
 
@@ -13932,11 +13038,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const rootMesh = entry.rootMesh as any;
     const fallback = this.findSceneNodeByFieldRowId(rowId);
 
-    console.log('[Step2A][ClearPipeline][METADATA]', {
-      rowId,
-      fallbackNode: fallback?.name,
-    });
-
+    
     const selectedUid = (this.selectedMesh as any)?.uniqueId;
     const ownerUid = ownerNode?.uniqueId;
     const rootUid = rootMesh?.uniqueId;
@@ -13980,20 +13082,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     }
 
     this.unregisterSceneObjectForFieldRow(rowId);
-    console.log('[Step2A][ClearPipeline] unregistered', {
-      rowId,
-      category: entry.category,
-    });
-
-    console.log('[Step2A][ClearPipeline] disposed registry scene object', {
-      rowId,
-      category: entry.category,
-      owner: ownerNode?.name,
-      root: rootMesh?.name,
-      childMeshCount: childMeshes.length,
-      childTransformCount: childTransformNodes.length,
-    });
-  }
+    
+      }
 
   // [Patch1][ObstacleAngle] Convert Babylon rotation (radian) to field storage (degree)
   private getObstacleAngleDeg(target: { rotation?: Vector3 | null } | null | undefined): number {
@@ -14039,24 +13129,8 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
 
     this.sceneObjectRegistry.set(rowId, entry);
 
-    console.log('[Step2A][Registry] registered', {
-      rowId,
-      category,
-      owner: (ownerNode as any)?.name,
-      rootMesh: actualRootMesh?.name,
-      childMeshCount: childMeshIds.length,
-    });
-
-    console.log('[Step2A][Registry][REGISTER]', {
-      rowId,
-      category,
-      owner: (ownerNode as any)?.name,
-      ownerUid: (ownerNode as any)?.uniqueId,
-      root: (actualRootMesh as any)?.name,
-      rootUid: (actualRootMesh as any)?.uniqueId,
-      childMeshCount: childMeshIds.length,
-    });
-  }
+    
+      }
 
   /**
    * Unregister a scene object from the registry
@@ -14067,8 +13141,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const entry = this.sceneObjectRegistry.get(rowId);
     if (entry) {
       this.sceneObjectRegistry.delete(rowId);
-      console.log('[Step2A][Registry] unregistered', { rowId, category: entry.category });
-    }
+          }
   }
 
   /**
@@ -14235,15 +13308,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       target.position.x = scenePos.x;
       target.position.z = scenePos.z;
 
-      console.log('[COORD][GenericRow->Scene]', {
-        rowId: (row as any)?.id ?? null,
-        rowXY: { x: rowX, y: rowY },
-        scenePos,
-        path: scenePos.path,
-        inBounds: scenePos.inBounds,
-        meshName: target.name,
-      });
-    } else {
+          } else {
       if (typeof row.x === 'number') {
         target.position.x = row.x;
       }
@@ -14380,21 +13445,9 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
   });
   this.attachFieldRowMetadata(mesh, obstacleRow.id);
   this.registerSceneObjectForFieldRow(obstacleRow.id, 'obstacle', mesh, mesh, k);
-  console.log('[FieldStore][Obstacle] added row', obstacleRow);
-  console.log('[COORD][Spawn->Row][Object]', {
-    kind: 'basic-object',
-    scenePosition: spawnScenePos,
-    mathPosition: {
-      x: obstacleRow.x,
-      y: obstacleRow.y,
-      z: obstacleRow.startHeight,
-    },
-  });
-  console.log('[FieldStore][Obstacle][Bounds]', bounds);
-  this.debugFieldStore('Obstacle');
+        this.debugFieldStore('Obstacle');
 
-  console.log('[Phase4][Obstacle] spawned', { kind: k, placedOn, name: mesh.name });
-}
+  }
 
 /**
  * Spawn a landscape object (tree).
@@ -14483,34 +13536,24 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
         m.computeWorldMatrix(true);
       }
 
-      console.log('[TREE_SCALE_DEBUG]', {
-        TREE_BASE_SCALE,
-        TREE_TARGET_HEIGHT_M,
-        // Effective scale is on `owner` (meshes are reparented under owner, not under instanceRoot).
-        finalScaling: owner.scaling,
-      });
+      // 對齊到點擊位置：水平中心落在 click XZ、底部落在 click Y（修正 GLB pivot 偏移）
+      const clickPoint = point?.clone?.() ? point.clone() : point;
+      const alignedBounds = this.getWorldBoundsInfo(owner);
+      owner.position.x += clickPoint.x - alignedBounds.centerX;
+      owner.position.y += clickPoint.y - alignedBounds.minY;
+      owner.position.z += clickPoint.z - alignedBounds.centerZ;
+      owner.computeWorldMatrix(true);
+      for (const m of meshesForBounds) {
+        m.computeWorldMatrix(true);
+      }
+      this.clampOwnerPositionToFloorBounds(owner);
 
+      
       // ===== compute world bounds for landscape =====
       const bounds = this.getWorldBoundsInfo(owner);
 
-      console.log('[Landscape][SpawnPoint]', {
-        clickX: point?.x,
-        clickY: point?.y,
-        clickZ: point?.z,
-        ownerX: owner.position.x,
-        ownerY: owner.position.y,
-        ownerZ: owner.position.z,
-      });
-
-      console.log('[Landscape][SpawnBounds]', {
-        centerX: bounds.centerX,
-        centerZ: bounds.centerZ,
-        minY: bounds.minY,
-        sizeX: bounds.sizeX,
-        sizeY: bounds.sizeY,
-        sizeZ: bounds.sizeZ,
-      });
       
+            
       // ===== Landscape → FieldStore integration =====
       const spawnScenePos = {
         x: owner.position.x,
@@ -14567,27 +13610,7 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
       );
       this.registerSceneObjectForFieldRow(obstacleRow.id, 'obstacle', owner, owner, shape);
 
-      console.log('[FieldStore][Landscape->Obstacle] added row', obstacleRow);
-      console.log('[COORD][Spawn->Row][Object]', {
-        kind: 'landscape-object',
-        scenePosition: spawnScenePos,
-        mathPosition: {
-          x: obstacleRow.x,
-          y: obstacleRow.y,
-          z: obstacleRow.startHeight,
-        },
-      });
-      console.log('[FieldStore][Landscape][Bounds]', bounds);
-      console.log('[Phase4][Landscape] spawned', {
-        itemId: id,
-        owner: owner.name,
-        x: fieldX,
-        y: fieldY,
-        scale: finalUniformScale,
-        material: landscapeMaterialFields.material,
-        children: meshesAfterScale.length,
-      });
-    })
+                            })
     .catch((err) => {
       console.error('[Landscape] maple_tree spawn failed', err);
     });
@@ -14602,8 +13625,7 @@ private spawnLandscapeAt(itemId: string, point: any, placedOn: 'ground' | 'build
  */
 //自訂分區與觀測區域大小調整
 private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, placedOn: 'ground' | 'building'): void {
-  console.log('[OBS_CREATE_ENTER][v1]');
-  if (!this.guardEditWrite('spawnRegionBoxAt')) return;
+    if (!this.guardEditWrite('spawnRegionBoxAt')) return;
   const name = `${regionType}_${Date.now()}`;
   let rowId: string | null = null;
   let rowCategory: string = regionType;
@@ -14661,23 +13683,16 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
     this.attachFieldRowMetadata(box, zoneRow.id);
     rowId = zoneRow.id;
     rowCategory = 'zone';
-    console.log('[FieldStore][Zone][CustomZone] added row', zoneRow);
-
+    
   } else if (regionType === 'observeZone') {
-    console.log('[OBS_CREATE_CASE][observeZone][v1]');
-    const observeRow = this.fieldDomainStore.addObserve({
+        const observeRow = this.fieldDomainStore.addObserve({
       x: this.roundFieldNum(local.x),
       y: this.roundFieldNum(local.y),
       z: this.roundFieldNum(scenePos.y),
       meshId: box.uniqueId,
       objectName: 'observe',
     });
-    console.log('[OBS_CREATE_AFTER_ADD_OBSERVE][v1]', {
-      observes: this.fieldDomainStore.snapshot?.observes ?? [],
-      subfields: this.fieldDomainStore.snapshot?.subfields ?? [],
-    });
-    console.log('[OBS_CREATE_BEFORE_ADD_SUBFIELD][v1]');
-
+        
     // Compute real rectangle geometry from mesh bounding box
     box.computeWorldMatrix(true);
     const _obsBbox = box.getBoundingInfo()?.boundingBox ?? null;
@@ -14698,28 +13713,10 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       visible: true,
       sceneObjectId: String(observeRow.meshId ?? box?.uniqueId ?? ''),
     });
-    console.log('[SUBFIELD_STORE_AFTER_CREATE]', {
-      observeRow,
-      width: obsWidth,
-      length: obsLength,
-      angleDeg: obsAngleDeg,
-      vertices: obsVertices,
-      snapshotSubfields: this.fieldDomainStore.snapshot?.subfields,
-    });
-    console.log('[OBS_CREATE_AFTER_ADD_SUBFIELD][v1]', {
-      subfields: this.fieldDomainStore.snapshot?.subfields ?? [],
-    });
-    this.attachFieldRowMetadata(box, observeRow.id);
+            this.attachFieldRowMetadata(box, observeRow.id);
     rowId = observeRow.id;
     rowCategory = 'observe';
-    console.log('[FieldStore][Observe][ObserveZone] added row', observeRow);
-    console.log('[FieldStore][Subfield][ObserveZone] added row', subfieldRow);
-    console.log('[COORD][Spawn->Row][Area]', {
-      kind: 'observe-zone',
-      sceneData: scenePos,
-      mathData: { x: observeRow.x, y: observeRow.y, z: observeRow.z },
-    });
-  }
+              }
   if (rowId) {
     this.registerSceneObjectForFieldRow(
       rowId,
@@ -14739,8 +13736,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
 
   this.debugFieldStore(`Region-${regionType}`);
 
-  console.log('[Phase4][Region] spawned', { regionType, placedOn, name: box.name });
-}
+  }
 
   // -------------------- Phase 4: RIS (Smart Reflective Surface) spawn helpers --------------------
   /**
@@ -14947,15 +13943,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       blocksSignal: true,  // RIS acts as potential blocker depending on configuration
     };
     
-    console.log('[RIS][Create] mesh created', {
-      name,
-      panelSize: '6×4×0.5',
-      hasGrid: true,
-      hasFrame: true,
-      hasSupport: true,
-      hasEmissive: true,
-    });
-    
+        
     return ris;
   }
 
@@ -15044,36 +14032,14 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       rxGain: 0,
       ownerMeshId: owner.uniqueId,
     });
-    console.log('[COORD][Scene->Row]', {
-      type: 'ris-or-ue',
-      rowId: risRow.id,
-      world: { x: scenePos.x, z: scenePos.z },
-      rowXY: { x: local.x, y: local.y },
-      path: local.path,
-    });
-    console.log('[RIS][DEFAULT_INIT]', {
-      rowId: risRow.id,
-      defaultRisID: defaultRisInit.risID,
-      defaultProfileID: defaultRisInit.profileID,
-    });
-
-    console.log('[COORD][Spawn->Row]', {
-      type: 'ris',
-      scenePosition: scenePos,
-      mathPosition: {
-        x: risRow.x,
-        y: risRow.y,
-        z: risRow.z,
-      },
-    });
-    
+        
+        
     // [Step2A][RisRegistry] Attach metadata and register
     this.attachFieldRowMetadata(owner, risRow.id);
     for (const m of childMeshes) {
       this.attachFieldRowMetadata(m, risRow.id);
     }
-    console.log('[FieldStore][IntelligentPanel][RIS] added row', risRow);
-    this.registerSceneObjectForFieldRow(
+        this.registerSceneObjectForFieldRow(
       risRow.id,
       'intelligentPanel',
       owner,
@@ -15100,14 +14066,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
     
     this.debugFieldStore('IntelligentPanel-RIS');
     
-    console.log('[RIS][Spawn] completed', {
-      placedOn,
-      x: owner.position.x,
-      y: owner.position.y,
-      z: owner.position.z,
-      panelSize: '6×4×0.5',
-    });
-  }
+      }
 
   private async resolveDefaultRisInitForSpawn(): Promise<{
     risID: number | null;
@@ -15234,14 +14193,8 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       buildingCount: buildingFootprints.length,
       buildings: buildingFootprints,
     };
-    console.log('[EditScene][Building][FootprintSummary][JSON]');
-    console.log(JSON.stringify(footprintSummary, null, 2));
-
-    console.log('[Phase4.3] empowered committed meshes', {
-      groundPickable: !!ground?.isPickable,
-      buildingsCount: children.length,
-    });
-  }
+        
+      }
 
   /**
    * Register OSM / committed map buildings as editable obstacle rows (material id 2).
@@ -15384,12 +14337,7 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       this.isApplyingFieldStoreToScene = false;
     }
 
-    console.log('[BuildingSync][FieldStore]', {
-      registered,
-      skipped,
-      total: children.length,
-    });
-  }
+      }
 
   /** Building rows already matched to a history obstacle (so one row is not reused twice). */
   private matchedBuildingRowIds = new Set<string>();
@@ -15465,11 +14413,7 @@ onModelButtonClick(shape: any): void {
   this.phase4SingleShot = null;
 
   if (this.stage !== 'edit') {
-    console.log('[Phase4][PlacementMode][Model] ignored (not in edit stage)', {
-      stage: this.stage,
-      shape,
-    });
-    return;
+        return;
   }
 
   // -------------------- Phase 4: Identify model key --------------------
@@ -15573,13 +14517,7 @@ onModelButtonClick(shape: any): void {
     return;
   }
 
-  console.log('[Phase4][PlacementMode][Model]', {
-    stage: this.stage,
-    resolvedKey,
-    placementMode: this.placementMode,
-    pendingItemId: this.phase4PendingItemId,
-  });
-
+  
   // Entering placement mode should cancel Phase 2 click-chain
   this.phase2LastClickAt = 0;
   this.phase2LastClickPickId = null;
@@ -15589,25 +14527,33 @@ onModelButtonClick(shape: any): void {
 }
 
   onFieldNetworkTypeChange(network: ProjectNetworkType): void {
-    this.cancelBsPlacementIfNotAllowedForNetwork();
+    const next = normalizeProjectNetworkType(network);
+    const incompatible = this.collectExistingBsNotAllowedForNetwork(next);
 
-    if (!this.isSimulationDone && !this.completeCalcResult && !this.lastCompleteCalcResult) {
+    const commitAndContinue = () => {
+      this.syncCommittedNetworkSettingsFromState();
+      this.applyFieldNetworkTypeSideEffects(next);
+    };
+
+    if (incompatible.length === 0) {
+      commitAndContinue();
       return;
     }
 
-    const targetProtocol = this.resultProtocolFromNetworkType(network);
-    if (!this.resultProtocolOptions.includes(targetProtocol)) {
-      return;
-    }
-
-    if (this.resultProtocol !== targetProtocol) {
-      this.onResultProtocolChange(targetProtocol);
-      return;
-    }
-
-    this.hideHeatmapTooltip();
-    this.clearHeatmapRenderCache();
-    void this.rerenderHeatmapByCurrentControls();
+    const label =
+      next === 'WiFi' ? 'Wi-Fi' : next === '5G+WiFi' ? '5G + Wi-Fi' : '5G';
+    this.alertService
+      .question(
+        `切換為「${label}」後，將清除場上 ${incompatible.length} 座不相符的基站／AP，是否繼續？`
+      )
+      .subscribe((ok) => {
+        if (!ok) {
+          this.revertNetworkTypeSettingsToCommitted();
+          return;
+        }
+        this.removeExistingBsNotAllowedForNetwork(incompatible);
+        commitAndContinue();
+      });
   }
   
   public onPlanningModeCommitted(evt: PlanningModeCommittedEvent): void {
@@ -15649,8 +14595,7 @@ onModelButtonClick(shape: any): void {
       }
     }
   
-    console.log('[GoalMode][Cleanup] cleared placeable install locations', { reason, disposed });
-  }
+      }
 
 // ===== [PHASE4][STEP4-2A][BS-PERF-HELPERS] =====
 get bsPerfTotalUe(): number {
@@ -15705,8 +14650,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   // ===== [RESULT->EDIT] Back to edit mode (UI + scene cleanup) =====
   public onBackToEditMode(): void {
-    console.log('[BackToEditMode]');
-
+    
     // 先卸載 hover 監聽與 tooltip，避免 reset 後版面變動觸發 POINTERMOVE 又顯示
     this.teardownHeatmapHoverUi();
 
@@ -15729,8 +14673,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.gizmoManager?.attachToMesh(null as any);
     } catch {}
 
-    console.log('[BackToEditMode] done');
-  }
+      }
 
 
   private parseSliceHeightOptionsFromCompleteCalcResult(result: any): number[] {
@@ -15780,8 +14723,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   onSliceHeightChange(nextHeight: number): void {
     this.sliceHeight = Number(nextHeight);
     this.heatmapSliceHeight = this.sliceHeight;
-    console.log('[Heatmap][SliceHeight] changed', this.sliceHeight);
-
+    
     if (!this.completeCalcResult) {
       console.warn('[Heatmap][SliceHeight] completeCalcResult not ready');
       return;
@@ -15830,14 +14772,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   onViewFiltersChange(filters: any): void {
-    console.log('[ViewFilter][Incoming]', filters);
-    this.viewFilters = { ...this.viewFilters, ...filters };
+        this.viewFilters = { ...this.viewFilters, ...filters };
     this.applyViewFiltersToScene();
   }
 
   private applyViewFiltersToScene(): void {
-    console.log('[ViewFilter][Apply]', this.viewFilters);
-    this.setUeVisible(this.viewFilters.showTerminals);
+        this.setUeVisible(this.viewFilters.showTerminals);
     this.setObstaclesVisible(this.viewFilters.showObstacles);
     this.setExistingBsVisible(this.viewFilters.showAntennas);
     this.setObserveZonesVisible(this.viewFilters.showObserveZones);
@@ -15853,8 +14793,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         entry.ownerNode?.setEnabled?.(visible);
       } catch {}
     }
-    console.log('[ViewFilter][RegistryCategoryToggle]', { category, visible, matchedCount });
-  }
+      }
 
   private setUeVisible(visible: boolean): void {
     this.setRegistryCategoryVisible('ue', visible);
@@ -15877,8 +14816,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   onCoverageThresholdChange(threshold: string): void {
-    console.log('[Banner] 覆蓋圖閾值已變更:', threshold);
-    const normalizedThreshold: CoverageFilter =
+        const normalizedThreshold: CoverageFilter =
       threshold === 'rsrp_minus_120' || threshold === 'rsrp_minus_90' || threshold === 'sinr_15'
         ? threshold
         : 'rsrp_minus_120';
@@ -15934,13 +14872,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     };
 
     antennas.forEach((antenna, idx) => {
-      console.log('[Coverage][DBG] antenna', {
-        idx,
-        name: antenna.name,
-        uniqueId: antenna.uniqueId,
-        pos: antenna.getAbsolutePosition().toString?.() ?? antenna.getAbsolutePosition(),
-      });
-
+      
       const antennaPos = antenna.getAbsolutePosition();
       const disc = MeshBuilder.CreateDisc(
         `coverage_overlay_${antenna.uniqueId}`,
@@ -15948,15 +14880,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         this.scene
       );
 
-      console.log('[Coverage][DBG] disc created (pre-transform)', {
-        discName: disc.name,
-        pos: disc.position.toString?.() ?? disc.position,
-        y: disc.position.y,
-        enabled: disc.isEnabled(),
-        scaling: disc.scaling.toString?.() ?? disc.scaling,
-        mat: disc.material ? disc.material.name : null,
-      });
-
+      
       disc.parent = root;
       // 不要設定 rotation，CreateDisc 預設就是 XZ 平面
       disc.rotation.set(0, 0, 0);
@@ -15966,14 +14890,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       disc.renderingGroupId = 2;
       disc.alwaysSelectAsActiveMesh = true;
 
-      console.log('[Coverage][DBG] disc positioned', {
-        discName: disc.name,
-        pos: disc.position.toString?.() ?? disc.position,
-        y: disc.position.y,
-        rotation: disc.rotation.toString?.() ?? disc.rotation,
-        scaling: disc.scaling.toString?.() ?? disc.scaling,
-      });
-
+      
       disc.metadata = { ...(disc.metadata ?? {}), type: 'coverage_overlay' };
 
       const material = new StandardMaterial(`coverage_overlay_mat_${antenna.uniqueId}`, this.scene);
@@ -15996,12 +14913,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const floorY = this.floorMesh?.getAbsolutePosition().y ?? 0;
       disc.position.y = floorY + 0.15;  // 0.08 -> 0.15 (更保險)
 
-      console.log('[Coverage][DBG] disc material ready', {
-        discName: disc.name,
-        mat: disc.material?.name ?? null,
-        alpha: (disc.material as StandardMaterial)?.alpha,
-      });
-
+      
       const noiseSeed = antenna.uniqueId || idx + 1;
       const rsrpRep = -80 - idx * 12 + noiseAt(noiseSeed) * 1.5;
       const sinrRep = 22 - idx * 4 + noiseAt(noiseSeed + 31) * 0.8;
@@ -16040,23 +14952,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       entry.mesh.setEnabled(visible);
     }
 
-    console.log('[Coverage][DBG] apply threshold', {
-      threshold: this.coverageThreshold,
-    });
-
+    
     this.coverageOverlayMap.forEach((entry, key) => {
-      console.log('[Coverage][DBG] overlay before scale', {
-        key,
-        enabled: entry.mesh.isEnabled(),
-        scaling: entry.mesh.scaling.toString?.() ?? entry.mesh.scaling,
-      });
-    });
+          });
 
   }
 
   onDynamicRangeChange(range: any): void {
-    console.log('[Banner] 動態範圍已確認:', range);
-    if (this.distMode === 'coverage') {
+        if (this.distMode === 'coverage') {
       return;
     }
 
@@ -16081,12 +14984,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   private rerenderHeatmapByCurrentControls(): void {
     if (!this.completeCalcResult) return;
 
-    console.log('[Heatmap][Rerender]', {
-      mode: this.distMode,
-      sliceHeight: this.sliceHeight,
-      protocol: this.resultProtocol,
-    });
-
+    
     void this.requestHeatmapRerender('mode');
   }
 
@@ -16199,18 +15097,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.heatmapPlane.position.z = (min.z + max.z) / 2;
     this.heatmapPlane.position.y = this.heatmapSliceHeight;
 
-    console.log('[HeatmapPlane] 平面已確保 ✓', {
-      位置_X: this.heatmapPlane.position.x,
-      位置_Z: this.heatmapPlane.position.z,
-      高度_Y: this.heatmapPlane.position.y,
-      大小_X: sizeX,
-      大小_Z: sizeZ,
-      renderingGroupId: this.heatmapPlane.renderingGroupId,
-      isPickable: this.heatmapPlane.isPickable,
-      disableLighting: (this.heatmapPlane.material as any)?.disableLighting,
-      emissiveTexture: !!(this.heatmapPlane.material as any)?.emissiveTexture
-    });
-  }
+      }
 
   private hidePlotlyHeatmapPlaneAndColorbar(): void {
     if (!this.heatmapPlane && this.scene) {
@@ -16231,11 +15118,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private hidePlotlyColorbarOnly(): void {
-    console.log('[COLORBAR_TRACE][2026-04-02-B] hidePlotlyColorbarOnly entered', {
-      distMode: this.distMode,
-      displayBefore: this.plotlyColorbarHostRef?.nativeElement?.style?.display,
-    });
-    const host = this.plotlyColorbarHostRef?.nativeElement as HTMLElement | undefined;
+        const host = this.plotlyColorbarHostRef?.nativeElement as HTMLElement | undefined;
     if (!host) return;
     host.style.display = 'none';
     host.innerHTML = '';
@@ -16258,34 +15141,24 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.showHeatmapPlaneOnly();
     const host = this.plotlyColorbarHostRef?.nativeElement;
     if (host) {
-      console.log('[COLORBAR_TRACE][2026-04-02-B] showPlotlyHeatmapPlaneAndColorbar -> show colorbar host', {
-        distMode: this.distMode,
-        displayBefore: this.plotlyColorbarHostRef?.nativeElement?.style?.display,
-      });
-      host.style.display = 'block';
+            host.style.display = 'block';
     }
   }
 
   private showPlotlyColorbarHost(): void {
-    console.log('[COLORBAR_PATCH_ACTIVE_FILE][2026-04-02-A] showPlotlyColorbarHost entered');
-    const host = this.plotlyColorbarHostRef?.nativeElement as HTMLElement | undefined;
+        const host = this.plotlyColorbarHostRef?.nativeElement as HTMLElement | undefined;
     if (!host) return;
     host.style.display = 'block';
   }
 
   private renderPlotlyColorbar(): void {
-    console.log('[COLORBAR_PATCH_ACTIVE_FILE][2026-04-02-A] renderPlotlyColorbar entered');
-    const host = this.plotlyColorbarHostRef?.nativeElement;
+        const host = this.plotlyColorbarHostRef?.nativeElement;
     if (!host) {
       return;
     }
 
     if (this.distMode === 'coverage') {
-      console.log('[COLORBAR_TRACE][2026-04-02-B] renderPlotlyColorbar coverage branch -> hide host', {
-        distMode: this.distMode,
-        displayBefore: host.style.display,
-      });
-      host.style.display = 'none';
+            host.style.display = 'none';
       return;
     }
 
@@ -16304,15 +15177,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       colorscale =
         s.colorscale ??
         this.DIST_MODE_META[s.mode as keyof typeof this.DIST_MODE_META]?.colorscale;
-      if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][COLORBAR] render from snapshot', {
-          mode: s.mode,
-          min,
-          max,
-          unit: s.unit,
-        });
-      }
-    } else {
+          } else {
       const meta = this.DIST_MODE_META[this.distMode];
       const range = this.committedRangeByMode[this.distMode];
       if (!meta || !range) {
@@ -16326,15 +15191,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       title =
         this.distMode === 'sinr' && this.resultProtocol === 'Wi-Fi' ? 'SNR (dB)' : meta.title;
       colorscale = meta.colorscale;
-      if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][COLORBAR] fallback to live state', {
-          mode: this.distMode,
-          min,
-          max,
-          unit: meta.unit,
-        });
-      }
-    }
+          }
 
     if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
       if (this.DEBUG_HEATMAP) {
@@ -16396,27 +15253,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     host.style.display = 'block';
     if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][COLORBAR] host forced visible', {
-        distMode: this.distMode,
-        display: host.style.display,
-      });
-      console.log('[COLORBAR_TRACE][2026-04-02-B] renderPlotlyColorbar non-coverage branch -> about to newPlot', {
-        distMode: this.distMode,
-        displayBefore: host.style.display,
-      });
-    }
+                }
 
     if (typeof plotly.purge === 'function') {
       plotly.purge(host);
     }
     host.innerHTML = '';
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][COLORBAR] rebuild with newPlot', {
-        distMode: this.distMode,
-      });
-    }
-
+    
     const plotResult = plotly.newPlot(host, [trace], layout, config);
 
     const scheduleResize = (): void => {
@@ -16501,15 +15345,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       maxVal = clampMax;
     }
 
-    console.log('[HeatmapTexture] 紋理更新開始', {
-      模式: this.heatmapCurrentMode,
-      色階最小值: minVal.toFixed(2),
-      色階最大值: maxVal.toFixed(2),
-      色階範圍: `動態 (${(maxVal - minVal).toFixed(2)} dB)`,
-      格點總數: this.gridDataBuffer.length,
-      紋理解析度: `${texW}x${texH}`
-    });
-
+    
     // 步驟 2：取得地板邊界，確保座標對齐
     // ✅ 使用 world space bounding box 確保座標一致
     const bb = this.floorMesh!.getBoundingInfo().boundingBox;
@@ -16521,15 +15357,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const sizeX = floorMaxX - floorMinX;
     const sizeZ = floorMaxZ - floorMinZ;
 
-    console.log('[HeatmapTexture] 地板邊界', {
-      minX: floorMinX.toFixed(2),
-      minZ: floorMinZ.toFixed(2),
-      maxX: floorMaxX.toFixed(2),
-      maxZ: floorMaxZ.toFixed(2),
-      sizeX: sizeX.toFixed(2),
-      sizeZ: sizeZ.toFixed(2)
-    });
-
+    
     // 步驟 4：遍歷 gridDataBuffer 並繪製顏色
     let coloredPixels = 0;
     let firstGridPoint: { index: number; worldCoord: Vector3; texCoord: { x: number; y: number }; color: string } | null = null;
@@ -16601,17 +15429,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     // ✅ 輸出第一個格點的調試信息
-    if (firstGridPoint) {
-      console.log('[HeatmapTexture] 第一個格點對應關係', {
-        格點索引: firstGridPoint.index,
-        世界座標: `(${firstGridPoint.worldCoord.x.toFixed(2)}, ${firstGridPoint.worldCoord.z.toFixed(2)})`,
-        紋理像素: `(${firstGridPoint.texCoord.x}, ${firstGridPoint.texCoord.y})`,
-        顏色: firstGridPoint.color
-      });
-    }
-
-    console.log('[HeatmapTexture] 已繪製顏色像素:', coloredPixels, '個');
-
+    
+    
     // --- DBG-HM: 繪製最強點標記 (ENHANCED VISIBILITY) ---
     try {
       if (dbgStrongestPoint && this.floorMesh) {
@@ -16638,12 +15457,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ctx.fillRect(tx - 13, ty - 2, 25, 5);
         ctx.fillRect(tx - 2, ty - 13, 5, 25);
 
-        console.log('[DBG-HM] 最強點標記已繪製', {
-          value: dbgStrongestValue.toFixed(2),
-          world: dbgStrongestPoint,
-          tx, ty
-        });
-      }
+              }
     } catch (e) {
       console.warn('[DBG-HM] 最強點標記繪製失敗', e);
     }
@@ -16677,14 +15491,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           ctx.fillRect(tx - 6, ty - 1, 13, 3);
           ctx.fillRect(tx - 1, ty - 6, 3, 13);
 
-          console.log('[DBG-HM] antenna->texture', {
-            world: ap,
-            nx, nz,
-            tx, ty,
-            textureWidth: texW,
-            textureHeight: texH
-          });
-        }
+                  }
       }
     } catch (e) {
       console.warn('[DBG-HM] antenna mark failed', e);
@@ -16707,16 +15514,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       heatmapMaterial.wireframe = false;
       heatmapMaterial.alpha = 0.85;
       
-      console.log('[HeatmapTexture] 材質設定完成', {
-        紋理: 'heatmapDynTexture',
-        wireframe: false,
-        disableLighting: true,
-        alpha: 0.85
-      });
-    }
+          }
 
-    console.log('[HeatmapTexture] 紋理更新完成 ✓');
-  }
+      }
 
   // ===== [HEATMAP:COLOR_MAPPING] =====
   // 目的：根據正規化值或 RSRP 取得顏色（藍→紅 漸層）
@@ -16803,6 +15603,16 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       scene.onPointerObservable.remove((this as any).__plotlyHeatmapPointerObserver);
       (this as any).__plotlyHeatmapPointerObserver = null;
     }
+
+    const leaveHandler = (this as any).__plotlyHeatmapCanvasLeaveHandler as
+      | ((ev: Event) => void)
+      | null
+      | undefined;
+    const canvas = scene.getEngine()?.getRenderingCanvas?.() ?? null;
+    if (leaveHandler && canvas) {
+      canvas.removeEventListener('mouseleave', leaveHandler);
+    }
+    (this as any).__plotlyHeatmapCanvasLeaveHandler = null;
   }
 
   /** 離開結果模式時：隱藏 tooltip 並卸載 hover 狀態與指標監聽 */
@@ -16925,8 +15735,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       }
     });
 
-    console.log('[HeatmapPointer] 指標追蹤已啟用（1.5秒延遲）✓');
-  }
+      }
 
   /** Ray–plane intersection at heatmap slice height → continuous world X/Z (no mesh-pick snapping). */
   private intersectHeatmapPlaneXZ(scene: Scene): { x: number; z: number } | null {
@@ -16971,6 +15780,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     screenX?: number;
     screenY?: number;
     tooltipKind?: 'heatmap' | 'bs' | 'antenna' | 'ue';
+    ueContentKind?: 'quality' | 'coverage' | 'strength' | 'rate' | null;
     positionX?: number;
     positionY?: number;
     positionZ?: number;
@@ -16991,6 +15801,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         screenX: patch.screenX ?? prev.screenX,
         screenY: patch.screenY ?? prev.screenY,
         tooltipKind: patch.tooltipKind ?? prev.tooltipKind,
+        ueContentKind:
+          patch.ueContentKind !== undefined ? patch.ueContentKind : prev.ueContentKind,
         positionX: patch.positionX ?? prev.positionX,
         positionY: patch.positionY ?? prev.positionY,
         positionZ: patch.positionZ ?? prev.positionZ,
@@ -17022,6 +15834,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private hideHeatmapTooltip(): void {
     this.pushHeatmapTooltip({ visible: false });
+  }
+
+  /** 滑鼠移入側邊展開面板時關閉 hover，避免擋到面板內容。 */
+  onOverlayPanelPointerEnter(): void {
+    this.hideHeatmapTooltip();
   }
 
   /** Ground-plane mesh UV (0–1) from world XZ — matches plotly_heatmap_plane UV layout. */
@@ -17225,7 +16042,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private readHeatmapUeMetric(
     ueData: Record<string, unknown> | null,
-    key: 'sinr' | 'rsrp' | 'latency',
+    key: 'sinr' | 'rsrp' | 'snr' | 'rssi' | 'latency',
     index: number
   ): number | null {
     if (!ueData || index < 0) return null;
@@ -17234,9 +16051,82 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const v = arr[index];
     if (v == null || !Number.isFinite(Number(v))) return null;
     const num = Number(v);
-    if (key === 'sinr' && Math.abs(num + 1.889) < 0.01) return null;
-    if (key === 'rsrp' && Math.abs(num + 140) < 0.01) return null;
+    if ((key === 'sinr' || key === 'snr') && Math.abs(num + 1.889) < 0.01) return null;
+    if ((key === 'rsrp' || key === 'rssi') && Math.abs(num + 140) < 0.01) return null;
     return num;
+  }
+
+  /** Wi-Fi: snr→sinr；5G: sinr→snr。 */
+  private readUeSignalQuality(
+    ueData: Record<string, unknown> | null,
+    index: number
+  ): number | null {
+    const isWifi = this.resultProtocol === 'Wi-Fi';
+    return isWifi
+      ? this.readHeatmapUeMetric(ueData, 'snr', index) ??
+          this.readHeatmapUeMetric(ueData, 'sinr', index)
+      : this.readHeatmapUeMetric(ueData, 'sinr', index) ??
+          this.readHeatmapUeMetric(ueData, 'snr', index);
+  }
+
+  /** Wi-Fi: rssi→rsrp；5G: rsrp→rssi。 */
+  private readUeSignalStrength(
+    ueData: Record<string, unknown> | null,
+    index: number
+  ): number | null {
+    const isWifi = this.resultProtocol === 'Wi-Fi';
+    return isWifi
+      ? this.readHeatmapUeMetric(ueData, 'rssi', index) ??
+          this.readHeatmapUeMetric(ueData, 'rsrp', index)
+      : this.readHeatmapUeMetric(ueData, 'rsrp', index) ??
+          this.readHeatmapUeMetric(ueData, 'rssi', index);
+  }
+
+  private resolveUeConnectionLabel(ueIdx: number): string {
+    const isWifi = this.resultProtocol === 'Wi-Fi';
+    const out = this.getActiveProtocolOutput();
+    let arr: unknown = null;
+
+    const ueConnection =
+      out?.ueConnection && typeof out.ueConnection === 'object' ? out.ueConnection : null;
+    if (ueConnection) {
+      arr = isWifi
+        ? (ueConnection.connectedApPerUe ?? ueConnection.connectedBsPerUe)
+        : (ueConnection.connectedBsPerUe ?? ueConnection.connectedApPerUe);
+    }
+    if (!Array.isArray(arr) && out?.ueCon && typeof out.ueCon === 'object') {
+      arr = out.ueCon.connectedBsPerUe;
+    }
+    if (!Array.isArray(arr)) {
+      const ueData = this.getActiveProtocolHeatmapUe();
+      arr = isWifi
+        ? (ueData?.['connectedAp'] ?? ueData?.['connectedBs'])
+        : (ueData?.['connectedBs'] ?? ueData?.['connectedAp']);
+    }
+
+    if (!Array.isArray(arr) || ueIdx < 0 || ueIdx >= arr.length) {
+      return '未連線';
+    }
+    const raw = arr[ueIdx];
+    if (raw == null || !Number.isFinite(Number(raw))) {
+      return '未連線';
+    }
+    const id = Number(raw);
+    return isWifi ? `AP ${id}` : `基站 ${id}`;
+  }
+
+  private resolveUeThroughputMbps(ueIdx: number, direction: 'dl' | 'ul'): number | null {
+    if (ueIdx < 0) return null;
+    const out = this.getActiveProtocolOutput();
+    const perUe =
+      out?.ueThroughput?.perUe && typeof out.ueThroughput.perUe === 'object'
+        ? out.ueThroughput.perUe
+        : null;
+    const arr = perUe?.[direction];
+    if (!Array.isArray(arr) || ueIdx >= arr.length) return null;
+    const v = arr[ueIdx];
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    return Number(v);
   }
 
   private resolveBsTxPowerFromOwner(owner: TransformNode | AbstractMesh): number | null {
@@ -17296,24 +16186,60 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const ueIdx = this.resolveUeIndexFromSceneOwner(hit.owner);
       const ueData = this.getActiveProtocolHeatmapUe();
       const isWifi = this.resultProtocol === 'Wi-Fi';
-      const quality = this.readHeatmapUeMetric(ueData, 'sinr', ueIdx);
+      const mode = this.distMode;
       const latencySec = this.readHeatmapUeMetric(ueData, 'latency', ueIdx);
       const latencyMs =
         latencySec != null ? (latencySec < 20 ? latencySec * 1000 : latencySec) : null;
+
+      let ueContentKind: 'quality' | 'coverage' | 'strength' | 'rate' = 'quality';
+      let valueLabel = isWifi ? '訊號品質(SNR)' : '訊號品質(SINR)';
+      let unit = 'dB';
+      let metric: number | null = this.readUeSignalQuality(ueData, ueIdx);
+      let connectionTarget = '';
+
+      if (mode === 'coverage') {
+        ueContentKind = 'coverage';
+        valueLabel = '連線對象';
+        unit = '';
+        metric = null;
+        connectionTarget = this.resolveUeConnectionLabel(ueIdx);
+      } else if (mode === 'rsrp') {
+        ueContentKind = 'strength';
+        valueLabel = isWifi ? '訊號強度(RSSI)' : '訊號強度(RSRP)';
+        unit = 'dBm';
+        metric = this.readUeSignalStrength(ueData, ueIdx);
+      } else if (mode === 'ul_rate') {
+        ueContentKind = 'rate';
+        valueLabel = '上行傳輸速率';
+        unit = 'Mbps';
+        metric = this.resolveUeThroughputMbps(ueIdx, 'ul');
+      } else if (mode === 'dl_rate') {
+        ueContentKind = 'rate';
+        valueLabel = '下行傳輸速率';
+        unit = 'Mbps';
+        metric = this.resolveUeThroughputMbps(ueIdx, 'dl');
+      } else {
+        // sinr（訊號品質）— 維持現有顯示
+        ueContentKind = 'quality';
+        valueLabel = isWifi ? '訊號品質(SNR)' : '訊號品質(SINR)';
+        unit = 'dB';
+        metric = this.readUeSignalQuality(ueData, ueIdx);
+      }
 
       this.pushHeatmapTooltip({
         visible: true,
         screenX: screen.x,
         screenY: screen.y,
         tooltipKind: 'ue',
+        ueContentKind,
         objectName: `終端 ${ueIdx >= 0 ? ueIdx + 1 : ''}`.trim(),
         ...coords,
-        signalQuality: quality,
+        signalQuality: metric,
         latency: latencyMs,
-        unit: 'dB',
-        valueLabel: isWifi ? '訊號品質(SNR)' : '訊號品質(SINR)',
-        value: 0,
-        connectionTarget: '',
+        unit,
+        valueLabel,
+        value: metric ?? 0,
+        connectionTarget,
         txPower: null,
       });
       return;
@@ -17325,6 +16251,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       screenX: screen.x,
       screenY: screen.y,
       tooltipKind: hit.kind,
+      ueContentKind: null,
       objectName: hit.kind === 'antenna' ? '天線' : '基站',
       ...coords,
       txPower,
@@ -17346,6 +16273,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     this.removeHeatmapPointerTracking();
     this.removePlotlyHeatmapPointerTracking();
+
+    const canvas = scene.getEngine()?.getRenderingCanvas?.() ?? null;
+    if (canvas) {
+      const onCanvasLeave = () => this.hideHeatmapTooltip();
+      (this as any).__plotlyHeatmapCanvasLeaveHandler = onCanvasLeave;
+      canvas.addEventListener('mouseleave', onCanvasLeave);
+    }
 
     (this as any).__plotlyHeatmapPointerObserver = scene.onPointerObservable.add((pointerInfo) => {
       if (pointerInfo.type !== PointerEventTypes.POINTERMOVE) return;
@@ -17414,6 +16348,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         screenX: screen.x,
         screenY: screen.y,
         tooltipKind: 'heatmap',
+        ueContentKind: null,
         ...this.heatmapTooltipCoordsFromWorld(
           world.x,
           world.z,
@@ -17430,8 +16365,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       });
     });
 
-    console.log('[PlotlyHeatmapPointer] enabled ✓');
-  }
+      }
 
   private getCoverageWinnerOwnerAt(i: number, j: number): { name: string; uniqueId: number } | null {
     const grid = this.coverageHoverWinnerIdxAll;
@@ -17477,19 +16411,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const dx = (tooltipX >= 0 && clientX >= 0) ? (tooltipX - clientX) : NaN;
     const dy = (tooltipY >= 0 && clientY >= 0) ? (tooltipY - clientY) : NaN;
 
-    console.log(`[HM][POS][${tag}]`, {
-      client: { x: clientX, y: clientY },
-      canvasPointer: { x: pointerX, y: pointerY },
-      tooltip: { x: tooltipX, y: tooltipY },
-      delta_tooltip_minus_client: { dx, dy },
-      canvasRect: rect ? {
-        left: Math.round(rect.left),
-        top: Math.round(rect.top),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-      } : null,
-    });
-  }
+      }
 
   private showPlotlyHoverTooltipAtCell(worldPos: Vector3, value: number, ev: PointerEvent): void {
     const coords = this.heatmapTooltipCoordsFromWorld(worldPos.x, worldPos.z, worldPos.y);
@@ -17588,11 +16510,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           connectionTarget: '',
         });
 
-        console.log('[HeatmapPointer] Tooltip 已顯示 (1.5秒後)', {
-          位置: `(${gridPoint.x}, ${gridPoint.z})`,
-          訊號值: `${value} ${this.plotlyHoverUnit}`
-        });
-      }
+              }
       
       this.hoverTimer = null;
     }, this.HOVER_DELAY_MS);
@@ -17639,12 +16557,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       gridZ = Math.ceil(sizeZ / resolution);
       totalPoints = gridX * gridZ;
       
-      console.log('[Simulation] 自動降採樣', {
-        原始點數: gridX * gridZ,
-        新解析度_m: resolution.toFixed(2),
-        新點數: totalPoints,
-      });
-    }
+          }
     
     const grid: Vector3[] = [];
     
@@ -17658,13 +16571,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       }
     }
     
-    console.log('[Simulation] 格點生成完成', {
-      格點數: grid.length,
-      網格大小_X: gridX,
-      網格大小_Z: gridZ,
-      解析度_m: resolution.toFixed(2),
-    });
-    
+        
     return grid;
   }
 
@@ -17774,8 +16681,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   // @deprecated Legacy heatmap pipeline (DynamicTexture-based)
   // Do not use in Plotly-based heatmap flow.
   private runHeatmapSimulation(scene: Scene, antennas: AbstractMesh[], blockers: AbstractMesh[]): void {
-    console.log('[Simulation] 開始熱力圖模擬…');
-    
+        
     // 步驟 1：生成格點
     if (!this.floorMesh) {
       console.error('[Simulation] floorMesh 未找到');
@@ -17793,12 +16699,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     // 初始化結果緩衝區
     this.gridDataBuffer = new Float32Array(this.simulationGrid.length);
     
-    console.log('[Simulation] 開始 SINR 運算…', {
-      總格點數: this.simulationGrid.length,
-      基站數: antennas.length,
-      障礙物數: blockers.length,
-    });
-
+    
     // --- DBG-HM: sample near vs far signal values ---
     try {
       const nodes = this.p2_collectSignalNodes(scene);
@@ -17815,13 +16716,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const v2 = this.computeSignalAtPoint(near2, antennas, blockers, scene);
         const vf = this.computeSignalAtPoint(far, antennas, blockers, scene);
 
-        console.log('[DBG-HM] signal sample', {
-          antenna: ap,
-          near1, v1,
-          near2, v2,
-          far, vf
-        });
-      }
+              }
     } catch (e) {
       console.warn('[DBG-HM] signal sample failed', e);
     }
@@ -17844,43 +16739,23 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       // --- end DBG ---
       
       // 每 1000 個點打印一次進度
-      if ((i + 1) % 1000 === 0) {
-        console.log('[Simulation] 運算進度', {
-          完成點數: i + 1,
-          總點數: this.simulationGrid.length,
-          百分比: ((i + 1) / this.simulationGrid.length * 100).toFixed(1) + '%',
-        });
-      }
-    }
+          }
 
     // --- DBG-HM: log global min/max ---
-    console.log('[DBG-HM] heatmap global range', {
-      min: dbgMin,
-      max: dbgMax
-    });
-    // --- end DBG ---
+        // --- end DBG ---
     
     // 統計結果
     const minVal = Math.min(...this.gridDataBuffer);
     const maxVal = Math.max(...this.gridDataBuffer);
     const avgVal = this.gridDataBuffer.reduce((a, b) => a + b, 0) / this.gridDataBuffer.length;
     
-    console.log('[Simulation] 熱力圖模擬完成 ✓', {
-      總格點數: this.simulationGrid.length,
-      最小_SINR_dB: minVal.toFixed(2),
-      最大_SINR_dB: maxVal.toFixed(2),
-      平均_SINR_dB: avgVal.toFixed(2),
-      非零點數: this.gridDataBuffer.filter(v => v > -Infinity).length,
-    });
-
+    
     // ✅ 步驟 3：渲染熱力圖
-    console.log('[Simulation] 開始渲染熱力圖…');
-    this.ensureHeatmapPlane();      // 建立或更新平面
+        this.ensureHeatmapPlane();      // 建立或更新平面
     this.updateHeatmapTexture();    // 更新紋理顏色映射
     this.setupHeatmapPointerTracking(); // 啟用 Tooltip 互動
 
-    console.log('[Simulation] 熱力圖渲染完成 ✓');
-  }
+      }
 
   // ===== [HEATMAP_PHASE3:DEBUG_SOLVER] =====
   // Purpose: Debug RSRP computation at antenna cell
@@ -17915,34 +16790,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const dx = antennaPos.x - samplePos.x;
       const dz = antennaPos.z - samplePos.z;
       const d2 = Math.sqrt(dx * dx + dz * dz);
-      console.log('[Heatmap][DBG] antennaCell check', {
-        antennaI,
-        antennaJ,
-        cellSize,
-        dXZ: d2.toFixed(2),
-        antenna: `{X:${antennaPos.x.toFixed(2)} Z:${antennaPos.z.toFixed(2)}}`,
-        cell: `{X:${samplePos.x.toFixed(2)} Z:${samplePos.z.toFixed(2)}}`,
-      });
-    }
+          }
 
-    console.log('[RSRP][DBG][AntennaCell]', {
-      antennaName: antennaMesh.name,
-      antennaI,
-      antennaJ,
-      antennaPos: antennaPos.toString?.() ?? antennaPos,
-      samplePos: samplePos.toString?.() ?? samplePos,
-      d: d.toFixed(2),
-      blockersCount: blockers.length,
-      cellSize,
-    });
-  }
+      }
 
   // ===== [PLOTLY_HEATMAP:FLOW] =====
   // Purpose: Dedicated Plotly heatmap compute flow (Phase 1.3 grid verification only)
   // ====================================
   private async runPlotlyHeatmapFlow(): Promise<void> {
-    console.log('[Heatmap][Plotly] start compute (plotly mode)');
-
+    
     // Clean up legacy heatmap assets if method exists
     this.disposeLegacyHeatmapAssets?.();
 
@@ -17970,8 +16826,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     // Get cellSize from resolution mode
     const cellSize = this.resolveHeatmapCellSize();
-    console.log('[Heatmap][Res] using cellSize', { mode: this.heatmapResolutionMode, cellSize });
-
+    
     // Build grid metadata
     const meta = this.buildHeatmapGridMeta(this.floorMesh, cellSize);
 
@@ -18002,24 +16857,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const p2 = this.getHeatmapSamplePoint(meta.min, Math.floor(meta.nx / 2), Math.floor(meta.nz / 2), cellSize, this.plotlyHeatmapSliceHeight);
     const p3 = this.getHeatmapSamplePoint(meta.min, meta.nx - 1, meta.nz - 1, cellSize, this.plotlyHeatmapSliceHeight);
 
-    console.log('[Heatmap][Grid] sample points', {
-      p1_0_0: p1.toString?.() ?? p1,
-      p2_mid: p2.toString?.() ?? p2,
-      p3_max: p3.toString?.() ?? p3,
-    });
-
+    
     // [DBG] Heatmap axis sanity (no rendering)
-    console.log('[Heatmap][AxisDBG]', {
-      minZ: meta.min.z,
-      maxZ: meta.max.z,
-      p1_z: p1.z,
-      p3_z: p3.z,
-      cellSize,
-      expect: 'p1_z ~= minZ + 0.5*cellSize; p3_z ~= maxZ - 0.5*cellSize',
-    });
-
-    console.log('[Heatmap][Plotly] Phase1 grid ok');
-
+    
+    
     // ===== [PHASE3] RSRP Solver
     // Collect antenna (deduped) and blockers
     const allAntennaMeshes: AbstractMesh[] = [];
@@ -18083,28 +16924,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const finalAfter = baseAfter - attAfter.att;
 
         const fmtVec3 = (v: Vector3) => v.toString?.() ?? v;
-        console.log('[RSRP][DBG][BeforeAfterBuilding]', {
-          buildingName: building.name,
-          buildingCenter: fmtVec3(buildingCenter),
-          before: {
-            pos: fmtVec3(beforePos),
-            baseRsrp: baseBefore.toFixed(2),
-            att: attBefore.att.toFixed(2),
-            hitCount: attBefore.hitCount,
-            hitNames: attBefore.hitNames,
-            rsrp: finalBefore.toFixed(2),
-          },
-          after: {
-            pos: fmtVec3(afterPos),
-            baseRsrp: baseAfter.toFixed(2),
-            att: attAfter.att.toFixed(2),
-            hitCount: attAfter.hitCount,
-            hitNames: attAfter.hitNames,
-            rsrp: finalAfter.toFixed(2),
-          },
-          diff_dB: (finalAfter - finalBefore).toFixed(2),
-        });
-      }
+              }
     }
 
     // ===== [PHASE4.3] Build RSRP z-matrix
@@ -18118,40 +16938,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       null;
 
     if (this.DEBUG_HEATMAP) {
-      console.log('[DBG][HEATMAP_ANTENNA_SOURCE][PATCH_V2][HIT]');
-      console.log('[DBG][HEATMAP_ANTENNA_SOURCE][PATCH_V2]', {
-        pickedAntennaMeshName: antennaMesh?.name ?? null,
-        pickedAntennaMeshUid: antennaMesh?.uniqueId ?? null,
-        heatmapAntennaPos: heatmapAntennaPos
-          ? {
-              x: heatmapAntennaPos.x,
-              y: heatmapAntennaPos.y,
-              z: heatmapAntennaPos.z,
-            }
-          : null,
-
-        dbgBsName: dbgBs?.name ?? null,
-        dbgBsUid: dbgBs?.uniqueId ?? null,
-        dbgBsPos: dbgBsPos
-          ? {
-              x: dbgBsPos.x,
-              y: dbgBsPos.y,
-              z: dbgBsPos.z,
-            }
-          : null,
-
-        delta:
-          heatmapAntennaPos && dbgBsPos
-            ? {
-                dx: heatmapAntennaPos.x - dbgBsPos.x,
-                dy: heatmapAntennaPos.y - dbgBsPos.y,
-                dz: heatmapAntennaPos.z - dbgBsPos.z,
-              }
-            : null,
-
-        note: 'Compare heatmap source antenna position vs debug BS world position',
-      });
-    }
+                }
 
     const zMatrixResult = this.buildRsrpMatrixForHeatmap(
       {
@@ -18168,21 +16955,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const zRsrp = zMatrixResult.z;
     const modeMeta = this.DIST_MODE_META[this.distMode] ?? this.DIST_MODE_META.rsrp;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[Heatmap][Z] built', {
-        nx: meta.nx,
-        nz: meta.nz,
-        min: zMatrixResult.min.toFixed(2),
-        max: zMatrixResult.max.toFixed(2),
-        strongest: {
-          i: zMatrixResult.strongest.i,
-          j: zMatrixResult.strongest.j,
-          value: zMatrixResult.strongest.value.toFixed(2),
-          pos: zMatrixResult.strongest.pos.toString?.() ?? zMatrixResult.strongest.pos,
-        },
-      });
-    }
-
+    
     // ===== [PLOTLY_HEATMAP:HOVER_CACHE] =====
     // Cache meta + z for Babylon hover tooltip (Plotly DOM is not interactive after toImage)
     // Always rebuild from current floorMesh meta — never reuse stale plotlyHoverMeta min/max/cellSize
@@ -18210,18 +16983,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     // ===== [HEATMAP_DBG] Optional z-matrix override (no-op unless enabled) =====
     const DBG_FLAGS = (window as any).__hmDbgFlags === true;
-    if (DBG_FLAGS) {
-      console.log('[Heatmap][DBG] flags snapshot', {
-        __hmPlotlyReverseY: (window as any).__hmPlotlyReverseY,
-        __hmFlipV: (window as any).__hmFlipV,
-        __hmDbgPattern: (window as any).__hmDbgPattern,
-        __hmDbgUV: (window as any).__hmDbgUV,
-        cellSize,
-        nx: meta.nx,
-        nz: meta.nz,
-      });
-    }
-
+    
     const dbgPattern = (window as any).__hmDbgPattern as ('corners' | 'gradJ' | 'gradI' | 'singleHot' | undefined);
     const zBase = dbgPattern
       ? this.hmDbgBuildPatternZ(meta.nx, meta.nz, dbgPattern)
@@ -18235,20 +16997,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       Array.from({ length: meta.nx }, (_, i) => zFinal[j][i])
     );
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][PLOTLY_TRANSPOSE]', {
-        canonicalShape: {
-          outer: zFinal.length,
-          inner: zFinal[0]?.length ?? 0,
-        },
-        plotlyShape: {
-          outer: zForPlotly.length,
-          inner: zForPlotly[0]?.length ?? 0,
-        },
-        note: 'zFinal[j][i]: outer=j/Z, inner=i/X. Plotly z[row][col]=z[j][i]. No transpose.',
-      });
-    }
-
+    
     if (dbgPattern) {
       console.warn('[Heatmap][DBG] using debug z-pattern (override RSRP)', { dbgPattern });
     }
@@ -18260,8 +17009,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     if (this.distMode === 'sinr') {
       this.debugHeatmapMatrix('legacy-sinr-before-plotly', zFinal as any);
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][MODE_SOURCE]', { mode: 'sinr', actualSource: 'legacy sinr path' }); }
-    }
+          }
 
     await this.renderPlotlyHeatmap(
       zForPlotly,
@@ -18283,29 +17031,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.ensureHeatmapPlaneForPlotly(this.floorMesh, this.plotlyHeatmapSliceHeight);
       this.applyPngDataUrlToHeatmap(pngUrl);
 
-      if (this.DEBUG_HEATMAP) { console.log('[Heatmap][Babylon] applied', { plane: this.heatmapPlane?.name, y: this.heatmapPlane?.position.y, pngLen: pngUrl.length }); }
-
+      
       // Enable hover tooltip for plotly baked heatmap
       this.setupPlotlyHeatmapPointerTracking();
 
       this.commitColorbarSnapshotForMode(this.distMode);
     }
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[Heatmap][DBG] batch summary', {
-        mode: this.heatmapResolutionMode,
-        cellSize,
-        nx: meta.nx,
-        nz: meta.nz,
-        min: zMatrixResult.min.toFixed(2),
-        max: zMatrixResult.max.toFixed(2),
-        strongest: {
-          value: zMatrixResult.strongest.value.toFixed(2),
-          pos: zMatrixResult.strongest.pos.toString?.() ?? zMatrixResult.strongest.pos,
-        },
-      });
-    }
-  }
+      }
 
   private buildDiscreteColorscale(colors: string[]): any[] {
     if (!colors || colors.length === 0) return [];
@@ -18399,24 +17132,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     // Log antennas (deduped)
-    console.log('[Heatmap][Scan] antennas (deduped)', antennas.map(a => ({
-      name: a.name,
-      pos: a.getAbsolutePosition(),
-      metaType: a.metadata?.type,
-    })));
-
+    
     // Log blockers summary with fallback
-    console.log('[Heatmap][Scan] blockers summary', {
-      count: blockers.length,
-      sample: blockers.slice(0, 3).map(b => ({
-        name: b.name,
-        attenuationDB: b.metadata?.attenuationDB ?? 15,
-        hasAttenuationDB: b.metadata?.attenuationDB != null,
-        isPickable: b.isPickable,
-        metaType: b.metadata?.type ?? null,
-      })),
-    });
-  }
+      }
 
   // ===== [HEATMAP_PHASE3.1:RSRP_NO_BLOCKER] =====
   // Purpose: Compute single-point RSRP without ray/blocker (distance attenuation only)
@@ -18655,22 +17373,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const plotlyYReversed = DBG_PLOTLY_REVERSE_Y === true;
     const meta = this.DIST_MODE_META[this.distMode] ?? this.DIST_MODE_META.rsrp;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][ORIENTATION][PLOTLY]', {
-        yaxis_autorange: plotlyYReversed ? 'reversed' : 'normal',
-        effect: plotlyYReversed
-          ? 'Plotly draws z[0] (field y=0) at TOP of PNG; combine with flipV for floor min-Z alignment.'
-          : 'Plotly draws z[0] at BOTTOM of PNG (set __hmPlotlyReverseY=true + __hmFlipV=true for default alignment).',
-        displayMatrixRowsCols: { nz, nx },
-        worldRasterForPixelAspect: plotWorldRaster
-          ? { rawNx: plotWorldRaster.rawNx, rawNz: plotWorldRaster.rawNz }
-          : 'zDims_used_when_plotWorldRaster_absent',
-        phase2_displayPath:
-          'z passed here is displayMatrix; row/col semantics match raw z[j][i] (j=field-y/0=bottom, i=field-x/0=left).',
-        windowFlag___hmPlotlyReverseY: DBG_PLOTLY_REVERSE_Y,
-      });
-    }
-
+    
     // Use world dimensions (meters) for pixel aspect ratio so the PNG matches the Babylon floor plane.
     // When resolution > 1m, rawNx/rawNz (cell count) differs from worldWidth/worldDepth (meters),
     // causing non-uniform texture stretch and BS-heatmap misalignment. World dims are always correct.
@@ -18696,39 +17399,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     if (this.DEBUG_HEATMAP) {
-      if (plotWorldRaster) {
-        console.log('[HEATMAP][TEXTURE_MAPPING]', {
-          groundWidth: plotWorldRaster.worldWidth,
-          groundDepth: plotWorldRaster.worldDepth,
-          worldRasterNx: extentNx,
-          worldRasterNz: extentNz,
-          zDataRows: nz,
-          zDataCols: nx,
-          plotlyPixelWidth: pxW,
-          plotlyPixelHeight: pxH,
-        });
-      }
-      console.log('[HEATMAP_WORLD_MAPPING] extentSource:', plotWorldRaster?.worldWidth ? 'worldDims' : 'cellCount',
-        '| extentNx:', extentNx, 'extentNz:', extentNz,
-        '| pxW:', pxW, 'pxH:', pxH,
-        '| cellCount(nx,nz):', nx, nz,
-        '| aspectRatio:', (extentNx / extentNz).toFixed(3));
-    }
+                }
 
-    if (traceId != null && this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][PIPELINE_TRACE]', {
-        traceId,
-        step: 4,
-        checkpoint: 'before-plotly-data-construction',
-        zRows: nz,
-        zCols: nx,
-        extentNx,
-        extentNz,
-        pxW,
-        pxH,
-      });
-    }
-
+    
     const heatTrace = {
       type: 'heatmap',
       z,
@@ -18765,55 +17438,20 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       responsive: false,
     };
 
-    if (traceId != null && this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][PIPELINE_TRACE]', {
-        traceId,
-        step: 5,
-        checkpoint: 'after-plotly-data-construction',
-      });
-    }
-
+    
     try {
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 6,
-          checkpoint: 'before-plotly-newPlot',
-        });
-      }
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][PLOTLY] about to render'); }
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.newPlot:about-to-render');
-      }
-      const plotlyRows = Array.isArray(z) ? z.length : 0;
+                        const plotlyRows = Array.isArray(z) ? z.length : 0;
       const plotlyCols = Array.isArray(z) && z[0] ? z[0].length : 0;
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PLOTLY_INPUT]', {
-          mode: (this as any).distributionMode ?? this.distMode ?? 'unknown',
-          rows: plotlyRows,
-          cols: plotlyCols,
-          total: plotlyRows * plotlyCols,
-          zmin: range.zmin,
-          zmax: range.zmax,
-        });
-        console.log('[HEATMAP][PLOTLY_Y_REVERSED]', plotlyYReversed);
-      }
+                      }
       await (Plotly as any).newPlot(host, [heatTrace], layout, config);
       if (this.plotlyHoverMeta) {
         this.plotlyHoverMeta.plotlyReverseY = plotlyYReversed;
       }
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PLOTLY] render called');
-        console.log('[HEATMAP][PLOTLY] render success');
-      }
+                      }
       if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 7,
-          checkpoint: 'after-plotly-newPlot',
-        });
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.newPlot:success');
-      }
+                      }
 
       (host as any).__hmNx = extentNx;
       (host as any).__hmNz = extentNz;
@@ -18821,32 +17459,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       (host as any).__hmPxH = pxH;
 
       if (this.DEBUG_HEATMAP) {
-        console.log('[Heatmap][Plotly] optimized render', {
-          zmin: range.zmin,
-          zmax: range.zmax,
-          zDataCols: nx,
-          zDataRows: nz,
-          extentNx,
-          extentNz,
-          coverage: `${(extentNx * cellSize / 1000).toFixed(1)}km × ${(extentNz * cellSize / 1000).toFixed(1)}km`,
-          zsmooth: 'best',
-          colorNodes: Array.isArray(range.colorscale) ? range.colorscale.length : 11,
-        });
-        console.log('[Heatmap][Plotly] rendered', {
-          zDataCols: nx,
-          zDataRows: nz,
-          extentNx,
-          extentNz,
-          cellSize,
-          range,
-        });
-      }
+                      }
     } catch (err) {
       console.error('[HEATMAP][PLOTLY] render failed', err);
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.newPlot:failed');
-      }
-      console.error('[Heatmap][Plotly] render failed', err);
+            console.error('[Heatmap][Plotly] render failed', err);
     }
   }
 
@@ -18860,50 +17476,21 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     try {
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][PNG] start export'); }
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.toImage:start');
-      }
-      const host = this.plotlyHostRef.nativeElement;
+                  const host = this.plotlyHostRef.nativeElement;
       const pxW = (host as any).__hmPxW ?? 800;
       const pxH = (host as any).__hmPxH ?? 600;
 
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 8,
-          checkpoint: 'before-plotly-toImage',
-          pxW,
-          pxH,
-        });
-      }
-
+      
       const url = await (Plotly as any).toImage(host, {
         format: 'png',
         width: pxW,
         height: pxH,
         scale: 2,
       });
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 9,
-          checkpoint: 'after-plotly-toImage',
-          urlLen: url?.length ?? 0,
-        });
-      }
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][PNG] success', url?.length); }
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.toImage:success');
-      }
-      if (this.DEBUG_HEATMAP) { console.log('[Heatmap][Plotly] toImage ok', { len: url?.length ?? 0, head: url?.slice(0, 32) }); }
-      return url;
+                              return url;
     } catch (err) {
       console.error('[HEATMAP][PNG] failed', err);
-      if (traceId != null && this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'plotly.toImage:failed');
-      }
-      console.error('[Heatmap][Plotly] toImage failed', err);
+            console.error('[Heatmap][Plotly] toImage failed', err);
       return null;
     }
   }
@@ -18964,29 +17551,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const planeWorldWidth = planeBMax.x - planeBMin.x;
     const planeWorldDepth = planeBMax.z - planeBMin.z;
     const absPos = this.heatmapPlane.getAbsolutePosition();
-    console.log('[HEATMAP_PLANE_META]', {
-      floorMin:         { x: +min.x.toFixed(3),     z: +min.z.toFixed(3) },
-      floorMax:         { x: +max.x.toFixed(3),     z: +max.z.toFixed(3) },
-      floorCenter:      { x: +centerX.toFixed(3),   z: +centerZ.toFixed(3) },
-      floorWorldWidth:  +width.toFixed(3),
-      floorWorldDepth:  +depth.toFixed(3),
-      planePosition:    { x: +this.heatmapPlane.position.x.toFixed(3), y: +this.heatmapPlane.position.y.toFixed(3), z: +this.heatmapPlane.position.z.toFixed(3) },
-      planeAbsolutePosition: { x: +absPos.x.toFixed(3), y: +absPos.y.toFixed(3), z: +absPos.z.toFixed(3) },
-      planeScaling:     { x: +this.heatmapPlane.scaling.x.toFixed(3), y: +this.heatmapPlane.scaling.y.toFixed(3), z: +this.heatmapPlane.scaling.z.toFixed(3) },
-      planeRotation:    { x: +this.heatmapPlane.rotation.x.toFixed(4), y: +this.heatmapPlane.rotation.y.toFixed(4), z: +this.heatmapPlane.rotation.z.toFixed(4) },
-      planeParentName:  this.heatmapPlane.parent?.name ?? null,
-      planeBoundingMin: { x: +planeBMin.x.toFixed(3), z: +planeBMin.z.toFixed(3) },
-      planeBoundingMax: { x: +planeBMax.x.toFixed(3), z: +planeBMax.z.toFixed(3) },
-      planeWorldWidth:  +planeWorldWidth.toFixed(3),
-      planeWorldDepth:  +planeWorldDepth.toFixed(3),
-      alignOK: {
-        minX: Math.abs(planeBMin.x - min.x) < 0.05,
-        maxX: Math.abs(planeBMax.x - max.x) < 0.05,
-        minZ: Math.abs(planeBMin.z - min.z) < 0.05,
-        maxZ: Math.abs(planeBMax.z - max.z) < 0.05,
-      },
-    });
-
+    
     return this.heatmapPlane;
   }
 
@@ -18995,28 +17560,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   // ====================================
   private applyPngDataUrlToHeatmap(pngDataUrl: string, traceId?: number): void {
     if (!this.heatmapMat) return;
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][BABYLON] applying texture'); }
-    if (traceId != null && this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][TRACE]', traceId, 'babylon.applyTexture:start');
-    }
-
+        
     const tex = new Texture(pngDataUrl, this.scene, true, false);
     tex.hasAlpha = true;
     tex.wrapU = Texture.CLAMP_ADDRESSMODE;
     tex.wrapV = Texture.CLAMP_ADDRESSMODE;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][ORIENTATION][BABYLON_TEXTURE]', {
-        textureConstructor: { noMipmap: true, invertY: false },
-        meaning_invertY_false:
-          'Babylon Texture 4th arg invertY=false: standard DOM/canvas row order vs GPU v; combine with heatmap plane UV and __hmFlipV when diagnosing N/S flip.',
-        devFlipV___hmFlipV: (window as any).__hmFlipV === true,
-        afterApply: 'vScale/vOffset set below from __hmFlipV',
-        heatmapPlaneMesh:
-          'plotly_heatmap_plane: CreateGround(width=floorWorldX, height=floorWorldZ); local +X=world +X, +Z=world +Z; default ground UV runs u along width (X), v along depth (Z).',
-      });
-    }
-
+    
     // tex.uScale = -1;
     // tex.uOffset = 1;
     // tex.vScale = -1;
@@ -19024,8 +17574,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     tex.onLoadObservable.add(() => {
       const s = tex.getSize();
-      if (this.DEBUG_HEATMAP) { console.log('[Heatmap][Babylon] tex loaded', { w: s.width, h: s.height, urlHead: pngDataUrl.slice(0, 24) }); }
-    });
+          });
 
     // Phase 5.2: Use emissive to ensure visibility regardless of lighting
     this.heatmapMat.disableLighting = true;
@@ -19057,21 +17606,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       tex.vScale = 1;
       tex.vOffset = 0;
     }
-    if (this.DEBUG_HEATMAP) { console.log('[Heatmap][Babylon] tex flip', { flipV: DBG_TEX_FLIP_V }); }
-
+    
     // Phase 5.4: Dev-only alpha control for dynamic transparency testing
     const DBG_ALPHA = (window as any).__hmAlpha;
     if (typeof DBG_ALPHA === 'number') {
       this.heatmapMat.alpha = Math.max(0, Math.min(1, DBG_ALPHA));
     }
     if (this.DEBUG_HEATMAP) {
-      console.log('[Heatmap][Babylon] alpha', { alpha: this.heatmapMat.alpha });
-      console.log('[HEATMAP][BABYLON] texture applied');
-    }
-    if (traceId != null && this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][TRACE]', traceId, 'babylon.applyTexture:success');
-    }
-  }
+                }
+      }
 
   // ===== [HEATMAP_PHASE3.3:RAY_BLOCKER_ATTENUATION] =====
   // Purpose: Compute total blocker attenuation via multi-height ray casting
@@ -19132,26 +17675,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     // Debug: inspect first hit mesh
     const m0 = hitArr[0] ?? null;
-    console.log('[RSRP][DBG][Hit0]', m0 ? {
-      name: m0.name,
-      meta: (m0 as any).metadata ?? null,
-      rawAtt: (m0 as any)?.metadata?.attenuationDB,
-      numAtt: Number((m0 as any)?.metadata?.attenuationDB),
-      metaKeys: Object.keys((m0 as any)?.metadata ?? {}),
-    } : null);
-
-    console.log('[RSRP][DBG][MultiRay]', {
-      heights: rayHeights,
-      hitCount: hitArr.length,
-      hitNames: hitArr.slice(0, 5).map(m => m.name),
-      hitMetaSample: hitArr.slice(0, 3).map(m => ({
-        name: m.name,
-        metaType: (m as any)?.metadata?.type ?? null,
-        rawAtt: (m as any)?.metadata?.attenuationDB ?? null,
-      })),
-      totalAttenuation,
-    });
-
+    
+    
     return totalAttenuation;
   }
 
@@ -19239,8 +17764,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const blockerAtt = this.computeBlockerAttenuation(antennaPos, samplePos, blockers);
         const finalRSRP = baseRSRP - blockerAtt;
         
-        console.log('[RSRP][DBG][AttApply]', { baseRsrp: baseRSRP, totalAttenuation: blockerAtt, finalRsrp: finalRSRP });
-
+        
         const key = `${ix},${iz}`;
         rsrpMap.set(key, finalRSRP);
 
@@ -19268,19 +17792,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
             }
           }
           
-          console.log('[RSRP][DBG][AntennaCellBreakdown]', {
-            cellIndex: { ix, iz },
-            antennaPos: antennaPos.toString?.() ?? antennaPos,
-            samplePos: samplePos.toString?.() ?? samplePos,
-            distance: d.toFixed(2),
-            fspl: fspl.toFixed(2),
-            baseRsrp: baseRSRP.toFixed(2),
-            hitsCount: hitNames.length,
-            hitNames,
-            totalAttenuation: blockerAtt.toFixed(2),
-            finalRsrp: finalRSRP.toFixed(2),
-          });
-        }
+                  }
       }
     }
 
@@ -19310,8 +17822,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     this.heatmapDbgStrongestMarker.position.copyFrom(pos);
     this.heatmapDbgStrongestMarker.position.y += 0.25;
-    console.log('[Heatmap][DBG] strongest marker', { x: pos.x.toFixed(2), y: pos.y.toFixed(2), z: pos.z.toFixed(2) });
-  }
+      }
 
   private upsertHeatmapAltStrongestMarker(pos: Vector3): void {
     if (!this.scene) return;
@@ -19379,8 +17890,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         cellSize = 10; // Fallback to preview
     }
 
-    console.log('[Heatmap][Res] mode->cellSize', { mode: this.heatmapResolutionMode, cellSize });
-    return cellSize;
+        return cellSize;
   }
 
   // ===== [DEV:HEATMAP_DEBUG] =====
@@ -19399,22 +17909,18 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
       if (e.key === '1') {
         this.heatmapResolutionMode = 'preview';
-        console.log('[DEV][HeatmapRes] switched', { mode: this.heatmapResolutionMode });
-        e.stopPropagation();
+                e.stopPropagation();
       } else if (e.key === '2') {
         this.heatmapResolutionMode = 'standard';
-        console.log('[DEV][HeatmapRes] switched', { mode: this.heatmapResolutionMode });
-        e.stopPropagation();
+                e.stopPropagation();
       } else if (e.key === '3') {
         this.heatmapResolutionMode = 'detail';
-        console.log('[DEV][HeatmapRes] switched', { mode: this.heatmapResolutionMode });
-        e.stopPropagation();
+                e.stopPropagation();
       }
     };
 
     window.addEventListener('keydown', this.devHeatmapKeydownHandler, { capture: true });
-    console.log('[DEV] heatmap debug controls registered (1=preview, 2=standard, 3=detail)');
-  }
+      }
 
   // ===== [GRIDBUILDER:PHASE1.1] =====
   // Purpose: Build grid metadata using world bounding box
@@ -19430,8 +17936,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const nx = Math.ceil(width / cellSize);
     const nz = Math.ceil(depth / cellSize);
 
-    console.log('[Heatmap][Grid] meta', { width, depth, nx, nz, min, max, cellSize });
-
+    
     return { min, max, width, depth, nx, nz };
   }
 
@@ -19548,12 +18053,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       { name: 'maxCorner', i: meta.nx - 1, j: meta.nz - 1 },
     ];
 
-    console.log('[DBG][Z_MAPPING][META]', {
-      nx: meta.nx,
-      nz: meta.nz,
-      cellSize: meta.cellSize,
-    });
-
+    
     for (const s of samples) {
       const vA = z[s.i]?.[s.j];
       const vB = z[s.j]?.[s.i];
@@ -19561,18 +18061,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const worldA = this.dbgGetCellCenter(min, cellSize, s.i, s.j);
       const worldB = this.dbgGetCellCenter(min, cellSize, s.j, s.i);
 
-      console.log(`[DBG][Z_MAPPING][${s.name}]`, {
-        index: { i: s.i, j: s.j },
-        value_assume_i_j: vA,
-        value_assume_j_i: vB,
-        world_assume_i_j: worldA
-          ? { x: worldA.x, z: worldA.z }
-          : null,
-        world_assume_j_i: worldB
-          ? { x: worldB.x, z: worldB.z }
-          : null,
-      });
-    }
+          }
   }
 
   private dbgRefreshGeoCorners(): void {
@@ -19609,13 +18098,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mk(ne, '[DBG-GEO-CORNER] NE', new Color3(1, 0, 0)); // red
     mk(se, '[DBG-GEO-CORNER] SE', new Color3(1, 1, 0)); // yellow
 
-    console.log('[DBG][GeoCorners]', {
-      sw: { x: sw.x, y: sw.y, z: sw.z },
-      nw: { x: nw.x, y: nw.y, z: nw.z },
-      ne: { x: ne.x, y: ne.y, z: ne.z },
-      se: { x: se.x, y: se.y, z: se.z },
-    });
-  }
+      }
 
   private dbgRefreshWorldAxes(): void {
     this.dbgDisposeRoot(this.dbgWorldAxisRoot);
@@ -19655,12 +18138,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mkAxis(origin, plusX, '[DBG-WORLD-AXIS-LINE] +X', new Color3(1, 0, 0));
     mkAxis(origin, plusZ, '[DBG-WORLD-AXIS-LINE] +Z', new Color3(0, 0, 1));
 
-    console.log('[DBG][WorldAxes]', {
-      origin: { x: origin.x, y: origin.y, z: origin.z },
-      plusXEnd: { x: plusX.x, y: plusX.y, z: plusX.z },
-      plusZEnd: { x: plusZ.x, y: plusZ.y, z: plusZ.z },
-    });
-  }
+      }
 
   private dbgRefreshHeatmapAxes(): void {
     this.dbgDisposeRoot(this.dbgHeatmapAxisRoot);
@@ -19704,15 +18182,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mkAxis(hm00, hm10, '[DBG-HM-AXIS-LINE] I', new Color3(1, 0, 1));
     mkAxis(hm00, hm01, '[DBG-HM-AXIS-LINE] J', new Color3(0, 1, 1));
 
-    console.log('[DBG][HeatmapAxes]', {
-      hm00: { x: hm00.x, y: hm00.y, z: hm00.z },
-      hm10: { x: hm10.x, y: hm10.y, z: hm10.z },
-      hm01: { x: hm01.x, y: hm01.y, z: hm01.z },
-      nx: meta.nx,
-      nz: meta.nz,
-      cellSize: this.plotlyHeatmapCellSize,
-    });
-  }
+      }
 
   private dbgRefreshFloorMinAxes(): void {
     this.dbgDisposeRoot(this.dbgFloorMinAxisRoot);
@@ -19757,13 +18227,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mkAxis(origin, plusX, '[DBG-FLOOR-MIN-AXIS-LINE] +X', new Color3(1, 0, 0));
     mkAxis(origin, plusZ, '[DBG-FLOOR-MIN-AXIS-LINE] +Z', new Color3(0, 0, 1));
 
-    console.log('[DBG][FloorMinAxes]', {
-      origin: { x: origin.x, y: origin.y, z: origin.z },
-      plusXEnd: { x: plusX.x, y: plusX.y, z: plusX.z },
-      plusZEnd: { x: plusZ.x, y: plusZ.y, z: plusZ.z },
-      note: 'origin = floorMesh.boundingBox.minimumWorld',
-    });
-  }
+      }
 
   private dbgCompareBBoxSouthWestWithFloorMin(): void {
     try {
@@ -19794,14 +18258,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const dx = swFromBBox.x - floorMin.x;
       const dz = swFromBBox.z - floorMin.z;
 
-      console.log('[DBG][SW_COMPARE]', {
-        bboxSW: { lat: bbox.south, lon: bbox.west },
-        swFromBBox: { x: swFromBBox.x, z: swFromBBox.z },
-        floorMin: { x: floorMin.x, z: floorMin.z },
-        delta: { dx, dz },
-        note: 'compare (BBox south-west -> world) vs (floorMesh.minimumWorld)',
-      });
-    } catch (e) {
+          } catch (e) {
       console.error('[DBG][SW_COMPARE][ERROR]', e);
     }
   }
@@ -19904,25 +18361,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         meta.min.z + (bestJ + 0.5) * cellSizeZ
       );
 
-    console.log('[DBG][STRONGEST_FINAL]', {
-      strongest: {
-        value: bestValue,
-        i: bestI,
-        j: bestJ,
-        center: strongestCenter
-          ? { x: strongestCenter.x, y: strongestCenter.y, z: strongestCenter.z }
-          : null,
-      },
-      note: 'plotlyHoverZ[j][i]: outer=j/Z, inner=i/X. bestI=X-axis, bestJ=Z-axis.',
-    });
-
+    
     if (!strongestCenter) {
       if (this.DEBUG_HEATMAP) { console.warn('[DBG][HEATMAP_POINTS] strongest cell not found'); }
       return;
     }
 
-    console.log('[STRONGEST_MARKER_CREATE]', 'creating backend strongest');
-    this.dbgCreateMarkerSphere(
+        this.dbgCreateMarkerSphere(
       root,
       '[DBG-HEATMAP-POINT] STRONGEST_CELL_FINAL',
       new Vector3(strongestCenter.x, this.heatmapSliceHeight + 1.2, strongestCenter.z),
@@ -19930,25 +18375,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       1.0
     );
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[DBG][HEATMAP_POINTS]', {
-        bsWorld: bsWorld ? { x: bsWorld.x, y: bsWorld.y, z: bsWorld.z } : null,
-        bsGridIndex: idx ?? null,
-        bsCellCenter: bsCellCenter
-          ? { x: bsCellCenter.x, y: bsCellCenter.y, z: bsCellCenter.z }
-          : null,
-        strongest: {
-          value: bestValue,
-          i: bestI,
-          j: bestJ,
-          center: strongestCenter
-            ? { x: strongestCenter.x, y: strongestCenter.y, z: strongestCenter.z }
-            : null,
-        },
-        note: 'red=BS world, orange=BS mapped cell center, purple=strongest cell center',
-      });
-    }
-  }
+      }
 
   refreshDebugCoordinateOverlays(): void {
     this.dbgRefreshGeoCorners();
@@ -20012,8 +18439,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         uMin = Math.min(uMin, u); uMax = Math.max(uMax, u);
         vMin = Math.min(vMin, v); vMax = Math.max(vMax, v);
       }
-      console.log(`[Heatmap][UVDBG] ${tag}`, { head, uMin, uMax, vMin, vMax });
-    } catch (e) {
+          } catch (e) {
       console.warn('[Heatmap][UVDBG] exception', e);
     }
   }
@@ -20112,8 +18538,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     max: number;
   } | null {
     if (rawMap == null || !Array.isArray(rawMap) || rawMap.length === 0) {
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][EXTRACTOR] fail', { reason: 'empty-rawMap' }); }
-      return null;
+            return null;
     }
 
     const inputMeta = result?.input ?? result ?? {};
@@ -20148,11 +18573,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     const totalCells = nx_raw * nz_raw;
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][EXTRACTOR] start', { rows: nx_raw, cols: nz_raw, totalCells }); }
-
+    
     if (nx_raw <= 0 || nz_raw <= 0) {
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][EXTRACTOR] fail', { reason: 'invalid-dimensions', nx_raw, nz_raw }); }
-      return null;
+            return null;
     }
 
     // Step 1.5: z-level — ray tracing passes a pre-sliced 2D grid; pathloss may still be 3D per cell.
@@ -20201,8 +18624,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const nz = nz_raw;
     const nx = nx_raw;
     if (nz <= 0 || nx <= 0) {
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][EXTRACTOR] fail', { reason: 'invalid-after-transpose', nx, nz }); }
-      return null;
+            return null;
     }
 
     // Min/max without spread (Math.min(...hugeArray) overflows the call stack).
@@ -20238,37 +18660,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         ? zLevels[zIndex]
         : (Number(this.plotlyHeatmapSliceHeight) || 1.5);
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][Z_SELECTOR]', {
-        requestedSliceHeight: this.sliceHeight,
-        zLevels,
-        resolvedZIndex: zIndex,
-        resolvedSliceY: sliceY,
-        sampleCellRaw: Array.isArray((rawMap as any[][])?.[0]?.[0]) ? (rawMap as any[][])[0][0] : (rawMap as any[][])?.[0]?.[0],
-        samplePickedValue: Array.isArray((rawMap as any[][])?.[0]?.[0]) ? (rawMap as any[][])[0][0][zIndex] : (rawMap as any[][])?.[0]?.[0],
-      });
-    }
-
+    
     const widthMeta = Number(inputMeta?.width);
     const heightMeta = Number(inputMeta?.height);
     const resolvedWidth = Number.isFinite(widthMeta) ? widthMeta : nx * cellSize;
     const resolvedHeight = Number.isFinite(heightMeta) ? heightMeta : nz * cellSize;
 
     if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][EXTRACTOR] success', {
-        rows: nx_raw,
-        cols: nz_raw,
-        totalCells,
-        nx,
-        nz,
-        cellSize,
-      });
-      console.log('[HEATMAP_RESOLUTION_CHECK] input.resolution:', inputMeta?.resolution,
-        '-> resolutionNum:', resolutionNum, '-> cellSize:', cellSize,
-        '| matrix(nx,nz):', nx, nz,
-        '| worldSize(w,h):', resolvedWidth, resolvedHeight,
-        '| expected cells ~= world/cellSize:', (resolvedWidth / cellSize).toFixed(1), 'x', (resolvedHeight / cellSize).toFixed(1));
-    }
+                }
 
     return {
       z,
@@ -20356,23 +18755,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       });
     }
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP_WORLD_META]', {
-        resolution,
-        rowCount, colCount,
-        floorMin: { x: +floorMinVec.x.toFixed(2), z: +floorMinVec.z.toFixed(2) },
-        floorMax: { x: +floorMaxVec.x.toFixed(2), z: +floorMaxVec.z.toFixed(2) },
-        floorWorldWidth: +floorWorldWidth.toFixed(2),
-        floorWorldDepth: +floorWorldDepth.toFixed(2),
-        backendWidth: +backendWidth.toFixed(2),
-        backendHeight: +backendHeight.toFixed(2),
-        cellSizeX: +cellSizeX.toFixed(4),
-        cellSizeZ: +cellSizeZ.toFixed(4),
-        expectedWidth: +expectedWidth.toFixed(2),
-        expectedDepth: +expectedDepth.toFixed(2),
-      });
-    }
-
+    
     return {
       resolution,
       floorMinX: floorMinVec.x,
@@ -20457,27 +18840,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     min: number;
     max: number;
   } | null {
-    console.log('[SINR_DEBUG][5GOutput keys]', Object.keys(result?.['5GOutput'] ?? {}));
-    console.log('[SINR_DEBUG][5GOutput.sinrMap]', result?.['5GOutput']?.sinrMap);
-
+        
     const rawMap = this.pickLegacySinrRawMapFromResult(result);
     if (!rawMap) {
       return null;
     }
     const extracted = this.extractBackendHeatmapMatrix(rawMap, result);
-    if (extracted) {
-      console.log('[SIM_API_PHASE4][SINR_HEATMAP_EXTRACTOR][z layout is z[j][i] (outer=Z, inner=X)]', {
-        nx: extracted.nx,
-        nz: extracted.nz,
-        cellSize: extracted.cellSize,
-        sliceY: extracted.sliceY,
-        width: extracted.width,
-        height: extracted.height,
-        min: extracted.min,
-        max: extracted.max,
-      });
-    }
-    return extracted;
+        return extracted;
   }
 
   private buildRayTracingCoverageHeatmapMatrix(
@@ -20595,16 +18964,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       zOut.push(row);
     }
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][COVERAGE_BUILD][coverageMap]', {
-        coveredCount,
-        uncoveredCount,
-        nx,
-        nz,
-        protocol: this.resultProtocol,
-      });
-    }
-
+    
     return {
       z: zOut,
       nx,
@@ -20654,17 +19014,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const hasQualityMap = Array.isArray(qualityMap) && qualityMap.length > 0;
     const hasStrengthMap = Array.isArray(strengthMap) && strengthMap.length > 0;
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][COVERAGE_SOURCE]', {
-        threshold: th,
-        protocol: this.resultProtocol,
-        hasQualityMap,
-        hasStrengthMap,
-        qualityKey,
-        strengthKey,
-      });
-    }
-
+    
     let metricExtracted: ReturnType<
       EditSceneComponent['extractBackendHeatmapMatrix']
     > | null = null;
@@ -20728,10 +19078,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       zOut.push(row);
     }
 
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][COVERAGE_BUILD]', { coveredCount, uncoveredCount, nullCells: nullCount, nx, nz });
-    }
-
+    
     return {
       z: zOut,
       nx,
@@ -20756,23 +19103,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       protocol
     );
     if (!mapKey) {
-      if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][SOURCE_SELECTOR]', { mode, hasSource: false, sourceName: 'coverage-or-unknown' });
-      }
-      return null;
+            return null;
     }
 
     const raw = resolveProtocolHeatmapLegacyRawMap(result, protocol, mapKey);
     const hasSource = Array.isArray(raw) && raw.length > 0;
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][SOURCE_SELECTOR]', {
-        mode,
-        protocol,
-        hasSource,
-        sourceName: hasSource ? `heatmap.${protocol}.${mapKey}` : `missing:${protocol}.${mapKey}`,
-      });
-    }
-    return hasSource ? raw : null;
+        return hasSource ? raw : null;
   }
 
   private getActiveProtocolHeatmapUe(): Record<string, unknown> | null {
@@ -20794,8 +19130,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     mode: string,
     sliceHeight: number
   ): any[] | null {
-    if (this.DEBUG_HEATMAP) { console.log('[Heatmap][ResolveMatrix]', { mode, sliceHeight }); }
-
+    
     // Coverage derives its matrix internally from rsrp/sinr — no raw source at this layer.
     if (mode === 'coverage') {
       return [];
@@ -20810,8 +19145,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const hasPerHeightCellArray = this.hasPerHeightValuesInCellArray(source);
 
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][PER_HEIGHT_SHAPE]', { mode, sliceHeight, hasPerHeightCellArray }); }
-
+    
     if (!hasPerHeightCellArray) {
       console.warn('[Heatmap][SliceHeight] source has no per-height cell array', { mode, sliceHeight });
     }
@@ -20827,8 +19161,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     // 清除 hover 數據，避免使用舊協議/模式的數據
     this.plotlyHoverZ = null;
     this.plotlyHoverMeta = null;
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][CACHE] cleared', { previousEntries: n }); }
-  }
+      }
 
   private buildColorbarStateForMode(mode: DistributionMode): {
     mode: DistributionMode;
@@ -20877,8 +19210,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.heatmapMinValue = snap.min;
     this.heatmapMaxValue = snap.max;
     this.bannerDynamicRange = { min: snap.min, max: snap.max };
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][COLORBAR] snapshot updated', { mode: snap.mode, min: snap.min, max: snap.max, unit: snap.unit }); }
-    this.renderPlotlyColorbar();
+        this.renderPlotlyColorbar();
     this.cdr.detectChanges();
   }
 
@@ -21102,32 +19434,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           ? 'west'
           : 'unknown_X';
 
-    console.log('[NS_PROBE][A][BUILDING_PLACEMENT]', {
-      refPointLatLon: { lat: this.coord.refPoint.lat, lon: this.coord.refPoint.lon },
-      bbox: bbox
-        ? {
-            south: bbox.south,
-            north: bbox.north,
-            west: bbox.west,
-            east: bbox.east,
-          }
-        : null,
-      __dbgDisableBuildingMirror: w.__dbgDisableBuildingMirror === true,
-      note: 'MapGenerator shape uses convertToVector3 per vertex; check MapGeneratorService for any (-x,-z) vs BuildingPointAlign logs.',
-    });
-
+    
     if (bbox && midLon != null) {
       const vNorth = this.coord.convertToVector3(bbox.north, midLon);
       const vSouth = this.coord.convertToVector3(bbox.south, midLon);
-      console.log('[NS_PROBE][A][GEO_TO_WORLD_SAMPLE]', {
-        northEdge: { lat: bbox.north, lon: midLon, world: { x: vNorth.x, z: vNorth.z } },
-        southEdge: { lat: bbox.south, lon: midLon, world: { x: vSouth.x, z: vSouth.z } },
-        deltaZ_north_minus_south: vNorth.z - vSouth.z,
-        expectNorthHigherLat: bbox.north > bbox.south,
-        coordRule:
-          'MapCoordinateService.convertToVector3: z = mercY(lat)-mercY(ref); larger lat → larger mercY → larger world z (same hemisphere).',
-      });
-    }
+          }
 
     type BSample = { name: string; cz: number; minZ: number; maxZ: number; osmId?: string };
     const buildingSamples: BSample[] = [];
@@ -21161,122 +19472,23 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const allMaxZ = buildingSamples.length
       ? Math.max(...buildingSamples.map((s) => s.maxZ))
       : null;
-    console.log('[NS_PROBE][A][BUILDING_WORLD_Z_SAMPLES]', {
-      count: buildingSamples.length,
-      highestCenterZ_top3: top3,
-      lowestCenterZ_bottom3: bottom3,
-      aggregateMinZ: allMinZ,
-      aggregateMaxZ: allMaxZ,
-    });
-
-    console.log('[NS_PROBE][B][RAW_MATRIX_ORIENTATION]', {
-      convention:
-        'backend z[j][i]: j=0..nz-1 → Plotly heatmap rows (y); i=0..nx-1 → columns (x). World Z often aligns with j / lat via plotlyHoverMeta.min.z + cellSize.',
-      rawNz_rows_j: params.rawNz,
-      rawNx_cols_i: params.rawNx,
-    });
-    console.log('[NS_PROBE][B][DISPLAY_MATRIX_ORIENTATION]', {
-      displayNz_rows_j: params.displayNz,
-      displayNx_cols_i: params.displayNx,
-      note: 'Downsample keeps same [j][i] semantics; fewer rows/cols only.',
-    });
-    console.log('[NS_PROBE][B][PLOTLY_YAXIS]', {
-      autorangeReversed: true,
-      meaning:
-        "Plotly yaxis reversed (default) + flipV → field y=0 / bottom-left aligns with floor min-Z.",
-    });
-    console.log('[NS_PROBE][B][BABYLON_TEXTURE_FLIPV]', {
-      __hmFlipV: w.__hmFlipV === true,
-      effectiveFlipV: w.__hmFlipV === true,
-    });
-    if (this.floorMesh) {
+    
+                    if (this.floorMesh) {
       const bb = this.floorMesh.getBoundingInfo().boundingBox;
       const mn = bb.minimumWorld;
       const mx = bb.maximumWorld;
-      console.log('[NS_PROBE][B][HEATMAP_GROUND_EXTENT]', {
-        min: { x: mn.x, z: mn.z },
-        max: { x: mx.x, z: mx.z },
-        width: mx.x - mn.x,
-        depth: mx.z - mn.z,
-      });
-    } else {
-      console.log('[NS_PROBE][B][HEATMAP_GROUND_EXTENT]', { note: 'no floorMesh' });
-    }
+          } else {
+          }
 
     const vNz =
       bbox && midLon != null ? this.coord.convertToVector3(bbox.north, midLon).z : null;
     const vSz =
       bbox && midLon != null ? this.coord.convertToVector3(bbox.south, midLon).z : null;
-    console.log('[NS_PROBE][C][NORTH_SOUTH_VS_TEXTURE_ROWS]', {
-      geodetic_north_lat_worldZ: vNz,
-      geodetic_south_lat_worldZ: vSz,
-      if_northLat_worldZ_gt_south:
-        vNz != null && vSz != null ? vNz > vSz : null,
-      sample_building_top3_centerZ: top3.map((s) => s.cz),
-      sample_building_bottom3_centerZ: bottom3.map((s) => s.cz),
-      heatmap_row0_maps_to: {
-        plotly_subplot: 'TOP of PNG (j=0, field y=0) when yaxis reversed (default)',
-        babylon_uv:
-          'flipV=true (default) maps PNG top row to floor min-Z for bottom-left (0,0) origin.',
-      },
-      how_to_read:
-        'If geodetic north has SMALLER world z than south but buildings with high lat appear at high z, suspect coord/geo. If north z order matches buildings but heatmap looks flipped vs buildings, suspect Plotly row order or Babylon flipV.',
-    });
-
+    
     if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][ORIENTATION][EXTRACTOR_TO_WORLD]', {
-        backendRawLayout: 'rawMap[outer_i][inner_j] = X index × Z index (see extractBackendHeatmapMatrix).',
-        canonicalZ: 'z[j][i]: j = Z/Lon-lat axis row (nz), i = X axis col (nx); transpose from raw.',
-        sceneXZ_via_getHeatmapSamplePoint:
-          'Field (0,0)=bottom-left: worldX=floorMin.x+(i+0.5)*cellSize; worldZ=floorMin.z+(j+0.5)*cellSize.',
-        cellSize_m: params.cellSize,
-        backendWorldWidth_m: params.backendWorldWidth,
-        backendWorldDepth_m: params.backendWorldDepth,
-        geoInference: {
-          plusZIncreasesNorth,
-          plusXIncreasesEast,
-        },
-      });
-
-      console.log('[HEATMAP][ORIENTATION][EXTENT_BINDING]', {
-        sameFullWorldExtent:
-          'plotWorldRaster uses raw nx/nz only for Plotly canvas pixel aspect; displayMatrix supplies colors — no shrink of world width/depth.',
-        rawCells: { nx: params.rawNx, nz: params.rawNz },
-        displayCells: { nx: params.displayNx, nz: params.displayNz },
-        downsamplePreservesEdgeSemantics:
-          'display row 0 samples raw j=0; display col 0 samples raw i=0 — no row/col reversal in downsampleHeatmapMatrixForDisplay.',
-        backendWidthHeight_vs_nxnz:
-          'extractor width/height from input or nx*cellSize × nz*cellSize; should match simulated field extent, not display cell count.',
-      });
-
-      console.log('[HEATMAP][ROWCOL_WORLD_MEANING]', {
-        rawMatrix_z_j_i: {
-          rowIndex_j0: `low world-Z end of grid → ${zLowEndCardinal} (geodetic, from bbox Δz)`,
-          rowIndex_jMax: `high world-Z end → ${zHighEndCardinal}`,
-          colIndex_i0: `low world-X end → ${xLowEndCardinal}`,
-          colIndex_iMax: `high world-X end → ${xHighEndCardinal}`,
-        },
-        displayMatrix_sameRowColMeaning:
-          'Subsampled only; j=0 and i=0 still anchor the same world edges as raw.',
-        plotly_then_png: {
-          pngTopRow: `matrix row j=0 (field y=0) → ${zLowEndCardinal}`,
-          pngBottomRow: `matrix row j=nz-1 → ${zHighEndCardinal}`,
-          pngLeftColumn: `col i=0 (field x=0) → ${xLowEndCardinal}`,
-          pngRightColumn: `col i=nx-1 → ${xHighEndCardinal}`,
-        },
-        babylon_texture_chain_diagnosisOnly: {
-          flipV_active: w.__hmFlipV === true,
-          when_flipV_false:
-            'vScale=1,vOffset=0; PNG top row may not coincide with world +Z — compare to [HEATMAP][ORIENTATION][BABYLON_TEXTURE] invertY=false.',
-          when_flipV_true: 'vScale=-1,vOffset=1; vertically mirrors texture vs default.',
-          fullScene_LR_plus_NS_reversal_suspects: [
-            'Plotly y reversed vs backend expectation for which Z edge is row 0',
-            'Babylon Texture invertY=false + ground UV + flipV vs PNG row order',
-            'Mismatch between backendWorld width/depth axis order and scene +X/+Z (extractor transpose already applied)',
-          ],
-        },
-      });
-    }
+      
+      
+          }
   }
 
   // ===== [SIM_API_PHASE4–7][BACKEND_HEATMAP_RENDER] sinr / rsrp / dl / ul / coverage =====
@@ -21286,8 +19498,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const staleLocalStrongest = this.scene?.getMeshByName('heatmap_dbg_strongest');
     if (staleLocalStrongest) {
-      console.log('[STRONGEST_MARKER_DISPOSE]', staleLocalStrongest.name);
-      try {
+            try {
         staleLocalStrongest.dispose();
       } catch {}
     }
@@ -21301,10 +19512,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const traceId = Date.now();
     if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][TRACE]', traceId, 'start');
-      console.log('[HEATMAP][PIPELINE] renderBackendHeatmapFromCompleteCalcResult start', { mode });
-      console.log('[HEATMAP][TRACE]', traceId, 'renderBackendHeatmapFromCompleteCalcResult:start');
-    }
+                      }
 
     if (
       mode !== 'sinr' &&
@@ -21322,8 +19530,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     // Dispose local-sim strongest marker so it doesn't duplicate with backend heatmap marker
     if (this.heatmapDbgStrongestMarker && !this.heatmapDbgStrongestMarker.isDisposed()) {
-      console.log('[STRONGEST_MARKER_DISPOSE]', 'disposing local-sim strongest');
-      this.heatmapDbgStrongestMarker.dispose();
+            this.heatmapDbgStrongestMarker.dispose();
       (this as any).heatmapDbgStrongestMarker = undefined;
     }
 
@@ -21332,41 +19539,20 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       console.warn('[HEATMAP][RENDER] no lastCompleteCalcResult');
       return false;
     }
-    if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'result:ok'); }
-
+    
     const cacheKey = this.buildHeatmapCacheKey(mode);
     const cached = this.heatmapRenderCache.get(cacheKey);
     if (cached && cached.mode === mode) {
       const rNonCov =
         mode !== 'coverage' ? this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate'] : undefined;
-      if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][CACHE] hit', {
-          key: cacheKey,
-          mode,
-          isCoverage: mode === 'coverage',
-          coverageThreshold: mode === 'coverage' ? this.coverageThreshold : undefined,
-          dynamicRange: mode === 'coverage' ? undefined : rNonCov,
-          sliceHeight: this.heatmapSliceHeight,
-        });
-      }
-      return await this.restoreHeatmapFromCache(cached);
+            return await this.restoreHeatmapFromCache(cached);
     }
 
     const rNonCovMiss =
       mode !== 'coverage'
         ? this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate']
         : undefined;
-    if (this.DEBUG_HEATMAP) {
-      console.log('[HEATMAP][CACHE] miss', {
-        key: cacheKey,
-        mode,
-        isCoverage: mode === 'coverage',
-        coverageThreshold: mode === 'coverage' ? this.coverageThreshold : undefined,
-        dynamicRange: mode === 'coverage' ? undefined : rNonCovMiss,
-        sliceHeight: this.heatmapSliceHeight,
-      });
-    }
-
+    
     let plotlyHeatmapExtra: {
       colorscale?: any;
       zsmooth?: false | 'best';
@@ -21391,21 +19577,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         if (this.computeEngineMode === 'rayTracing') {
           const cov = this.buildRayTracingCoverageHeatmapMatrix(result, this.coverageThreshold);
           if (!cov) {
-            if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:rayTracing-coverage:failed'); }
-            return false;
+                        return false;
           }
           backend = cov;
           actualSourceLabel = 'getHeatmap.rayTracing.radioMap (coverage derived)';
         } else {
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:coverage:start'); }
-        const cov = this.buildCoverageHeatmapMatrix(result, this.coverageThreshold);
+                const cov = this.buildCoverageHeatmapMatrix(result, this.coverageThreshold);
         if (!cov) {
-          if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:coverage:failed'); }
-          return false;
+                    return false;
         }
         backend = cov;
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:coverage:success'); }
-        actualSourceLabel =
+                actualSourceLabel =
           'backend coverageMap (renderBackendHeatmapFromCompleteCalcResult)';
         }
         committedRange = { min: 0, max: 1 };
@@ -21422,19 +19604,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         );
         const completeCalcResult = this.lastCompleteCalcResult;
         this.debugHeatmapMatrix('backend-coverage-before-plotly', backend.z as any);
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP][MODE_SOURCE]', {
-            mode: 'coverage',
-            computeEngine: this.computeEngineMode,
-            hasSinrMap: !!completeCalcResult?.['5GOutput']?.sinrMap,
-            hasRsrpMap: !!completeCalcResult?.['5GOutput']?.rsrpMap,
-            hasThroughputMap: !!completeCalcResult?.['5GOutput']?.throughputMap,
-            hasUlThroughputMap: !!completeCalcResult?.['5GOutput']?.ulThroughputMap,
-            actualSource: actualSourceLabel,
-            coverageThreshold: this.coverageThreshold,
-          });
-        }
-      } else {
+              } else {
         let rawForMatrix: any[][] | null = null;
         let raySectionMeta: { min: number; max: number; title: string; unit: string } | null = null;
 
@@ -21476,29 +19646,24 @@ get bsPerfWeightedAvgDlMbps(): number | null {
                 ? '[DL_RATE_DEBUG][throughputMap]'
                 : '[UL_RATE_DEBUG][ulThroughputMap]';
 
-        if (this.DEBUG_HEATMAP) { console.log(mapDebugTag, rawForMatrix); }
-
+        
         if (
           !rawForMatrix ||
           !Array.isArray(rawForMatrix) ||
           rawForMatrix.length === 0
         ) {
           console.warn('[HEATMAP][RENDER] no backend map rows for mode', { mode });
-          if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:raw-map:empty'); }
-          return false;
+                    return false;
         }
 
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:start'); }
-        // Ray tracing: backend always sends raw[fieldX][fieldY], bottom-left origin → skipOrient.
+                // Ray tracing: backend always sends raw[fieldX][fieldY], bottom-left origin → skipOrient.
         const skipOrient = this.computeEngineMode === 'rayTracing';
         const extracted = this.extractBackendHeatmapMatrix(rawForMatrix, result, skipOrient);
         if (!extracted) {
-          if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:failed'); }
-          return false;
+                    return false;
         }
         backend = extracted;
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'extractor:success'); }
-
+        
         if (
           raySectionMeta &&
           Number.isFinite(raySectionMeta.min) &&
@@ -21512,13 +19677,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           };
         }
 
-        if (this.DEBUG_HEATMAP) {
-          console.log(
-            `[SIM_API_PHASE4][${mode.toUpperCase()}_HEATMAP_EXTRACTOR][z layout is z[j][i] (outer=Z, inner=X)]`,
-            { nx: backend.nx, nz: backend.nz, cellSize: backend.cellSize, sliceY: backend.sliceY, width: backend.width, height: backend.height, min: backend.min, max: backend.max }
-          );
-        }
-
+        
         if (this.computeEngineMode !== 'rayTracing') {
           this.applyHeatmapExtractedRange(mode, backend.min, backend.max);
         }
@@ -21537,33 +19696,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const completeCalcResult = this.lastCompleteCalcResult;
         const zMatrix = backend.z as any;
         this.debugHeatmapMatrix(`backend-${mode}-before-plotly`, zMatrix);
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP][MODE_SOURCE]', {
-            mode,
-            hasSinrMap: !!completeCalcResult?.['5GOutput']?.sinrMap,
-            hasRsrpMap: !!completeCalcResult?.['5GOutput']?.rsrpMap,
-            hasThroughputMap: !!completeCalcResult?.['5GOutput']?.throughputMap,
-            hasUlThroughputMap: !!completeCalcResult?.['5GOutput']?.ulThroughputMap,
-            actualSource: actualSourceLabel,
-          });
-        }
-      }
+              }
 
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 1,
-          checkpoint: 'after-extractor-success',
-          backendNx: backend.nx,
-          backendNz: backend.nz,
-          totalCells: backend.nx * backend.nz,
-        });
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 2,
-          checkpoint: 'before-matrix-normalization',
-        });
-      }
+                      }
 
       const { z, nx, nz, cellSize, sliceY, min, max, width, height } = backend;
 
@@ -21574,20 +19710,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const floorWidth = floorMax.x - floorMin.x;
       const floorDepth = floorMax.z - floorMin.z;
 
-      console.log('[HEATMAP_DISPLAY_EXTENT]', {
-        floorMin: { x: +floorMin.x.toFixed(2), z: +floorMin.z.toFixed(2) },
-        floorMax: { x: +floorMax.x.toFixed(2), z: +floorMax.z.toFixed(2) },
-        floorWidth: +floorWidth.toFixed(2),
-        floorDepth: +floorDepth.toFixed(2),
-        matrixRows: nz,
-        matrixCols: nx,
-        cellSize,
-        matrixWidth: +(nx * cellSize).toFixed(2),
-        matrixDepth: +(nz * cellSize).toFixed(2),
-      });
-
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][RAW_MATRIX]', { rows: nz, cols: nx, total: nz * nx }); }
-
+      
+      
       const displayDs = this.downsampleHeatmapMatrixForDisplay(
         z,
         this.MAX_PLOTLY_HEATMAP_CELLS
@@ -21597,18 +19721,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const displayNz = displayDs.displayNz;
 
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][DISPLAY_MATRIX]', { rows: displayNz, cols: displayNx, total: displayNz * displayNx });
-        console.log('[HEATMAP][DOWNSAMPLE]', {
-          applied: displayDs.applied,
-          strategy: 'step-sampling',
-          steps: { rowStep: displayDs.rowStep, colStep: displayDs.colStep },
-          threshold: this.MAX_PLOTLY_HEATMAP_CELLS,
-        });
-        console.log('[HEATMAP][PLOTLY_INPUT]', { rows: displayNz, cols: displayNx, total: displayNz * displayNx });
-        console.log('[HEATMAP][WORLD_EXTENT]', 'raw', { width, depth: height, nx, nz });
-        console.log('[HEATMAP][DISPLAY_EXTENT]', 'display', { rows: displayNz, cols: displayNx });
-        console.log('[HEATMAP][EXTENT_BINDING]', 'using raw world extent + display matrix density');
-      }
+                                                      }
 
       this.dbgLogNorthSouthInversionProbe({
         rawNx: nx,
@@ -21623,15 +19736,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const currentMode = mode;
       const selectedMap = z;
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][TRACE]', traceId, 'mode-selected');
-        console.log('[HEATMAP][MODE]', currentMode);
-        if (!Array.isArray(selectedMap)) {
+                        if (!Array.isArray(selectedMap)) {
           console.error('[HEATMAP][ERROR] map is not array', selectedMap);
         } else {
           const rows = selectedMap.length;
           const cols = selectedMap[0]?.length ?? 0;
-          console.log('[HEATMAP][MATRIX] size:', { rows, cols, total: rows * cols });
-          const MAX_SAFE_CELLS = 200_000;
+                    const MAX_SAFE_CELLS = 200_000;
           if (rows * cols > MAX_SAFE_CELLS) {
             console.warn('[HEATMAP][WARNING] matrix too large', { rows, cols, total: rows * cols });
           }
@@ -21659,8 +19769,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
               }
             }
             const totalCells = rows * cols;
-            console.log('[HEATMAP][MATRIX] stats:', { total: totalCells, valid: validCount, invalid: invalidCount, min: minVal, max: maxVal });
-          }
+                      }
         }
       }
 
@@ -21694,24 +19803,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       } as any;
 
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP_DISPLAY_CELL_SIZE]', {
-          width,
-          height,
-          nx,
-          nz,
-          backendCellSize: cellSize,
-          displayCellSizeX,
-          displayCellSizeZ,
-        });
-        console.log('[HEATMAP][PIPELINE_TRACE]', {
-          traceId,
-          step: 3,
-          checkpoint: 'after-matrix-normalization',
-          nx,
-          nz,
-          totalCells: nx * nz,
-        });
-      }
+                      }
 
       // ===== [ORIGIN_DEBUG] 確認後端 heatmap origin 和場景座標的對應（sinr / rsrp / dl / ul 共用） =====
       if (this.floorMesh && mode !== 'coverage') {
@@ -21734,26 +19826,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           backendInput?.bsList?.defaultBs?.[0]?.position ??
           null;
 
-        console.log('[BACKEND_INPUT_DEBUG]', {
-          backendHeatmapMode: mode,
-          bsScenePos: bsScenePos
-            ? { x: bsScenePos.x, y: bsScenePos.y, z: bsScenePos.z }
-            : null,
-          bsMathPos: bsMathPos
-            ? { x: bsMathPos.x, y: bsMathPos.y, z: bsMathPos.z }
-            : null,
-          backendBsPos,
-          delta:
-            bsMathPos && backendBsPos
-              ? {
-                  dx: backendBsPos.x - bsMathPos.x,
-                  dy: backendBsPos.y - bsMathPos.y,
-                  dz: (backendBsPos.z ?? 0) - (bsMathPos.z ?? 0),
-                }
-              : null,
-          note: 'Compare frontend BS math position vs actual backend input position',
-        });
-        // ===== END [BACKEND_INPUT_DEBUG] =====
+                // ===== END [BACKEND_INPUT_DEBUG] =====
 
         // backend map 的尺寸和 cellSize（z[j][i]）
         const rows = z.length;
@@ -21813,39 +19886,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
             ])
           );
 
-          console.log('[ORIGIN_DEBUG_V2]', {
-            backendHeatmapMode: mode,
-            bsMathPos: {
-              x: bsMathPos.x,
-              y: bsMathPos.y,
-            },
-            sinrMaxAt: {
-              row: maxRow,
-              col: maxCol,
-              value: maxVal,
-            },
-            hypotheses,
-            deltas,
-            note: 'Find which hypothesis is closest to sinrMaxAt. Smallest manhattan distance is the most likely backend row/col convention.',
-          });
-        }
+                  }
         // ===== END ORIGIN_DEBUG_V2 =====
 
-        console.log('[ORIGIN_DEBUG]', {
-          backendHeatmapMode: mode,
-          floorMin: { x: floorMin.x, z: floorMin.z },
-          bsScenePos: bsScenePos ? { x: bsScenePos.x, z: bsScenePos.z } : null,
-          bsMathPos,
-          heatmapMapShape: { rows, cols },
-          cellSize: backend.cellSize,
-          metricMaxAt: { row: maxRow, col: maxCol, value: maxVal },
-          expectedBsIndexIfOriginBottomLeft: {
-            row: expectedRowIfOriginBottomLeft,
-            col: expectedColIfOriginBottomLeft,
-          },
-          note: 'If metric max is near expectedBsIndex → origin=bottomLeft is correct. If max row ≈ (rows-1-expectedRow) → origin is topLeft (needs vertical flip).',
-        });
-      }
+              }
       // ===== END ORIGIN_DEBUG =====
 
       // [STRONGEST_COMPARE] — summary for verifying BS vs heatmap max alignment
@@ -21867,32 +19911,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         // [BS_STORE_SNAPSHOT_TRACE] — snapshot all store rows at render time with coord-space detection
         {
           const snapRows = this.fieldDomainStore.snapshot?.existingBs ?? [];
-          console.log('[BS_STORE_SNAPSHOT_TRACE]', {
-            timestamp: Date.now(),
-            floorMin: { x: floorMinForStrongest.x, z: floorMinForStrongest.z },
-            floorMax: { x: floorMaxForStrongest.x, z: floorMaxForStrongest.z },
-            floorSize: { w: floorWidthForStrongest, d: floorDepthForStrongest },
-            rowCount: snapRows.length,
-            rows: snapRows.map((r: any) => {
-              const res = this.resolveBsWorldPosition(
-                r.x, r.y,
-                { x: floorMinForStrongest.x, z: floorMinForStrongest.z },
-                { x: floorMaxForStrongest.x, z: floorMaxForStrongest.z }
-              );
-              const inBounds = res.worldX >= floorMinForStrongest.x - 50 && res.worldX <= floorMaxForStrongest.x + 50
-                && res.worldZ >= floorMinForStrongest.z - 50 && res.worldZ <= floorMaxForStrongest.z + 50;
-              return {
-                id: r.id, name: r.name,
-                rowX: r.x, rowY: r.y,
-                resolvedWorld: { x: res.worldX, z: res.worldZ },
-                detectedCoordSpace: res.detectedCoordSpace,
-                inBounds,
-                rowYvsFloorMaxZ: r.y - floorMaxForStrongest.z,
-                rowXvsFloorMaxX: r.x - floorMaxForStrongest.x,
-              };
-            }),
-          });
-        }
+                  }
 
         // [BS_COORD_SOURCE] Resolve BS position using coord-space detection
         const bsRows = this.fieldDomainStore.snapshot?.existingBs ?? [];
@@ -21943,14 +19962,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
               distMeshToRow_m: dist,
             };
           });
-          console.log('[BS_MESH_STORE_COMPARE]', {
-            bsMeshCount: bsMeshes.length,
-            storeRowCount: storeRowsForCmp.length,
-            floorMin: cmpFloorMin,
-            floorMax: cmpFloorMax,
-            comparisons,
-          });
-        }
+                  }
 
         // Phase 1: find global maxVal
         let scMaxVal = -Infinity;
@@ -22004,18 +20016,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const strongestCellCenterZ = strongestWorldZ;
 
         // [HEATMAP_CELL_TO_WORLD_CHECK]
-        console.log('[HEATMAP_CELL_TO_WORLD_CHECK]', {
-          strongestCell: { i: scMaxCol, j: scMaxRow, value: Number.isFinite(scMaxVal) ? +scMaxVal.toFixed(3) : scMaxVal },
-          strongestWorld: { x: +strongestWorldX.toFixed(3), z: +strongestWorldZ.toFixed(3) },
-          formula: 'worldX = floorMinX + (i + 0.5) * cellSizeX; worldZ = floorMinZ + (j + 0.5) * cellSizeZ',
-          floorMin: { x: +floorMinForStrongest.x.toFixed(3), z: +floorMinForStrongest.z.toFixed(3) },
-          cellSizeX: +displayCellSizeX.toFixed(4),
-          cellSizeZ: +displayCellSizeZ.toFixed(4),
-          resolution: wmStrongest.resolution,
-          colCount: wmStrongest.colCount,
-          rowCount: wmStrongest.rowCount,
-        });
-
+        
         // Place strongest marker using floor-unified world coordinates
         const _markerSkipped = scMaxRow < 0 || scMaxCol < 0;
         const _markerSkipReason = _markerSkipped
@@ -22033,23 +20034,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const _srcCols = ((strongestSource as any[])[0] ?? []).length;
         const _allVals = (strongestSource as any[][]).flat().filter((v: any) => v != null && Number.isFinite(v));
         const _uniqueVals = new Set(_allVals.map((v: number) => v.toFixed(6)));
-        console.log('[HEATMAP_STRONGEST_DEBUG]', {
-          mapShape: { rows: _srcRows, cols: _srcCols },
-          totalFiniteCells: _allVals.length,
-          uniqueValueCount: _uniqueVals.size,
-          maxValue: scMaxVal,
-          maxCellCount: scCandidateCount,
-          strongestCell: { row: scMaxRow, col: scMaxCol },
-          markerPlaced: !_markerSkipped,
-          markerSkipped: _markerSkipped,
-          skippedReason: _markerSkipReason,
-          isConstantField: _uniqueVals.size <= 1,
-          constantValue: _uniqueVals.size === 1 ? Array.from(_uniqueVals)[0] : null,
-          mostCommonValueCoverage: _allVals.length > 0 ? `${((scCandidateCount / _allVals.length) * 100).toFixed(1)}%` : 'n/a',
-          bsCount: bsRows.length,
-          bsInPayload: (this as any).lastCompleteCalcResult?.input?.bsList?.defaultBs?.length ?? 'unknown',
-        });
-
+        
         const bsCellCenterX =
           floorMinForStrongest.x + (bsCellCol + 0.5) * displayCellSizeX;
         const bsCellCenterZ =
@@ -22058,68 +20043,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const bsConvertedX = bsCellCenterX;
         const bsConvertedZ = bsCellCenterZ;
 
-        console.log('[TIE_BREAK_STRONGEST]',
-          '| maxVal:', scMaxVal.toFixed(2),
-          '| candidateCount:', scCandidateCount,
-          '| bsCell(row,col):', bsCellRow, bsCellCol,
-          '| chosenStrongest(row,col):', scMaxRow, scMaxCol,
-          '| chosenDist2:', scBestDist2
-        );
-        console.log('[TIE_BREAK_CANDIDATES]',
-          scTieCandidates.map(c => `[${c.ri},${c.ci}] dist2=${c.dist2}`).join('  ')
-        );
-
-        console.log('[BS_COORD_SOURCE]', {
-          source: 'store existingBs[0]',
-          rawRowXY: bsRow0 ? { x: bsRow0.x, y: bsRow0.y } : null,
-          detectedCoordSpace: bsResolved?.detectedCoordSpace ?? 'n/a',
-          floorMin: { x: +floorMinForStrongest.x.toFixed(3), z: +floorMinForStrongest.z.toFixed(3) },
-          floorMax: { x: +floorMaxForStrongest.x.toFixed(3), z: +floorMaxForStrongest.z.toFixed(3) },
-          resolvedWorld: bsRawWorldX != null
-            ? { x: +bsRawWorldX.toFixed(3), z: +bsRawWorldZ!.toFixed(3) }
-            : null,
-          bsCell: { row: bsCellRow, col: bsCellCol },
-          inBounds: bsCellInBounds,
-          bsSnapped: { x: +bsConvertedX.toFixed(3), z: +bsConvertedZ.toFixed(3) },
-        });
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP_BS_COMPARE]',
-            'mode:', mode,
-            '| floorMin(x,z):', `(${floorMinForStrongest.x.toFixed(1)}, ${floorMinForStrongest.z.toFixed(1)})`,
-            '| strongestWorld(x,z):', strongestWorldX.toFixed(1), strongestWorldZ.toFixed(1),
-            '| bsConvertedWorld(x,z):', `(${bsConvertedX.toFixed(1)}, ${bsConvertedZ.toFixed(1)})`,
-            '| delta(dx,dz):', `(${(strongestWorldX - bsConvertedX).toFixed(1)}, ${(strongestWorldZ - bsConvertedZ).toFixed(1)})`,
-            '| cellSize:', backend.cellSize,
-            '| note: delta should be < cellSize if aligned'
-          );
-        }
-
-        console.log('[BS_CELL_COMPARE]',
-          '| strongest cell(row,col):', scMaxRow, scMaxCol,
-          '| bs cell(row,col):', bsCellRow, bsCellCol,
-          '| rowDelta:', bsCellRow - scMaxRow,
-          '| colDelta:', bsCellCol - scMaxCol
-        );
-
-        console.log('[CELL_CENTER_COMPARE]',
-          '| strongest cell:', scMaxRow, scMaxCol,
-          '| strongest center:', strongestCellCenterX.toFixed(1), strongestCellCenterZ.toFixed(1),
-          '| bs cell:', bsCellRow, bsCellCol,
-          '| bs center:', bsCellCenterX.toFixed(1), bsCellCenterZ.toFixed(1)
-        );
-
+                
+                
+        
+        
         // ===== [INVESTIGATION] BS vs Strongest value comparison =====
         const bsValue = bsCellRow >= 0 && bsCellCol >= 0
           ? ((strongestSource[bsCellRow] ?? [])[bsCellCol] ?? null)
           : null;
-        console.log('[BS_VS_STRONGEST_VALUE]',
-          '| strongest cell(row,col):', scMaxRow, scMaxCol,
-          '| strongest value:', scMaxVal.toFixed(2),
-          '| bs cell(row,col):', bsCellRow, bsCellCol,
-          '| bs value:', bsValue != null ? (bsValue as number).toFixed(2) : 'null',
-          '| valueDelta:', bsValue != null ? (scMaxVal - (bsValue as number)).toFixed(2) : 'n/a'
-        );
-
+        
         // ===== [INVESTIGATION] BS 5x5 neighbor values =====
         const bsNeighbor: string[] = [];
         for (let dr = -2; dr <= 2; dr++) {
@@ -22133,33 +20065,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           }
           bsNeighbor.push(rowParts.join(' '));
         }
-        console.log('[BS_NEIGHBOR_VALUES] 5x5 centered on bs cell (' + bsCellRow + ',' + bsCellCol + '):\n'
-          + bsNeighbor.join('\n'));
-
+        
         // ===== [INVESTIGATION] Strongest source matrix info =====
         const srcRows = strongestSource.length;
         const srcCols = ((strongestSource as any[])[0] ?? []).length;
         const _calcInput: any = (this.lastCompleteCalcResult as any)?.input ?? null;
         const bsListDefaultBsCount = (_calcInput?.bsList?.defaultBs ?? []).length;
         const availableNewBsNum = _calcInput?.availableNewBsNumber ?? 'unknown';
-        console.log('[STRONGEST_SOURCE_MATRIX]',
-          '| source: this.plotlyHoverZ (= backend.z, full-resolution, NOT downsampled)',
-          '| actualDims(rows,cols):', srcRows, srcCols,
-          '| backend.nz:', backend.nz, '| backend.nx:', backend.nx,
-          '| matchesBackend:', srcRows === backend.nz && srcCols === backend.nx,
-          '| displayMatrix dims(rows,cols):', displayNz, displayNx,
-          '| downsampled:', displayDs.applied,
-          '| rowStep:', displayDs.rowStep, '| colStep:', displayDs.colStep,
-          '| normalized: NO (raw dB/SINR values)',
-          '| bsList.defaultBs count:', bsListDefaultBsCount,
-          '| availableNewBsNumber:', availableNewBsNum,
-          '| NOTE: if bsListCount>1 or availableNewBsNumber>0, backend simulates multiple BSes → strongest may be from a different BS than existingBs[0]'
-        );
-        // ===== END INVESTIGATION =====
+                // ===== END INVESTIGATION =====
       }
 
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'plotly-render:start'); }
-      await this.renderPlotlyHeatmap(
+            await this.renderPlotlyHeatmap(
         displayMatrix,
         displayNx,
         displayNz,
@@ -22177,33 +20093,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           worldDepth: floorDepth,
         }
       );
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'plotly-render:done'); }
-
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'plotly-to-png:start'); }
-      const pngUrl = await this.exportPlotlyToPngDataUrl(traceId);
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'plotly-to-png:done'); }
-      if (pngUrl && this.floorMesh) {
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'babylon-texture:start'); }
-        this.ensureHeatmapPlaneForPlotly(this.floorMesh, sliceY);
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP][PIPELINE_TRACE]', {
-            traceId,
-            step: 10,
-            checkpoint: 'before-babylon-texture-apply',
-            pngUrlLen: pngUrl?.length ?? 0,
-          });
-        }
-        this.applyPngDataUrlToHeatmap(pngUrl, traceId);
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP][PIPELINE_TRACE]', {
-            traceId,
-            step: 11,
-            checkpoint: 'after-babylon-texture-apply',
-          });
-        }
-        this.setupPlotlyHeatmapPointerTracking();
-        if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'babylon-texture:done'); }
-
+      
+            const pngUrl = await this.exportPlotlyToPngDataUrl(traceId);
+            if (pngUrl && this.floorMesh) {
+                this.ensureHeatmapPlaneForPlotly(this.floorMesh, sliceY);
+                this.applyPngDataUrlToHeatmap(pngUrl, traceId);
+                this.setupPlotlyHeatmapPointerTracking();
+        
         const dynamicRangeForCache =
           mode === 'coverage'
             ? { min: 0, max: 1 }
@@ -22231,35 +20127,18 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           mode !== 'coverage'
             ? this.committedRangeByMode[mode as 'sinr' | 'rsrp' | 'dl_rate' | 'ul_rate']
             : undefined;
-        if (this.DEBUG_HEATMAP) {
-          console.log('[HEATMAP][CACHE] store', {
-            key: cacheKey,
-            mode,
-            isCoverage: mode === 'coverage',
-            coverageThreshold: mode === 'coverage' ? this.coverageThreshold : undefined,
-            dynamicRange: mode === 'coverage' ? undefined : rLog,
-            sliceHeight: this.heatmapSliceHeight,
-          });
-        }
-
+        
         this.commitColorbarSnapshotForMode(mode);
       }
 
       this.isSimulationDone = true;
 
       if (this.DEBUG_HEATMAP) {
-        console.log('[SIM_API_PHASE4][BACKEND_HEATMAP_RENDER] success', {
-          mode, nx, nz, cellSize, sliceY, min, max,
-          zRange: { zmin: committedRange.min, zmax: committedRange.max },
-          plotlyHoverUnit: this.plotlyHoverUnit,
-        });
-        console.log('[HEATMAP][TRACE]', traceId, 'success');
-      }
+                      }
       return true;
     } catch (err) {
       console.error('[SIM_API_PHASE4][BACKEND_HEATMAP_RENDER] failed', { mode, err });
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][TRACE]', traceId, 'failed'); }
-      return false;
+            return false;
     }
   }
 
@@ -22300,15 +20179,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     ];
     for (const candidate of componentSessionCandidates) {
       if (isValidSession(candidate)) {
-        console.log('[SIM_API_PHASE3][session] using component session');
-        return candidate.trim();
+                return candidate.trim();
       }
     }
 
     const windowSession = (window as any).__sonSession;
     if (isValidSession(windowSession)) {
-      console.log('[SIM_API_PHASE3][session] using window.__sonSession');
-      return windowSession.trim();
+            return windowSession.trim();
     }
 
     try {
@@ -22316,8 +20193,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       for (const key of localStorageKeys) {
         const value = localStorage.getItem(key);
         if (isValidSession(value)) {
-          console.log('[SIM_API_PHASE3][session] using localStorage session');
-          return value.trim();
+                    return value.trim();
         }
       }
     } catch (err) {
@@ -22337,8 +20213,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return null;
     }
 
-    console.log('[SIM_API_PHASE3][planning] latestPlanningSnapshot =', this.latestPlanningSnapshot);
-    return this.latestPlanningSnapshot;
+        return this.latestPlanningSnapshot;
   }
 
   private lonToMercX(lonDeg: number): number {
@@ -22380,6 +20255,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.fieldSettingsState.band = this.normalizeFiveGBandForNetwork(meta.band, network);
     this.fieldSettingsState.wifiBand = this.normalizeWifiBandForNetwork(meta.wifiBand ?? meta.band, network);
     this.fieldSettingsState.fieldMapSource = meta.fieldMapSource === 'glb' ? 'glb' : 'gis';
+    this.syncCommittedNetworkSettingsFromState();
 
     const sz = meta.fieldSize ?? {};
     const len = Number(sz.length);
@@ -22876,7 +20752,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       if (addedId) {
         const fieldPos = this.historyPositionToFloorRow(ap?.position);
         const params = (ap?.params ?? {}) as Record<string, unknown>;
-        const wifiDefaults = getWifiExistingBsFieldDefaults();
+        const wifiDefaults = getWifiExistingBsFieldDefaults(
+          undefined,
+          this.fieldSettingsState.wifiBand
+        );
         this.fieldDomainStore.updateExistingBs(addedId, {
           ...wifiDefaults,
           x: fieldPos.x,
@@ -23019,34 +20898,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     this.syncFieldRowsToScene(this.fieldDomainStore.snapshot);
-    console.log('[EditScene][HistoryRestore] done', {
-      existingBs: this.fieldDomainStore.snapshot?.existingBs?.length ?? 0,
-      intelligentPanels: this.fieldDomainStore.snapshot?.intelligentPanels?.length ?? 0,
-    });
-  }
+      }
 
   private collectExecutionInputs(): BaseTaskPayloadBuilderInput {
     const snapshot = this.fieldDomainStore.snapshot;
-    console.log('[BS_POLLUTION][snapshotAtCollectStart]', {
-      existingBsCount: snapshot?.existingBs?.length ?? 0,
-      rows: (snapshot?.existingBs ?? []).map((r: any) => ({
-        id: r?.id,
-        x: r?.x,
-        y: r?.y,
-        z: r?.z,
-        ownerMeshId: r?.ownerMeshId,
-      })),
-    });
-    const fs = this.fieldSettingsState;
+        const fs = this.fieldSettingsState;
     // Phase-0 trace: payload builder input must come from row/store, not scene-only drafts.
     const sceneBuildingCount = (this.scene?.meshes ?? []).filter((m: any) => m?.metadata?.type === 'building').length;
-    console.log('[Phase0][CollectExecutionInputs][SourceCheck]', {
-      obstacleRows: snapshot?.obstacles?.length ?? 0,
-      intelligentPanelRows: snapshot?.intelligentPanels?.length ?? 0,
-      candidateRisRows: snapshot?.candidateRis?.length ?? 0,
-      sceneBuildingCount,
-    });
-
+    
     // Task metadata（已儲存過則用 storedTaskId；新建專案首次 create 前為空字串）
     const taskId = this.storedTaskId ?? '';
     const sessionId = this.resolvePhase1SessionId();
@@ -23101,8 +20960,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const subfieldRows = Array.isArray(snapshot.subfields) ? snapshot.subfields : [];
 
     const risSource = snapshot.intelligentPanels ?? [];
-    console.log('[RIS_STORE]', risSource);
-
+    
     const networkType = normalizeProjectNetworkType(fs.networkType);
     const defaultPathLossModel = normalizeDefaultPathLossModel(
       fs.defaultPathLossModel,
@@ -23199,42 +21057,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const bboxMinWorldY   = mBb?.minimumWorld?.y ?? (m.position?.y ?? 0);
         const finalX = bboxCenterWorldX - floorMinWorldX;
         const finalZ = bboxCenterWorldZ - floorMinWorldZ;
-        console.log('[Building][CoordPatch][FloorMinAudit]', {
-          meshName: m?.name ?? '',
-          osmId: String(m?.metadata?.osmId ?? m?.metadata?.osm_id ?? ''),
-          floorMinWorld: { x: floorMinWorldX, z: floorMinWorldZ },
-          bboxCenterWorld: { x: bboxCenterWorldX, z: bboxCenterWorldZ },
-          bboxMinWorldY,
-          finalLocalForMesh: { x: finalX, z: finalZ },
-        });
-
-        if (floorBb) {
-          console.log('[Building][RangeCheck][FloorAudit]', {
-            floorMinWorld: {
-              x: floorBb.minimumWorld.x,
-              z: floorBb.minimumWorld.z,
-            },
-            floorMaxWorld: {
-              x: floorBb.maximumWorld.x,
-              z: floorBb.maximumWorld.z,
-            },
-            floorSizeWorld: {
-              width:  floorBb.maximumWorld.x - floorBb.minimumWorld.x,
-              length: floorBb.maximumWorld.z - floorBb.minimumWorld.z,
-            },
-            mapContextWidth:  this.fieldSettingsState?.length,
-            mapContextLength: this.fieldSettingsState?.width,
-            meshName: m?.name ?? '',
-            osmId: String(m?.metadata?.osmId ?? m?.metadata?.osm_id ?? ''),
-            bboxCenterWorld: { x: bboxCenterWorldX, z: bboxCenterWorldZ },
-            centerInsideFloorWorld:
-              bboxCenterWorldX >= floorBb.minimumWorld.x &&
-              bboxCenterWorldX <= floorBb.maximumWorld.x &&
-              bboxCenterWorldZ >= floorBb.minimumWorld.z &&
-              bboxCenterWorldZ <= floorBb.maximumWorld.z,
-          });
-        }
-
+        
+        
         const fieldWidth  = Number(this.fieldSettingsState?.length ?? 0);
         const fieldLength = Number(this.fieldSettingsState?.width  ?? 0);
         if (fieldWidth > 0 && fieldLength > 0) {
@@ -23286,44 +21110,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (sampleBuildingMesh) {
       const bb = sampleBuildingMesh.getBoundingInfo?.()?.boundingBox;
       const absPos = sampleBuildingMesh.getAbsolutePosition?.();
-      console.log('[Building][SourceAudit][single]', {
-        meshName: sampleBuildingMesh?.name ?? null,
-        metadata: sampleBuildingMesh?.metadata ?? null,
-        meshPosition: sampleBuildingMesh?.position
-          ? {
-              x: sampleBuildingMesh.position.x,
-              y: sampleBuildingMesh.position.y,
-              z: sampleBuildingMesh.position.z,
-            }
-          : null,
-        absolutePosition: absPos
-          ? { x: absPos.x, y: absPos.y, z: absPos.z }
-          : null,
-        boundingBox: bb
-          ? {
-              min: {
-                x: bb.minimumWorld?.x ?? null,
-                y: bb.minimumWorld?.y ?? null,
-                z: bb.minimumWorld?.z ?? null,
-              },
-              max: {
-                x: bb.maximumWorld?.x ?? null,
-                y: bb.maximumWorld?.y ?? null,
-                z: bb.maximumWorld?.z ?? null,
-              },
-              size: {
-                x: (bb.maximumWorld?.x ?? 0) - (bb.minimumWorld?.x ?? 0),
-                y: (bb.maximumWorld?.y ?? 0) - (bb.minimumWorld?.y ?? 0),
-                z: (bb.maximumWorld?.z ?? 0) - (bb.minimumWorld?.z ?? 0),
-              },
-              center: {
-                x: ((bb.maximumWorld?.x ?? 0) + (bb.minimumWorld?.x ?? 0)) / 2,
-                z: ((bb.maximumWorld?.z ?? 0) + (bb.minimumWorld?.z ?? 0)) / 2,
-              },
-            }
-          : null,
-      });
-    } else {
+          } else {
       console.warn('[Building][SourceAudit][single] no building mesh found in scene');
     }
 
@@ -23518,27 +21305,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     };
 
     // ===== [MAP_META_DEBUG] =====
-    console.log('[MAP_META_DEBUG][input.basicField]', {
-      projectName: input.basicField.projectName,
-      networkType: input.basicField.networkType,
-      band: input.basicField.band,
-      wifiBand: input.basicField.wifiBand,
-      length: input.basicField.length,
-      width: input.basicField.width,
-      height: input.basicField.height,
-      heatmapGrid: input.basicField.heatmapGrid,
-      heatmapGridMeters: input.basicField.heatmapGridMeters,
-      cutHeights: input.basicField.cutHeights,
-      center_latitude: meta?.centerLatitude,
-      center_longitude: meta?.centerLongitude,
-    });
-
+    
     // Log summary
-    console.log('[SIM_API_PHASE3][collectExecutionInputs][planning]', {
-      fromTaskPanel: taskPanelPlanningSnapshot,
-      finalPlanning: planning,
-    });
-
+    
     const inputSummary = {
       taskId: taskId,
       sessionId: sessionId,
@@ -23557,14 +21326,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       heightMeters: fs.width,
       altitudeMeters: fs.height
     };
-    console.log('[SIM_API_PHASE1][collectExecutionInputs]', inputSummary);
-
+    
     // [BS_POLLUTION] Log A: existingBs snapshot at collectExecutionInputs exit
-    console.log('[BS_POLLUTION][collectExecutionInputs]', {
-      count: fieldData.existingBs.length,
-      rows: fieldData.existingBs.map((r: any) => ({ id: r?.id, name: r?.name, x: r?.x, y: r?.y, z: r?.z, source: r?.source })),
-    });
-
+    
     return input;
   }
 
@@ -23759,25 +21523,14 @@ private analyzeCompleteCalcResult(completeRes: any): {
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        console.log('[SIM_API_PHASE3][progress] request start', {
-          taskId,
-          sessionId,
-          attempt,
-        });
-
+        
         const res = await firstValueFrom(
           this.resultApiService
             .getProgress(taskId, sessionId)
             .pipe(timeout(requestTimeoutMs))
         );
 
-        console.log('[SIM_API_PHASE3][progress] request success', {
-          taskId,
-          sessionId,
-          attempt,
-          res,
-        });
-
+        
         const p = this.extractProgressValue(res);
         const dual = this.extractDualProgressValues(res);
 
@@ -23786,26 +21539,13 @@ private analyzeCompleteCalcResult(completeRes: any): {
         }
 
         if (this.isDualSimulationProgressComplete(res)) {
-          console.log('[SIM_API_PHASE3][progress] completed', {
-            taskId,
-            sessionId,
-            attempt,
-            pathLoss: dual.pathLoss,
-            rayTracing: dual.rayTracing,
-          });
-          this.computeProgressPercent = 100;
+                    this.computeProgressPercent = 100;
           return 'completed';
         }
 
         const progressCompleted = this.isSimulationProgressComplete(p);
         if (progressCompleted) {
-          console.log('[SIM_API_PHASE3][progress] completed (legacy)', {
-            taskId,
-            sessionId,
-            attempt,
-            progress: p,
-          });
-          this.computeProgressPercent = 100;
+                    this.computeProgressPercent = 100;
           return 'completed';
         }
 
@@ -23813,15 +21553,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
           this.computeProgressPercent = Math.min(95, Math.max(0, Math.round(p)));
         }
 
-        console.log('[SIM_API_PHASE3][progress] pending', {
-          taskId,
-          sessionId,
-          attempt,
-          progress: p,
-          pathLoss: dual.pathLoss,
-          rayTracing: dual.rayTracing,
-        });
-
+        
         await this.sleep(intervalMs);
       } catch (err: any) {
         console.error('[SIM_API_PHASE3][progress] error', {
@@ -23869,8 +21601,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
   }
 
   private async fetchSimulationResults(taskId: string, sessionId: string): Promise<any> {
-    console.log('[SIM_API_PHASE3] fetching completeCalcResult + getHeatmap...');
-
+    
     const [completeRaw, heatmapRaw] = await Promise.all([
       firstValueFrom(this.resultApiService.getCompleteCalcResult(taskId, sessionId)),
       firstValueFrom(this.resultApiService.getHeatmap(taskId, sessionId)),
@@ -23887,16 +21618,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
     this.resetCommittedRangesToDefaults();
     this.syncBannerDynamicRangeFromMode('sinr');
 
-    console.log('[SIM_API_PHASE3][results merged]', {
-      taskId,
-      sessionId,
-      has5GOutput: !!merged?.['5GOutput'],
-      hasSinrMap: !!merged?.['5GOutput']?.sinrMap,
-      hasRsrpMap: !!merged?.['5GOutput']?.rsrpMap,
-      hasDlThroughputMap: !!merged?.['5GOutput']?.dlThroughputMap,
-      hasHeatmapPayload: !!merged?.heatmap,
-    });
-
+    
     return merged;
   }
 
@@ -23945,11 +21667,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
     this.computeLoading = true;
 
     try {
-      console.log('[SIM_API_PHASE3][runSimulationApiFlow] START');
-
+      
       if (this.storedTaskId) {
-        console.log('[SIM_API_PHASE3] storeAsCopy before simulation flow');
-        try {
+                try {
           await this.executeStoreTask('storeAsCopy');
         } catch (storeAsCopyErr) {
           console.warn('[SIM_API_PHASE3] storeAsCopy failed, continuing simulation flow', {
@@ -23963,26 +21683,12 @@ private analyzeCompleteCalcResult(completeRes: any): {
       }
 
       // [BS_POLLUTION] Log snapshot: raw store state before any collection
-      console.log('[BS_POLLUTION][snapshot]', {
-        existingBsCount: this.fieldDomainStore.snapshot?.existingBs?.length ?? 0,
-        rows: (this.fieldDomainStore.snapshot?.existingBs ?? []).map((r: any) => ({
-          id: r?.id,
-          x: r?.x,
-          y: r?.y,
-          z: r?.z,
-          ownerMeshId: r?.ownerMeshId ?? null,
-          antennaId: r?.antenna?.antennaID ?? null,
-          antennaName: r?.antenna?.antennaName ?? null,
-        })),
-      });
-
+      
       // Step 1: Collect inputs
-      console.log('[SIM_FLOW_STAGE]', 'before-collectInputs');
-      let input: any;
+            let input: any;
       try {
         input = this.collectExecutionInputs();
-        console.log('[SIM_FLOW_STAGE]', 'after-collectInputs');
-      } catch (collectErr) {
+              } catch (collectErr) {
         console.error('[SIM_FLOW_COLLECT_FAIL]', {
           message: collectErr instanceof Error ? collectErr.message : String(collectErr),
           stack: collectErr instanceof Error ? collectErr.stack : null,
@@ -23990,49 +21696,18 @@ private analyzeCompleteCalcResult(completeRes: any): {
         });
         throw collectErr;
       }
-      console.log('[ObstacleFlow][row/store]', {
-        count: input?.basicField?.obstacles?.length ?? 0,
-        top3: (input?.basicField?.obstacles ?? []).slice(0, 3).map((row: any) => ({
-          id: row?.id,
-          position: row?.position ?? null,
-          startHeight: row?.startHeight,
-          width: row?.width,
-          length: row?.length,
-          height: row?.height,
-          angle: row?.angle,
-          material: row?.material,
-          shape: row?.shape,
-          color: row?.color,
-        })),
-      });
-
+      
       // Debug: snapshot existing BS rows before building payload
       const existingBsRowsForPayload =
         this.fieldDomainStore.snapshot?.existingBs ?? [];
-      console.log(
-        '[P3][ExistingBsRowsForPayload]',
-        existingBsRowsForPayload
-      );
-
+      
       // Step 2: Build payload
       let builtPayload: any;
-      console.log('[SIM_FLOW_STAGE]', 'before-build');
-      try {
+            try {
         const payload = this.baseTaskPayloadBuilder.build(input);
         builtPayload = payload as any;
         // [UE_BUILDER_RUNTIME]
-        console.log('[UE_BUILDER_RUNTIME]', {
-          ueCountInStore: this.fieldDomainStore.snapshot?.ueList?.length ?? 0,
-          inputBasicFieldUeList: input?.basicField?.ueList ?? [],
-          builtUeCoordinate: payload?.ueCoordinate,
-          builtUeRxGain: payload?.ueRxGain,
-          builtUseUeCoordinate: payload?.useUeCoordinate,
-        });
-        console.log(
-          '[ZoneSerializer][regionalDivision]',
-          (payload as any)?.field?.regionalDivision
-        );
-      } catch (builderErr) {
+                      } catch (builderErr) {
         console.error('[BUILDER_BUILD_FAILED]', {
           err: builderErr,
           message: builderErr instanceof Error ? builderErr.message : String(builderErr),
@@ -24042,39 +21717,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
         });
         throw builderErr;
       }
-      console.log('[SIM_FLOW_STAGE]', 'after-build');
-      console.log('[SIM_API_PHASE3][builderPayload][planning]', {
-        inputPlanning: input?.planning,
-        builderEvaluationFunc: (builtPayload as any)?.evaluationFunc,
-        builderLegacyFlags: {
-          isCoverage: (builtPayload as any)?.isCoverage,
-          coverageRatio: (builtPayload as any)?.coverageRatio,
-          isAverageSinr: (builtPayload as any)?.isAverageSinr,
-          sinrRatio: (builtPayload as any)?.sinrRatio,
-          isAverageRsrp: (builtPayload as any)?.isAverageRsrp,
-          rsrpRatio: (builtPayload as any)?.rsrpRatio,
-          isAvgThroughput: (builtPayload as any)?.isAvgThroughput,
-          throughputRatio: (builtPayload as any)?.throughputRatio,
-          isUeCoverage: (builtPayload as any)?.isUeCoverage,
-          ueCoverageRatio: (builtPayload as any)?.ueCoverageRatio,
-          isUeAvgSinr: (builtPayload as any)?.isUeAvgSinr,
-          ueAvgSinrRatio: (builtPayload as any)?.ueAvgSinrRatio,
-          isUeAvgThroughput: (builtPayload as any)?.isUeAvgThroughput,
-          ueAvgThroughputRatio: (builtPayload as any)?.ueAvgThroughputRatio,
-        },
-      });
-      const demoPayload: any = JSON.parse(JSON.stringify(TASK_PAYLOAD_MOCK_DEFAULTS));
-      console.log('[SIM_FLOW_STAGE]', 'after-clone-mock');
-      // [UE_MOCK_DEFAULT_RUNTIME]
-      console.log('[UE_MOCK_DEFAULT_RUNTIME]', {
-        mockUeCoordinate: TASK_PAYLOAD_MOCK_DEFAULTS?.ueCoordinate,
-        mockUeRxGain: TASK_PAYLOAD_MOCK_DEFAULTS?.ueRxGain,
-        mockUseUeCoordinate: TASK_PAYLOAD_MOCK_DEFAULTS?.useUeCoordinate,
-        demoPayloadUeCoordinateAfterClone: demoPayload?.ueCoordinate,
-        demoPayloadUeRxGainAfterClone: demoPayload?.ueRxGain,
-        demoPayloadUseUeCoordinateAfterClone: demoPayload?.useUeCoordinate,
-      });
-      // 規劃目標：「進行現有場域訊號模擬」=> selectedPlanningMode === 'current'
+                  const demoPayload: any = JSON.parse(JSON.stringify(TASK_PAYLOAD_MOCK_DEFAULTS));
+            // [UE_MOCK_DEFAULT_RUNTIME]
+            // 規劃目標：「進行現有場域訊號模擬」=> selectedPlanningMode === 'current'
       // 最終保底：確保 /api/simulation 的 simulation payload 一定是 isSimulation=true
 
       const bfSim = input.basicField;
@@ -24084,8 +21729,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       demoPayload.height = bfSim.width ?? 0;
       demoPayload.altitude = bfSim.height ?? 0;
       demoPayload.resolution = gridMetersSim;
-      console.log('[SIM_RESOLUTION_CHECK] heatmapGrid:', bfSim.heatmapGrid, '-> gridMetersSim:', gridMetersSim, '-> demoPayload.resolution:', demoPayload.resolution);
-      demoPayload.mapProtocol = toStoreTaskMapProtocol(
+            demoPayload.mapProtocol = toStoreTaskMapProtocol(
         bfSim.networkType ?? demoPayload.mapProtocol
       );
       const simulationNetworkType = normalizeProjectNetworkType(bfSim.networkType);
@@ -24173,30 +21817,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
           demoPayload.isUeAvgThroughput = isUeMode ? !!ueSrc?.throughput?.enabled : false;
           demoPayload.ueAvgThroughputRatio = isUeMode ? (ueSrc?.throughput?.ratio ?? 0) : 0;
 
-          console.log('[PATCH4.1][PlanningInjected]', {
-            mode,
-            isSimulation: demoPayload.isSimulation,
-            field: {
-              isCoverage: demoPayload.isCoverage,
-              coverageRatio: demoPayload.coverageRatio,
-              isAverageSinr: demoPayload.isAverageSinr,
-              sinrRatio: demoPayload.sinrRatio,
-              isAverageRsrp: demoPayload.isAverageRsrp,
-              rsrpRatio: demoPayload.rsrpRatio,
-              rsrpThreshold: demoPayload.rsrpThreshold,
-              isAvgThroughput: demoPayload.isAvgThroughput,
-              throughputRatio: demoPayload.throughputRatio,
-            },
-            ue: {
-              isUeCoverage: demoPayload.isUeCoverage,
-              ueCoverageRatio: demoPayload.ueCoverageRatio,
-              isUeAvgSinr: demoPayload.isUeAvgSinr,
-              ueAvgSinrRatio: demoPayload.ueAvgSinrRatio,
-              isUeAvgThroughput: demoPayload.isUeAvgThroughput,
-              ueAvgThroughputRatio: demoPayload.ueAvgThroughputRatio,
-            },
-          });
-        }
+                  }
       } catch (err) {
         console.warn('[PATCH4.1][PlanningInject][FAILED]', err);
       }
@@ -24350,27 +21971,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
             demoPayload.dlMimoLayer = `[${dlLayers},${dlLayers}]`;
           }
 
-          console.log('[PATCH5.1][RadioCountsInjected]', {
-            duplex: demoPayload.duplex,
-            maxConnectionNum: demoPayload.maxConnectionNum,
-            availableNewBsNumber: demoPayload.availableNewBsNumber,
-            availableNewRisNumber: demoPayload.availableNewRisNumber,
-            txPower: demoPayload.txPower,
-            powerMinRange: demoPayload.powerMinRange,
-            powerMaxRange: demoPayload.powerMaxRange,
-            frequency: demoPayload.frequency,
-            bandwidth: demoPayload.bandwidth,
-            scs: demoPayload.scs,
-            ulMcsTable: demoPayload.ulMcsTable,
-            dlMcsTable: demoPayload.dlMcsTable,
-            ulMimoLayer: demoPayload.ulMimoLayer,
-            dlMimoLayer: demoPayload.dlMimoLayer,
-            bsNoiseFigure: demoPayload.bsNoiseFigure,
-            bsSetting: demoPayload.bsSetting,
-            sharedRadio,
-            fddOnly,
-          });
-        }
+                  }
       } catch (err) {
         console.warn('[PATCH5.1][RadioCountsInjected][FAILED]', err);
       }
@@ -24386,183 +21987,49 @@ private analyzeCompleteCalcResult(completeRes: any): {
           : [];
 
         // [BS_POLLUTION] Log B: existingBsRows after retrieval from input.basicField
-        console.log('[BS_POLLUTION][existingBsRows]', {
-          count: existingBsRows.length,
-          rows: existingBsRows.map((r: any) => ({ id: r?.id, name: r?.name, x: r?.x, y: r?.y, z: r?.z, source: r?.source })),
-        });
-
-        console.log('[CHECK][payload source existingBs]', input.basicField?.existingBs);
-        console.log(
-          '[CHECK][payload source antenna summary]',
-          (input.basicField?.existingBs ?? []).map((row: any) => ({
-            id: row?.id,
-            x: row?.x,
-            y: row?.y,
-            z: row?.z,
-            antennaId: row?.antenna?.antennaID ?? null,
-            antennaName: row?.antenna?.antennaName ?? null,
-          }))
-        );
-
+        
+                
         // [DEBUG][VERIFY] 組 payload 前：確認來源為 input.basicField.existingBs
-        console.log('[DEBUG][VERIFY] input.basicField.existingBs (before assembly)', existingBsRows);
-        console.log('[DEBUG][VERIFY] existingBs summary:', existingBsRows.map((r: any) => ({
-          id: r?.id,
-          x: r?.x,
-          y: r?.y,
-          z: r?.z,
-          antennaId: r?.antenna?.antennaID ?? null,
-          antennaName: r?.antenna?.antennaName ?? null,
-        })));
-
+                
         const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(existingBsRows);
         const sourceRows = toBsSourceRows(cellularRows);
 
-        console.log('[BS_POLLUTION][sourceRowsBuilt]', {
-          existingBsRows: existingBsRows.map((r: any) => ({
-            id: r?.id,
-            x: r?.x,
-            y: r?.y,
-            z: r?.z,
-            ownerMeshId: r?.ownerMeshId,
-          })),
-          sourceRows: sourceRows.map((r: any) => ({
-            id: r?.id,
-            x: r?.x,
-            y: r?.y,
-            z: r?.z,
-          })),
-        });
-
+        
         if (existingBsRows.length > 0) {
           if (sourceRows.length > 0) {
             demoPayload.defaultBs = serializeBsPositionsToLegacy(sourceRows);
             demoPayload.defaultBsAnt = serializeBsAntennaToLegacy(sourceRows);
-            console.log('[BS_POLLUTION][afterSerializeBsPositions]', {
-              sourceRowsCount: sourceRows.length,
-              sourceRows: sourceRows.map((r: any) => ({
-                id: r?.id,
-                name: r?.name,
-                x: r?.x,
-                y: r?.y,
-                z: r?.z,
-              })),
-              defaultBs: demoPayload.defaultBs,
-              defaultBsAnt: demoPayload.defaultBsAnt,
-            });
-          }
+                      }
 
           // [BS_POLLUTION] Log C: before bs/ap list partition
-          console.log('[BS_POLLUTION][beforeBuildBsList]', {
-            existingBsRowsCount: existingBsRows.length,
-            cellularCount: cellularRows.length,
-            wifiCount: wifiRows.length,
-            existingBsRows: existingBsRows.map((r: any) => ({ id: r?.id, x: r?.x, y: r?.y, z: r?.z })),
-          });
           demoPayload.bsList = normalizeStoreTaskBsList(
-            buildStoreTaskBsListV2(cellularRows, { planningMode: false }),
+            buildStoreTaskBsListV2(cellularRows, {
+              planningMode: false,
+              wifiBand: this.fieldSettingsState.wifiBand,
+              fiveGBand: this.fieldSettingsState.band,
+            }),
             { planningMode: false }
           );
           demoPayload.apList = normalizeStoreTaskApList(
-            buildStoreTaskApListV2(wifiRows, { planningMode: false }),
+            buildStoreTaskApListV2(wifiRows, {
+              planningMode: false,
+              wifiBand: this.fieldSettingsState.wifiBand,
+              fiveGBand: this.fieldSettingsState.band,
+            }),
             { planningMode: false }
           );
           const simObstacles = this.resolveAllObstaclesForStoreTask();
           demoPayload.obstacleList = this.buildStoreTaskObstacleListFromRows(simObstacles);
           // [BS_POLLUTION] Log C: after bs/ap list partition
-          console.log('[BS_POLLUTION][afterBuildBsList]', {
-            cellularCount: cellularRows.length,
-            wifiCount: wifiRows.length,
-            builtBsCount: demoPayload.bsList?.defaultBs?.length ?? 0,
-            builtApCount: demoPayload.apList?.defaultAp?.length ?? 0,
-            builtRows: (demoPayload.bsList?.defaultBs ?? []).map((bs: any) => ({
-              id: bs?.id,
-              position: bs?.position,
-              band: bs?.params?.band,
-            })),
-          });
-
-          console.log('[VERIFY][bsList.defaultBs rebuilt from rows]', (demoPayload.bsList.defaultBs ?? []).map((bs: any) => ({
-            ID: bs?.ID,
-            position: bs?.position,
-            protocol: bs?.protocol,
-            color: bs?.color,
-            txPower: bs?.params?.txPower,
-            band: bs?.params?.band,
-            antenna0: bs?.antenna?.[0] ? {
-              ID: bs.antenna[0].ID,
-              gain: bs.antenna[0].gain,
-              ulFrequency: bs.antenna[0].ulFrequency,
-              installation: bs.antenna[0].position?.installation,
-            } : null,
-          })));
-
-          console.log('[Patch3][BsSerializer] source BS data:', sourceRows.map((r) => ({
-            id: r.id,
-            position: [r.x, r.y, r.z],
-            antennaId: r.antenna?.antennaID ?? null,
-            antennaName: r.antenna?.antennaName ?? null,
-          })));
-          console.log('[Patch3][BsSerializer] serialized legacy:', {
-            defaultBs: demoPayload.defaultBs,
-            defaultBsAnt: demoPayload.defaultBsAnt,
-          });
-          console.log('[PATCH6][ExistingBsPositionInjected]', {
-            existingBsCount: existingBsRows.length,
-            cellularCount: cellularRows.length,
-            wifiCount: wifiRows.length,
-            defaultBs: demoPayload.defaultBs,
-            defaultBsAnt: demoPayload.defaultBsAnt,
-            bsListDefaultBs: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => ({
-              ID: bs?.ID,
-              position: bs?.position,
-              antenna0: bs?.antenna?.[0] ?? null,
-            })),
-          });
-        } else {
-          console.log('[PATCH6][ExistingBsPositionInjected] skipped: no existingBs in input.basicField');
-        }
+          
+          
+                                      } else {
+                  }
 
         // [DEBUG][VERIFY] payload 組好後：確認 defaultBs / defaultBsAnt / bsList.defaultBs
-        console.log('[DEBUG][VERIFY] payload after assembly:', {
-          defaultBs: demoPayload.defaultBs,
-          defaultBsAnt: demoPayload.defaultBsAnt,
-          bsListDefaultBs: demoPayload?.bsList?.defaultBs ?? [],
-        });
-
-        console.log('[P3][finalBsPayloadReadable]', {
-          defaultBs: demoPayload.defaultBs ?? null,
-          defaultBsAnt: demoPayload.defaultBsAnt ?? null,
-          bsListDefaultBsSummary: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => ({
-            ID: bs?.ID ?? null,
-            position: bs?.position ?? null,
-            txPower: bs?.params?.txPower ?? null,
-            powerUnit: bs?.params?.powerUnit ?? null,
-            noiseFigure: bs?.params?.noiseFigure ?? null,
-            band: bs?.params?.band ?? null,
-            antenna0: bs?.antenna?.[0]
-              ? {
-                  ID: bs.antenna[0].ID ?? null,
-                  gain: bs.antenna[0].gain ?? null,
-                  ulFrequency: bs.antenna[0].ulFrequency ?? null,
-                  dlFrequency: bs.antenna[0].dlFrequency ?? null,
-                  ulBandwidth: bs.antenna[0].ulBandwidth ?? null,
-                  dlBandwidth: bs.antenna[0].dlBandwidth ?? null,
-                  ulScs: bs.antenna[0].ulScs ?? null,
-                  dlScs: bs.antenna[0].dlScs ?? null,
-                  ulMcsTable: bs.antenna[0].ulMcsTable ?? null,
-                  dlMcsTable: bs.antenna[0].dlMcsTable ?? null,
-                  ulMimoLayer: bs.antenna[0].ulMimoLayer ?? null,
-                  dlMimoLayer: bs.antenna[0].dlMimoLayer ?? null,
-                  installation: bs.antenna[0].position?.installation ?? null,
-                }
-              : null,
-          })),
-        });
-
-        console.log('[CHECK][serialized defaultBs]', demoPayload.defaultBs);
-        console.log('[CHECK][serialized defaultBsAnt]', demoPayload.defaultBsAnt);
-      } catch (err) {
+        
+        
+                      } catch (err) {
         console.warn('[PATCH6][ExistingBsPositionInjected][FAILED]', err);
       }
 
@@ -24607,18 +22074,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
         rows.map((row: any) => Number(row.noiseFigure ?? 0))
       );
 
-      console.log('[P3][legacyBsFields]', {
-        txPower: (demoPayload as any).txPower,
-        frequency: (demoPayload as any).frequency,
-        scs: (demoPayload as any).scs,
-        bandwidth: (demoPayload as any).bandwidth,
-        ulMimoLayer: (demoPayload as any).ulMimoLayer,
-        dlMimoLayer: (demoPayload as any).dlMimoLayer,
-        ulMcsTable: (demoPayload as any).ulMcsTable,
-        dlMcsTable: (demoPayload as any).dlMcsTable,
-        bsNoiseFigure: (demoPayload as any).bsNoiseFigure,
-      });
-
+      
       // [P3][ExistingBsLegacyDefaultBs]
       // Disabled: defaultBs is already written correctly by serializeBsPositionsToLegacy(sourceRows).
       // Do not overwrite it here, because this block uses firstRow only and may use stale / wrong coordinates.
@@ -24633,11 +22089,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       //   (demoPayload as any).defaultBs = JSON.stringify(firstPos);
       // }
 
-      console.log('[P3][legacyDefaultBs]', {
-        defaultBs: (demoPayload as any).defaultBs,
-        defaultBsAnt: (demoPayload as any).defaultBsAnt,
-      });
-
+      
       // ==============================
       // [Experiment][BSArrayAlign] Trim top-level legacy radio array strings to match existingBs count
       // ==============================
@@ -24679,71 +22131,26 @@ private analyzeCompleteCalcResult(completeRes: any): {
 
       // Obstacle bridge: keep builder obstacleInfo in final request payload.
       demoPayload.obstacleInfo = String((builtPayload as any)?.obstacleInfo ?? demoPayload?.obstacleInfo ?? '');
-      console.log('[ObstacleFlow][serializer/builder->finalPayload]', {
-        builderObstacleInfoLength: String((builtPayload as any)?.obstacleInfo ?? '').length,
-        finalObstacleInfoLength: String(demoPayload?.obstacleInfo ?? '').length,
-        builderTop3: String((builtPayload as any)?.obstacleInfo ?? '').split('|').slice(0, 3),
-        finalTop3: String(demoPayload?.obstacleInfo ?? '').split('|').slice(0, 3),
-      });
-
+      
       // RIS bridge: keep builder risList/defaultRis in final request payload.
       demoPayload.risList =
         (builtPayload as any).risList ?? { defaultRis: [], candidateRis: [] };
-      console.log('[RIS_PAYLOAD_FINAL]', demoPayload.risList);
-      const builderDefaultRis = Array.isArray(demoPayload.risList?.defaultRis)
+            const builderDefaultRis = Array.isArray(demoPayload.risList?.defaultRis)
         ? demoPayload.risList.defaultRis
         : [];
       demoPayload.ris = builderDefaultRis;
       demoPayload.candidateRisList = Array.isArray((builtPayload as any)?.candidateRisList)
         ? (builtPayload as any).candidateRisList
         : [];
-      console.log('[RISFlow][serializer/builder->finalPayload]', {
-        builderDefaultRisCount: builderDefaultRis.length,
-        finalDefaultRisCount: Array.isArray(demoPayload?.risList?.defaultRis)
-          ? demoPayload.risList.defaultRis.length
-          : 0,
-        builderTop3: builderDefaultRis.slice(0, 3),
-        finalTop3: Array.isArray(demoPayload?.risList?.defaultRis)
-          ? demoPayload.risList.defaultRis.slice(0, 3)
-          : [],
-      });
-
+      
       const zValueRaw = demoPayload.zValue;
       demoPayload.zValue = this.normalizeZValueToApiString(demoPayload.zValue);
 
-      console.log('[SIM][ZVALUE][CHECK]', {
-        before: zValueRaw,
-        after: demoPayload.zValue,
-      });
-
-      console.log('[SIM][DEMO_PAYLOAD][CHECK]', {
-        taskid: demoPayload.taskid,
-        sessionid: demoPayload.sessionid,
-        taskName: demoPayload.taskName,
-        mapName: demoPayload.mapName,
-        width: demoPayload.width,
-        height: demoPayload.height,
-        altitude: demoPayload.altitude,
-        defaultBs: demoPayload.defaultBs,
-        ueCoordinate: demoPayload.ueCoordinate,
-        zValue: demoPayload.zValue,
-        evaluationFunc: demoPayload.evaluationFunc,
-        duplex: demoPayload.duplex,
-        lteBand: demoPayload.lteBand,
-        wifiBand: demoPayload.wifiBand,
-        pathLossModelId: demoPayload.pathLossModelId,
-      });
-
+      
+      
       const originalTaskId = demoPayload.task_meta.taskid || demoPayload.task_meta.task_id || '';
 
-      console.log('[SIM_API_PHASE3][payload ready]', {
-        taskid: demoPayload.taskid || demoPayload.task_meta.taskid,
-        sessionid: demoPayload.sessionid || demoPayload.task_meta.sessionid,
-        width: demoPayload.width,
-        height: demoPayload.height,
-        altitude: demoPayload.altitude
-      });
-
+      
       // ===== [PHASE8][FINAL_REQUEST_DEBUG] =====
       // Final gate before /api/storeTask: inspect obstacle/RIS consistency from modal(rows) -> builder -> final request.
       const normalizeRisFromModalRows = (rows: any[] = []) =>
@@ -24845,51 +22252,9 @@ private analyzeCompleteCalcResult(completeRes: any): {
       const risBuilderVsFinalConsistent =
         JSON.stringify(builderRis) === JSON.stringify(finalRis);
 
-      console.log('[PHASE8][DEBUG][obstacleInfo]', {
-        builderLength: typeof builderObstacleRaw === 'string' ? builderObstacleRaw.length : 0,
-        finalLength: typeof finalObstacleRaw === 'string' ? finalObstacleRaw.length : 0,
-        builderTupleCount: builderObstacleTuples.length,
-        finalTupleCount: finalObstacleTuples.length,
-        builderSummaryTop3: obstacleTupleSummary(builderObstacleTuples),
-        finalSummaryTop3: obstacleTupleSummary(finalObstacleTuples),
-      });
-      console.log('[Obstacle][FinalPayload][BeforeRequest]', {
-        obstacleInfoLength: typeof finalObstacleRaw === 'string' ? finalObstacleRaw.length : 0,
-        obstacleTupleCount: finalObstacleTuples.length,
-        previewTop3: String(finalObstacleRaw ?? '').split('|').slice(0, 3),
-        basicTupleCount: finalObstacleClassified.basic,
-        landscapeTupleCount: finalObstacleClassified.landscape,
-        buildingTupleCount: finalObstacleClassified.building,
-        buildingPreviewTop3: finalBuildingTuplePreview,
-        buildingInputTotal,
-        buildingSuccessCount,
-        buildingSkipCount,
-      });
-
-      console.log('[PHASE8][DEBUG][risList.defaultRis]', {
-        builderCount: builderRis.length,
-        finalCount: finalRis.length,
-        builderTop3: builderRis.slice(0, 3),
-        finalTop3: finalRis.slice(0, 3),
-      });
-
-      console.log('[PHASE8][VALIDATE][modal-vs-builder-vs-final]', {
-        obstacle: {
-          modalTop3: modalObstacleSummary(input?.basicField?.obstacles ?? []),
-          builderTop3: obstacleTupleSummary(builderObstacleTuples),
-          finalTop3: obstacleTupleSummary(finalObstacleTuples),
-        },
-        ris: {
-          modalTop3: modalRisNorm.slice(0, 3),
-          builderTop3: builderRis.slice(0, 3),
-          finalTop3: finalRis.slice(0, 3),
-        },
-        consistency: {
-          obstacleBuilderVsFinal: obstacleBuilderVsFinalConsistent,
-          risBuilderVsFinal: risBuilderVsFinalConsistent,
-        },
-      });
-
+            
+      
+      
       if (
         ((typeof builderObstacleRaw === 'string' && builderObstacleRaw.length > 0) ||
           builderRis.length > 0) &&
@@ -25010,31 +22375,14 @@ private analyzeCompleteCalcResult(completeRes: any): {
           if (rn != null) finalPayload.ueAvgThroughputRatio = rn;
         }
 
-        console.log('[LEGACY_FLAGS_INJECT][FINAL]', {
-          evaluationFunc: finalPayload.evaluationFunc,
-          isCoverage: finalPayload.isCoverage,
-          coverageRatio: finalPayload.coverageRatio,
-          isAverageSinr: finalPayload.isAverageSinr,
-          sinrRatio: finalPayload.sinrRatio,
-          isAvgThroughput: finalPayload.isAvgThroughput,
-          throughputRatio: finalPayload.throughputRatio,
-          isUeCoverage: finalPayload.isUeCoverage,
-          ueCoverageRatio: finalPayload.ueCoverageRatio,
-          isUeAvgSinr: finalPayload.isUeAvgSinr,
-          ueAvgSinrRatio: finalPayload.ueAvgSinrRatio,
-          isUeAvgThroughput: finalPayload.isUeAvgThroughput,
-          ueAvgThroughputRatio: finalPayload.ueAvgThroughputRatio,
-        });
-      } catch (e) {
+              } catch (e) {
         console.warn('[LEGACY_FLAGS_INJECT][FINAL] failed', e);
       }
 
       // ===== [LEGACY_FLAGS_SYNC][MINIMAL] =====
-      console.log('[SIM_FLOW_STAGE]', 'before-sync-legacy');
-      try {
+            try {
         this.syncLegacyFlagsFromEvaluationFunc(demoPayload);
-        console.log('[SIM_FLOW_HELPER_DONE]', 'syncLegacyFlagsFromEvaluationFunc');
-      } catch (err) {
+              } catch (err) {
         console.error('[SIM_FLOW_HELPER_FAIL]', {
           helper: 'syncLegacyFlagsFromEvaluationFunc',
           err,
@@ -25043,17 +22391,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
         });
         throw err;
       }
-      console.log('[SIM_FLOW_STAGE]', 'after-sync-legacy');
-      console.log('[LEGACY_FLAGS_SYNC][MINIMAL]', {
-        evaluationFunc: demoPayload?.evaluationFunc,
-        isCoverage: demoPayload?.isCoverage,
-        coverageRatio: demoPayload?.coverageRatio,
-        isAverageSinr: demoPayload?.isAverageSinr,
-        sinrRatio: demoPayload?.sinrRatio,
-        isUeCoverage: demoPayload?.isUeCoverage,
-        ueCoverageRatio: demoPayload?.ueCoverageRatio,
-      });
-
+            
 
       // ===== [UE_FINALIZE][STRICT] =====
       // Only use builder output for UE fields; never fallback to mock
@@ -25068,15 +22406,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
         : 0;
 
       // Debug log for strict UE source
-      console.log('[UE_FINAL_SOURCE_STRICT]', {
-        builtUeCoordinate: builtPayload?.ueCoordinate ?? null,
-        builtUeRxGain: builtPayload?.ueRxGain ?? null,
-        builtUseUeCoordinate: builtPayload?.useUeCoordinate ?? null,
-        finalUeCoordinate: demoPayload?.ueCoordinate ?? null,
-        finalUeRxGain: demoPayload?.ueRxGain ?? null,
-        finalUseUeCoordinate: demoPayload?.useUeCoordinate ?? null,
-      });
-
+      
       // ===== [PAYLOAD_FINAL_BRIDGE] Phase 2: bridge builtPayload real fields to demoPayload =====
       // subfieldList: builder computes from observeList + zoneList; mock has a hardcoded shape entry
       demoPayload.subfieldList = (builtPayload as any).subfieldList ?? [];
@@ -25092,23 +22422,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       demoPayload.risList = (builtPayload as any).risList ?? { defaultRis: [], candidateRis: [] };
       demoPayload.ris = (builtPayload as any).risList?.defaultRis ?? [];
 
-      console.log('[PAYLOAD_FINAL_BRIDGE]', {
-        built: {
-          subfieldList: (builtPayload as any).subfieldList,
-          field: (builtPayload as any).field,
-          evaluationFunc: (builtPayload as any).evaluationFunc,
-          ueCoordinate: (builtPayload as any).ueCoordinate,
-          risList: (builtPayload as any).risList,
-        },
-        final: {
-          subfieldList: demoPayload.subfieldList,
-          field: demoPayload.field,
-          evaluationFunc: demoPayload.evaluationFunc,
-          ueCoordinate: demoPayload.ueCoordinate,
-          risList: demoPayload.risList,
-        },
-      });
-      // ===== [/PAYLOAD_FINAL_BRIDGE] =====
+            // ===== [/PAYLOAD_FINAL_BRIDGE] =====
 
       // ===== [FIELD_REGION_PAYLOAD_FINAL] Final v2 field regions from store rows =====
       // regionalDivision is for pathloss; subfieldList is only for observation/statistics.
@@ -25125,160 +22439,25 @@ private analyzeCompleteCalcResult(completeRes: any): {
         regionalDivision: finalRegionalDivision,
         subfieldList: finalSubfieldList,
       };
-      console.log('[FIELD_REGION_PAYLOAD_FINAL]', {
-        storeRegionalDivisions: this.fieldDomainStore.snapshot?.regionalDivisions ?? [],
-        storeSubfields: this.fieldDomainStore.snapshot?.subfields ?? [],
-        finalRegionalDivision,
-        finalSubfieldList,
-      });
-      // ===== [/FIELD_REGION_PAYLOAD_FINAL] =====
+            // ===== [/FIELD_REGION_PAYLOAD_FINAL] =====
 
       // Step 3: 使用 storeAsCopy 回傳的 taskId（不再額外 POST storeTask，避免 action=create）
       // 最終保底：selectedPlanningMode=current 的「現有場域訊號模擬」一定要是 isSimulation=true
       demoPayload.isSimulation = true;
-      console.log('[DBG][ONLY_REAL_BS_POSITION][FINAL_PAYLOAD_CHECK]', {
-        enabled: DBG_ONLY_REAL_BS_POSITION,
-        taskid: demoPayload?.taskid,
-        sessionid: demoPayload?.sessionid,
-        defaultBs: demoPayload?.defaultBs,
-        defaultBsAnt: demoPayload?.defaultBsAnt,
-        bsListDefaultBs: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => ({
-          ID: bs?.ID,
-          position: bs?.position,
-          antenna0: bs?.antenna?.[0]?.position?.coordinate ?? null,
-        })),
-        frequency: demoPayload?.frequency,
-        frequencyList: demoPayload?.frequencyList,
-        obstacleInfo: demoPayload?.obstacleInfo,
-        ueCoordinate: demoPayload?.ueCoordinate,
-        coverageRatio: demoPayload?.coverageRatio,
-        sinrRatio: demoPayload?.sinrRatio,
-        throughputRatio: demoPayload?.throughputRatio,
-      });
-      console.log('[ObstacleFlow][final-request-payload]', {
-        obstacleInfo: demoPayload?.obstacleInfo,
-      });
-
+            
       // [Patch 3] Final payload debug: source BS, serialized legacy, final request
       const sourceBsForLog = toBsSourceRows(input?.basicField?.existingBs ?? []);
-      console.log('[Patch3][FINAL_PAYLOAD]', {
-        sourceBsList: sourceBsForLog.map((r) => ({
-          id: r.id,
-          position: [r.x, r.y, r.z],
-          antennaId: r.antenna?.antennaID ?? null,
-          antennaName: r.antenna?.antennaName ?? null,
-        })),
-        serialized: {
-          defaultBs: demoPayload?.defaultBs,
-          defaultBsAnt: demoPayload?.defaultBsAnt,
-        },
-        finalPayload: {
-          taskid: demoPayload?.taskid,
-          sessionid: demoPayload?.sessionid,
-          defaultBs: demoPayload?.defaultBs,
-          defaultBsAnt: demoPayload?.defaultBsAnt,
-          bsListDefaultBsCount: (demoPayload?.bsList?.defaultBs ?? []).length,
-        },
-      });
-
+      
       // [STORETASK_FINAL_RUNTIME]
-      console.log('[STORETASK_FINAL_RUNTIME]', {
-        ueCountInStore: this.fieldDomainStore.snapshot?.ueList?.length ?? 0,
-        finalUeCoordinate: demoPayload?.ueCoordinate ?? null,
-        finalUeRxGain: demoPayload?.ueRxGain ?? null,
-        finalUseUeCoordinate: demoPayload?.useUeCoordinate ?? null,
-        taskid: demoPayload?.taskid ?? null,
-      });
-      console.log('[SIM_FLOW_STAGE]', 'before-simulation-taskid');
-
+            
       // ===== [PAYLOAD_SOURCE_AUDIT] builtPayload vs demoPayload before simulation =====
-      console.log('[PAYLOAD_SOURCE_AUDIT]', {
-        // --- subfieldList ---
-        builtSubfieldList: (builtPayload as any)?.subfieldList ?? 'NOT_IN_BUILDER',
-        demoSubfieldList: demoPayload?.subfieldList,
-        subfieldListFromMock: JSON.stringify(demoPayload?.subfieldList) === JSON.stringify((TASK_PAYLOAD_MOCK_DEFAULTS as any)?.subfieldList),
-
-        // --- ueCoordinate / ueRxGain / useUeCoordinate ---
-        builtUeCoordinate: (builtPayload as any)?.ueCoordinate ?? null,
-        demoUeCoordinate: demoPayload?.ueCoordinate,
-        builtUeRxGain: (builtPayload as any)?.ueRxGain ?? null,
-        demoUeRxGain: demoPayload?.ueRxGain,
-        builtUseUeCoordinate: (builtPayload as any)?.useUeCoordinate ?? null,
-        demoUseUeCoordinate: demoPayload?.useUeCoordinate,
-
-        // --- risList / ris ---
-        builtRisListDefaultCount: Array.isArray((builtPayload as any)?.risList?.defaultRis) ? (builtPayload as any).risList.defaultRis.length : 'MISSING',
-        demoRisListDefaultCount: Array.isArray(demoPayload?.risList?.defaultRis) ? demoPayload.risList.defaultRis.length : 'MISSING',
-        demoRisCount: Array.isArray(demoPayload?.ris) ? demoPayload.ris.length : 'MISSING',
-
-        // --- bsList / defaultBs / defaultBsAnt ---
-        builtBsListDefaultBsCount: Array.isArray((builtPayload as any)?.bsList?.defaultBs) ? (builtPayload as any).bsList.defaultBs.length : 'NOT_IN_BUILDER',
-        demoBsListDefaultBsCount: Array.isArray(demoPayload?.bsList?.defaultBs) ? demoPayload.bsList.defaultBs.length : 'MISSING',
-        demoDefaultBs: demoPayload?.defaultBs,
-        demoDefaultBsAnt: demoPayload?.defaultBsAnt,
-        defaultBsFromMock: demoPayload?.defaultBs === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.defaultBs,
-
-        // --- obstacleInfo ---
-        builtObstacleInfoLength: String((builtPayload as any)?.obstacleInfo ?? '').length,
-        demoObstacleInfoLength: String(demoPayload?.obstacleInfo ?? '').length,
-        obstacleInfoMatch: (builtPayload as any)?.obstacleInfo === demoPayload?.obstacleInfo,
-
-        // --- field.regionalDivision ---
-        builtFieldRegionalDivisionCount: Array.isArray((builtPayload as any)?.field?.regionalDivision) ? (builtPayload as any).field.regionalDivision.length : 'NOT_IN_BUILDER',
-        demoFieldRegionalDivisionCount: Array.isArray(demoPayload?.field?.regionalDivision) ? demoPayload.field.regionalDivision.length : 'MISSING',
-        fieldRegionalDivisionFromMock: JSON.stringify(demoPayload?.field?.regionalDivision) === JSON.stringify((TASK_PAYLOAD_MOCK_DEFAULTS as any)?.field?.regionalDivision),
-
-        // --- evaluationFunc ---
-        builtEvaluationFunc: (builtPayload as any)?.evaluationFunc ?? null,
-        demoEvaluationFunc: demoPayload?.evaluationFunc,
-        evaluationFuncFromMock: JSON.stringify(demoPayload?.evaluationFunc) === JSON.stringify((TASK_PAYLOAD_MOCK_DEFAULTS as any)?.evaluationFunc),
-
-        // --- width / height / resolution ---
-        demoWidth: demoPayload?.width,
-        demoHeight: demoPayload?.height,
-        demoResolution: demoPayload?.resolution,
-        widthFromMock: demoPayload?.width === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.width,
-        heightFromMock: demoPayload?.height === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.height,
-
-        // --- mapImage / mapName ---
-        demoMapName: demoPayload?.mapName,
-        demoMapImagePrefix: String(demoPayload?.mapImage ?? '').slice(0, 40),
-        mapNameFromMock: demoPayload?.mapName === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.mapName,
-        mapImageFromMock: demoPayload?.mapImage === (TASK_PAYLOAD_MOCK_DEFAULTS as any)?.mapImage,
-
-        actualArgIsDemo: true,
-      });
-      // ===== [/PAYLOAD_SOURCE_AUDIT] =====
+            // ===== [/PAYLOAD_SOURCE_AUDIT] =====
 
       // [BS_POLLUTION] Log D: final payload immediately before POST /api/simulation
-      console.log('[BS_POLLUTION][finalPayload]', {
-        bsListDefaultBsCount: (demoPayload?.bsList?.defaultBs ?? []).length,
-        bsListDefaultBsPositions: (demoPayload?.bsList?.defaultBs ?? []).map((bs: any) => bs?.position),
-        defaultBs: demoPayload?.defaultBs,
-        defaultBsAnt: demoPayload?.defaultBsAnt,
-        txPower: demoPayload?.txPower,
-        frequency: demoPayload?.frequency,
-        bandwidth: demoPayload?.bandwidth,
-        bandwidthList: demoPayload?.bandwidthList,
-        bsNoiseFigure: demoPayload?.bsNoiseFigure,
-      });
-
-      console.log('[BS_POLLUTION][BEFORE_POST_SIMULATION_EXACT]', {
-        taskid: demoPayload?.taskid,
-        taskMetaTaskid: demoPayload?.task_meta?.taskid,
-        sessionid: demoPayload?.sessionid,
-        storedTaskId: this.storedTaskId,
-        defaultBs: demoPayload?.defaultBs,
-        defaultBsAnt: demoPayload?.defaultBsAnt,
-        bsListDefaultBsCount: demoPayload?.bsList?.defaultBs?.length,
-        txPower: demoPayload?.txPower,
-        frequency: demoPayload?.frequency,
-        bandwidth: demoPayload?.bandwidth,
-      });
-
+      
+      
       const finalTaskId = String(this.storedTaskId || originalTaskId || '').trim();
-      console.log('[SIM_API_PHASE3] Using taskid from storeAsCopy (single storeTask):', finalTaskId);
-
+      
       demoPayload.taskid = finalTaskId;
       if (demoPayload.task_meta) {
         demoPayload.task_meta.taskid = finalTaskId;
@@ -25305,85 +22484,42 @@ private analyzeCompleteCalcResult(completeRes: any): {
       const simBuildingSuccess = simFinalClassified.building;
       const simBuildingSkipped = Math.max(0, simBuildingInputTotal - simBuildingSuccess);
 
-      console.log('[Obstacle][SimFinal]', {
-        obstacleInfoLength: typeof simFinalObstacleRaw === 'string' ? simFinalObstacleRaw.length : 0,
-        tupleCount: simFinalTuples.length,
-        previewPipeFirst3: String(simFinalObstacleRaw ?? '').split('|').slice(0, 3),
-        tupleKind: {
-          basic: simFinalClassified.basic,
-          landscape: simFinalClassified.landscape,
-          building: simFinalClassified.building,
-        },
-        building: {
-          inputTotal: simBuildingInputTotal,
-          successInPayload: simBuildingSuccess,
-          skipped: simBuildingSkipped,
-        },
-        buildingTuplePreviewFirst3: simFinalBuildingPreview,
-      });
-      if (simBuildingInputTotal > 0 && simBuildingSuccess === 0) {
+            if (simBuildingInputTotal > 0 && simBuildingSuccess === 0) {
         console.error('[Obstacle][SimFinal][BuildingAllSkipped]', {
           buildingSkipReasons: this.baseTaskPayloadBuilder.lastObstacleBuildingSkips,
         });
       }
 
       // Step 4: POST simulation
-      console.log('[P3][finalBsPayload]', {
-        bsList: (demoPayload as any).bsList,
-        txPower: (demoPayload as any).txPower,
-        frequency: (demoPayload as any).frequency,
-        scs: (demoPayload as any).scs,
-        bandwidth: (demoPayload as any).bandwidth,
-        ulMimoLayer: (demoPayload as any).ulMimoLayer,
-        dlMimoLayer: (demoPayload as any).dlMimoLayer,
-        ulMcsTable: (demoPayload as any).ulMcsTable,
-        dlMcsTable: (demoPayload as any).dlMcsTable,
-        bsNoiseFigure: (demoPayload as any).bsNoiseFigure,
-        defaultBs: (demoPayload as any).defaultBs,
-        defaultBsAnt: (demoPayload as any).defaultBsAnt,
-      });
-      const finalSessionId =
+            const finalSessionId =
         demoPayload.sessionid ||
         demoPayload.task_meta?.sessionid ||
         input.taskMeta.sessionId ||
         '';
 
-      console.log('[SIM_API_PHASE3] Calling simulation...');
-      const simulationResp = await firstValueFrom(
+            const simulationResp = await firstValueFrom(
         this.simulationApiService.postSimulation(demoPayload, {
           taskId: finalTaskId,
           sessionId: finalSessionId,
           taskName: String(demoPayload.taskName ?? input.taskMeta.task_name ?? ''),
         })
       );
-      console.log('[SIM_API_PHASE3] simulation response status:', simulationResp.status);
+      
 
-
-      console.log('[SIM_API_PHASE3][progress] start', {
-        taskId: finalTaskId,
-        sessionId: finalSessionId,
-      });
-
+      
       await this.pollSimulationProgress(finalTaskId, finalSessionId);
 
       const completeRes = await this.fetchSimulationResults(finalTaskId, finalSessionId);
 
-      console.log('[SIM_API_PHASE3] simulation results received', completeRes);
-      if (this.DEBUG_HEATMAP) { console.log('[HEATMAP][API] response received'); }
-      const resp = completeRes;
+                  const resp = completeRes;
       const output = resp?.['5GOutput'];
       if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][API] keys:', Object.keys(resp || {}));
-        console.log('[HEATMAP][API] has 5GOutput:', !!output);
-      }
+                      }
       const sinrMap = output?.sinrMap;
       const rsrpMap = output?.rsrpMap;
       const dlMap = output?.dlThroughputMap;
       const ulMap = output?.ulThroughputMap;
-      if (this.DEBUG_HEATMAP) {
-        console.log('[HEATMAP][API] map existence', { sinr: !!sinrMap, rsrp: !!rsrpMap, dl: !!dlMap, ul: !!ulMap });
-      }
-
+      
       if (!completeRes) {
         console.warn('[SIM_API_PHASE3] completeCalcResult is empty -> show failure');
         // 顯示「運算失敗」視窗（目前以 computeLoading overlay 顯示文案）
@@ -25395,8 +22531,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       }
 
       const resultAnalysis = this.analyzeCompleteCalcResult(completeRes);
-      console.log('[SIM_API_PHASE3][result-analysis]', resultAnalysis);
-
+      
       // ===== 核心：存進 state =====
       this.clearHeatmapRenderCache();
       this.completeCalcResult = completeRes;
@@ -25404,20 +22539,12 @@ private analyzeCompleteCalcResult(completeRes: any): {
       this.resultService.setResultData(completeRes as ResultApiResponse);
 
       this.sliceHeightOptions = this.parseSliceHeightOptionsFromCompleteCalcResult(completeRes);
-      console.log('[SliceHeight][Options]', this.sliceHeightOptions);
-      if (this.sliceHeightOptions.length > 0) {
+            if (this.sliceHeightOptions.length > 0) {
         const hasCurrent = this.sliceHeightOptions.includes(this.sliceHeight);
         this.sliceHeight = hasCurrent ? this.sliceHeight : this.sliceHeightOptions[0];
       }
 
-      console.log('[RESULT_WRITE_BACK]', {
-        completeRes,
-        inputRisList: completeRes?.input?.risList,
-        chosenRisList: completeRes?.['5GOutput']?.chosenRisList,
-        hasResultService: !!this.resultService,
-        resultSignalNow: this.resultService?.result?.(),
-      });
-
+      
       // ===== [SIM_API_PHASE4–7][BACKEND_HEATMAP_AFTER_COMPLETE] sinr / rsrp / dl / ul / coverage =====
       this.computeEngineMode = 'pathLoss';
       this.clearRayTracingPathMeshes();
@@ -25432,22 +22559,14 @@ private analyzeCompleteCalcResult(completeRes: any): {
       ) {
         const rendered =
           await this.renderBackendHeatmapFromCompleteCalcResult(distributionMode);
-        console.log('[SIM_API_PHASE4][BACKEND_HEATMAP_AFTER_COMPLETE]', {
-          distributionMode,
-          rendered,
-        });
-      }
+              }
 
       // 即使熱力圖渲染失敗，仍進入結果模式並顯示上方工具列。
       this.isSimulationDone = true;
       this.resultService.setResultMvp(RESULT_MVP_MOCK);
       this.rightPanelType = null;
-      console.log('[SIM_API_PHASE6][ENTER_RESULT_MODE]', {
-        viewMode: this.resultService.viewMode?.() ?? 'unknown',
-      });
-
-      console.log('[SIM_API_PHASE3][runSimulationApiFlow] SUCCESS');
-    } catch (err) {
+      
+          } catch (err) {
       console.error('[SIM_API_PHASE3][flow failed]', err);
       console.error('[SIM_API_PHASE3][flow failed][detail]', {
         err,

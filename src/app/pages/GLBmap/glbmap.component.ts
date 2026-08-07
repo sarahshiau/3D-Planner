@@ -50,6 +50,7 @@ import {
   ZoneFieldRow,
 } from 'src/app/models/field-domain.model';
 import { buildExistingBsSettingsPatch } from 'src/app/models/existing-bs-settings.helper';
+import { getExistingBsFieldDefaults } from 'src/app/models/existing-bs-defaults.helper';
 import { TASK_PAYLOAD_MOCK_DEFAULTS } from 'src/app/mocks/task-payload.mock';
 import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
 import {
@@ -707,8 +708,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public onSaveProject(): void {
-    console.log('[GLBmap] save project requested', this.fieldDomainStore.exportState());
-  }
+      }
 
   public onRightSidebarSaveProject(): void {
     this.onSaveProject();
@@ -740,8 +740,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       await scene.whenReadyAsync();
       restoreMaterials = prepareSceneMaterialsForGlbExport(scene);
-      console.log('[GLBmap][Export] GLBAsync start', { baseName });
-      const glb = await GLTF2Export.GLBAsync(scene, baseName, {
+            const glb = await GLTF2Export.GLBAsync(scene, baseName, {
         shouldExportNode: (node: any) => this.shouldExportNode(node),
       });
 
@@ -752,8 +751,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
       this.downloadBlob(glbBlob, fileName);
       this.lastExportedGlbFileName = fileName;
-      console.log('[GLBmap][Export] GLB download ready', { file: fileName });
-      this.alertService.success('GLB 匯出成功');
+            this.alertService.success('GLB 匯出成功');
     } catch (err) {
       console.error('[GLBmap][Export] GLB failed', err);
       this.alertService.error('GLB 匯出失敗，請稍後再試');
@@ -1227,20 +1225,16 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public onHeatmapModeChange(mode: string): void {
-    console.log('[GLBmap] heatmap mode change (preview only)', mode);
-  }
+      }
 
   public onViewFiltersChange(filters: unknown): void {
-    console.log('[GLBmap] view filters change (preview only)', filters);
-  }
+      }
 
   public onCoverageThresholdChange(threshold: unknown): void {
-    console.log('[GLBmap] coverage threshold change (preview only)', threshold);
-  }
+      }
 
   public onDynamicRangeChange(range: unknown): void {
-    console.log('[GLBmap] dynamic range change (preview only)', range);
-  }
+      }
 
   public onChartInit(ec: any): void {
     this._echartsInstances.push(ec);
@@ -2089,15 +2083,12 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private async placeAntenna(position: Vector3): Promise<void> {
     const owner = await this.createOwnerFromModelAsset(this.modelAssets.antenna, position);
+    const defaults = getExistingBsFieldDefaults(null, this.fieldSettingsState.band);
     const row = this.fieldDomainStore.addExistingBs({
+      ...defaults,
       x: owner.position.x,
       y: owner.position.y,
       z: owner.position.z,
-      txPower: 24,
-      txPowerUnit: 'dBm',
-      centerFrequency: 4850,
-      subcarrierSpacing: 15,
-      bandwidth: 100,
       antennaName: 'antenna',
       meshId: owner.getChildMeshes(false)[0]?.uniqueId,
       ownerMeshId: owner.uniqueId,

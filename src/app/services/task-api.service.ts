@@ -141,35 +141,15 @@ export class TaskApiService {
     const body = JSON.stringify(normalizedPayload);
     const headers = this.buildHeaders();
 
-    console.log('[SIM_API_PHASE2][storeTask][request]', {
-      url,
-      action: normalizedPayload.action,
-      taskId: normalizedPayload.taskId,
-      sessionId: normalizedPayload.sessionId,
-      regionalDivisionCount: normalizedPayload.field?.regionalDivision?.length ?? 0,
-      subfieldListCount: normalizedPayload.field?.subfieldList?.length ?? 0,
-      bodyIsString: typeof body === 'string'
-    });
-
-    console.log('[BS_POLLUTION][TASK_API_SERVICE_POST_STORE_TASK_ARG]', {
-      taskId: normalizedPayload.taskId,
-      sessionId: normalizedPayload.sessionId,
-      createTime: normalizedPayload.createTime,
-      bsListDefaultBsCount: (normalizedPayload.bsList as any)?.defaultBs?.length,
-      bsListDefaultBsPositions: (normalizedPayload.bsList as any)?.defaultBs?.map((b: any) => b?.position),
-    });
     
+        
     return this.http.post(url, body, {
       headers: headers,
       observe: 'response',
       responseType: 'text'
     }).pipe(
       tap((resp: HttpResponse<string>) => {
-        console.log('[SIM_API_PHASE2][storeTask][response]', {
-          status: resp.status,
-          ok: resp.ok
-        });
-      })
+              })
     );
   }
 

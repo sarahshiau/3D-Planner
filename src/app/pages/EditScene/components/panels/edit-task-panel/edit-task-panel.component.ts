@@ -151,8 +151,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
 
   private emitPlanningSnapshot(): void {
     const snapshot = this.getPlanningPayloadSnapshot();
-    console.log('[TaskPanel][planningSnapshotChange]', snapshot);
-    this.planningSnapshotChange.emit(snapshot);
+        this.planningSnapshotChange.emit(snapshot);
   }
 
   private restoreFromSnapshot(snapshot: any | null | undefined): void {
@@ -223,8 +222,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     // restore 後，重新同步 SCS 對應的頻寬候選
     this.onDuplexModeChange(this.tddConfig.duplexMode);
 
-    console.log('[TaskPanel][restoreFromSnapshot]', clone);
-  }
+      }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['initialPlanningSnapshot'] && this.initialPlanningSnapshot) {
@@ -254,15 +252,13 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
           this.activeConfigTab = 'planning';
         }
 
-        console.log('[TaskPanel] 規劃目標模式切換為：', mode);
-        this.planningModeCommitted.emit({
+                this.planningModeCommitted.emit({
           fromPlanningMode: prev,
           toPlanningMode: mode,
           fromGoalMode,
           toGoalMode,
         });
-        console.log('[TaskPanel][PlanningSnapshot]', this.getPlanningPayloadSnapshot());
-        this.emitPlanningSnapshot();
+                this.emitPlanningSnapshot();
       });
       return;
     }
@@ -274,15 +270,13 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       this.activeConfigTab = 'planning';
     }
 
-    console.log('[TaskPanel] 規劃目標模式切換為：', mode);
-    this.planningModeCommitted.emit({
+        this.planningModeCommitted.emit({
       fromPlanningMode: prev,
       toPlanningMode: mode,
       fromGoalMode,
       toGoalMode,
     });
-    console.log('[TaskPanel][PlanningSnapshot]', this.getPlanningPayloadSnapshot());
-    this.emitPlanningSnapshot();
+        this.emitPlanningSnapshot();
   }
 
   setTxCountMode(mode: 'auto' | 'manual') {
@@ -402,23 +396,19 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   // 1) 更新頻寬候選清單
   this.bandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
 
-  console.log('[TDD] scs changed =', scs);
-  console.log('[TDD] bandwidth options =', this.bandwidthMHzOptionsFiltered);
-
+    
   // 2) 防呆：若目前頻寬不在新清單內，改成第一個合法值
   const currBw = this.tddConfig.bandwidthMHz;
   const ok = this.bandwidthMHzOptionsFiltered.includes(currBw);
 
   if (!ok) {
     const fallback = this.bandwidthMHzOptionsFiltered[0] ?? null;
-    console.log('[TDD] bandwidth invalid -> fallback', { currBw, fallback });
-    this.tddConfig.bandwidthMHz = fallback as any;
+        this.tddConfig.bandwidthMHz = fallback as any;
   }
 }
 
   onDuplexModeChange(mode: 'TDD' | 'FDD'): void {
-    console.log('[Duplex] changed =', mode);
-
+    
     if (mode === 'TDD') {
       // 初始化/刷新 TDD 的頻寬候選
       this.onScsChange(this.tddConfig.scsKHz);
@@ -432,38 +422,31 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   onUlScsChange(scs: number): void {
     this.ulBandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
 
-    console.log('[FDD][UL] scs changed =', scs);
-    console.log('[FDD][UL] bandwidth options =', this.ulBandwidthMHzOptionsFiltered);
-
+        
     const currBw = this.fddConfig.ulBandwidthMHz;
     const ok = this.ulBandwidthMHzOptionsFiltered.includes(currBw);
 
     if (!ok) {
       const fallback = this.ulBandwidthMHzOptionsFiltered[0] ?? null;
-      console.log('[FDD][UL] bandwidth invalid -> fallback', { currBw, fallback });
-      this.fddConfig.ulBandwidthMHz = fallback as any;
+            this.fddConfig.ulBandwidthMHz = fallback as any;
     }
   }
 
   onDlScsChange(scs: number): void {
     this.dlBandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
 
-    console.log('[FDD][DL] scs changed =', scs);
-    console.log('[FDD][DL] bandwidth options =', this.dlBandwidthMHzOptionsFiltered);
-
+        
     const currBw = this.fddConfig.dlBandwidthMHz;
     const ok = this.dlBandwidthMHzOptionsFiltered.includes(currBw);
 
     if (!ok) {
       const fallback = this.dlBandwidthMHzOptionsFiltered[0] ?? null;
-      console.log('[FDD][DL] bandwidth invalid -> fallback', { currBw, fallback });
-      this.fddConfig.dlBandwidthMHz = fallback as any;
+            this.fddConfig.dlBandwidthMHz = fallback as any;
     }
   }
 
   openOverallAreaPlanningDialog(): void {
-    console.log('[EditTaskPanel] openOverallAreaPlanningDialog clicked');
-
+    
     const dialogRef = this.dialog.open(OverallAreaPlanningDialogComponent, {
       width: '760px',
       disableClose: true,
@@ -474,40 +457,34 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     });
 
     dialogRef.afterClosed().subscribe((result) => {
-      console.log('[EditTaskPanel] overall area planning dialog closed result =', result);
-      // TODO：之後你要把 result 寫回規劃目標表單/狀態 store 再做
+            // TODO：之後你要把 result 寫回規劃目標表單/狀態 store 再做
     });
   }
 
   openOverallQualityDialog(): void {
-    console.log('[EditTaskPanel] openOverallQualityDialog clicked');
-    const ref = this.dialog.open(OverallQualityTargetDialogComponent, {
+        const ref = this.dialog.open(OverallQualityTargetDialogComponent, {
       width: '760px',
       disableClose: true,
       panelClass: 'dt-mat-dialog-panel',
       data: { rows: [{ areaPct: 95, op: '>=', qualityDb: 15 }] },
     });
     ref.afterClosed().subscribe(result => {
-      console.log('[EditTaskPanel] overall quality dialog closed result =', result);
-    });
+          });
   }
 
   openOverallStrengthDialog(): void {
-    console.log('[EditTaskPanel] openOverallStrengthDialog clicked');
-    const ref = this.dialog.open(OverallStrengthTargetDialogComponent, {
+        const ref = this.dialog.open(OverallStrengthTargetDialogComponent, {
       width: '760px',
       disableClose: true,
       panelClass: 'dt-mat-dialog-panel',
       data: { rows: [{ areaPct: 95, op: '>=', strengthDbm: -110 }] },
     });
     ref.afterClosed().subscribe(result => {
-      console.log('[EditTaskPanel] overall strength dialog closed result =', result);
-    });
+          });
   }
 
   openOverallThroughputDialog(): void {
-    console.log('[EditTaskPanel] openOverallThroughputDialog clicked');
-    const ref = this.dialog.open(OverallThroughputTargetDialogComponent, {
+        const ref = this.dialog.open(OverallThroughputTargetDialogComponent, {
       width: '760px',
       disableClose: true,
       panelClass: 'dt-mat-dialog-panel',
@@ -519,8 +496,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       },
     });
     ref.afterClosed().subscribe(result => {
-      console.log('[EditTaskPanel] overall throughput dialog closed result =', result);
-    });
+          });
   }
 
 

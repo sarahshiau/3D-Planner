@@ -83,23 +83,8 @@ export class AntennaPatternModelService {
     );
 
     // Debug: sample pattern at key angles (print once)
-    console.log('[PatternModel] phiDeg head/tail', {
-      head: sheet.horizontal.phiDeg.slice(0, 6),
-      tail: sheet.horizontal.phiDeg.slice(-6),
-    });
-
-    console.log('[PatternModel] sanity', {
-      gainMaxDbi,
-      aMax,
-      gH0: horizontalInterp(0),
-      gH90: horizontalInterp(90),
-      gH180: horizontalInterp(180),
-      gH270: horizontalInterp(270),
-      gV0: verticalInterp(0),
-      gV90: verticalInterp(90),
-      gV180: verticalInterp(180),
-    });
-
+    
+    
     // Create getGain function
     const getGain = (thetaDeg: number, phiDeg: number): number => {
       // Get relative gain from horizontal and vertical patterns (Excel: 0..-30 dB)

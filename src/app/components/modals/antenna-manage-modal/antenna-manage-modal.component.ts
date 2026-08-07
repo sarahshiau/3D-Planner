@@ -176,12 +176,7 @@ export class AntennaManageModalComponent implements OnInit {
 
   onView(row: AntennaRow): void {
     const resolved = this.resolveDisplayedRow(row);
-    console.log('[AntennaManageModal] view clicked', {
-      clicked: this.toDebugRow(row),
-      resolved: this.toDebugRow(resolved),
-      visibleOrder: this.currentRowsAll.map(item => this.toDebugRow(item)),
-    });
-
+    
     this.patternOpen = false;
     this.patternAntenna = null;
 
@@ -189,13 +184,11 @@ export class AntennaManageModalComponent implements OnInit {
       this.patternAntenna = { ...resolved };
       this.patternModalKey += 1;
       this.patternOpen = true;
-      console.log('[AntennaManageModal] open pattern modal, antenna=', resolved.name);
-    });
+          });
   }
 
   closePattern(): void {
-    console.log('[AntennaManageModal] close pattern modal');
-    this.patternOpen = false;
+        this.patternOpen = false;
     this.patternAntenna = null;
   }
 
@@ -215,8 +208,7 @@ export class AntennaManageModalComponent implements OnInit {
   }
 
   closeAdd(): void {
-    console.log('[AntennaManageModal] close add modal');
-    this.addOpen = false;
+        this.addOpen = false;
   }
 
   async onAddConfirm(payload: AntennaAddConfirmPayload): Promise<void> {
@@ -245,8 +237,7 @@ export class AntennaManageModalComponent implements OnInit {
 
     try {
       await firstValueFrom(this.antennaService.uploadAntenna(session, next, file, sha256sum));
-      console.log('[AntennaManageModal] upload success');
-
+      
       this.alertService.success('新增成功');
 
       this.removePendingRow(pendingKey);
@@ -285,15 +276,13 @@ export class AntennaManageModalComponent implements OnInit {
     if (!this.isCustom) return;
     if (this.uploading) return;
 
-    console.log('[AntennaManageModal] add clicked -> open add modal');
-    this.addOpen = true;
+        this.addOpen = true;
   }
 
   onEdit(row: AntennaRow): void {
     if (!this.isCustom) return;
 
-    console.log('[AntennaManageModal] edit clicked -> open edit modal', row);
-
+    
     this.editTarget = row;
     this.editTargetPatternFileName = (row as any).patternFileName || '';
     this.editOpen = true;
@@ -304,12 +293,10 @@ export class AntennaManageModalComponent implements OnInit {
     this.alertService.question(`確定要刪除天線「${row.name}」？`).subscribe(ok => {
       if (!ok) return;
 
-      console.log('[Antenna][Delete] start', { id: row.id });
-
+      
       this.antennaService.deleteAntenna(row.id!).subscribe({
       next: () => {
-        console.log('[Antenna][Delete] success, refreshing list...');
-        this.refresh();
+                this.refresh();
       },
       error: (err) => {
         console.error('[Antenna][Delete] failed', err);
@@ -320,8 +307,7 @@ export class AntennaManageModalComponent implements OnInit {
   }
 
 closeEditModal(): void {
-  console.log('[AntennaManageModal] close edit modal');
-  this.editOpen = false;
+    this.editOpen = false;
   this.editTarget = null;
   this.editTargetPatternFileName = '';
 }
@@ -329,8 +315,7 @@ closeEditModal(): void {
   onEditConfirm(payload: AntennaEditConfirmPayload): void {
     const { draft, file, sha256sum } = payload;
 
-    console.log('[AntennaManageModal] edit confirm received', { draft, sha256sum, hasFile: !!file });
-
+    
     if (draft?.antennaID == null) {
       console.error('[AntennaManageModal] edit failed: missing antennaID', draft);
       return;

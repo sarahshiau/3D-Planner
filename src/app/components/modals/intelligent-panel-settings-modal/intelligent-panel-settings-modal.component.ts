@@ -157,17 +157,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       installVerticalAngle: Number(raw.installVerticalAngle),
     };
 
-    console.log('[RIS][ANGLE_MODAL_CONFIRM]', {
-      formRawHorizontal: raw.installHorizontalAngle,
-      formRawVertical: raw.installVerticalAngle,
-      payloadHorizontal: payload.installHorizontalAngle,
-      payloadVertical: payload.installVerticalAngle,
-    });
-    console.log('[RIS][REAL_CONFIRM_ENTRY]', {
-      source: 'intelligent-panel-settings-modal:onConfirm',
-      payload,
-    });
-    this.confirm.emit(payload);
+            this.confirm.emit(payload);
   }
 
   patchFormFromRow(row: IntelligentPanelSettingsRowLike): void {

@@ -76,132 +76,6 @@
       </ng-container>
     </div>
     
-    <!-- ===== [RIGHT_CLICK_MENU] ===== -->
-    <div class="floating-menu" 
-         *ngIf="isMenuVisible"
-         [style.left.px]="menuPosition.x"
-         [style.top.px]="menuPosition.y"
-         (click)="$event.stopPropagation()">
-
-      <div class="menu-header" (mousedown)="onMenuHeaderMouseDown($event)" (click)="$event.stopPropagation()">
-        <div class="menu-title-block">
-          <span class="menu-title">物件參數調整</span>
-          <span class="menu-subtitle" *ngIf="selectedMesh">{{ getContextMenuDisplayId() }}</span>
-        </div>
-        <button class="menu-close-btn" (click)="onMenuHeaderClose($event)">✕</button>
-      </div>
-      
-      <!-- ===== [MENU MODE: ACTIONS] ===== -->
-      <div *ngIf="!isPropertiesMode" class="menu-actions">
-        <div class="menu-item" *ngFor="let item of getContextMenuItems()" (click)="onMenuAction(item.id)">{{ item.label }}</div>
-      </div>
-      
-      <!-- ===== [MENU MODE: PROPERTIES] ===== -->
-      <div *ngIf="isPropertiesMode" class="properties-panel">
-        <div class="properties-content">
-          <!-- 大小 (Scale) - 全比例 -->
-          <div class="property-group">
-            <label>大小 (全比例)</label>
-            <input 
-              type="number" 
-              [value]="getUniformScaleForProperties()"
-              step="0.1"
-              min="0.1"
-              (input)="updateMeshTransform('scale', toNum($event.target.value), undefined, undefined)"
-              class="property-input">
-          </div>
-          
-          <!-- 三軸獨立縮放 -->
-          <div class="property-group">
-            <label>尺寸 (長/高/寬)</label>
-            <div class="transform-row">
-              <div class="axis-input">
-                <span class="axis-label">長(X)</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentScale('x')"
-                  step="0.1"
-                  min="0.1"
-                  (input)="updateMeshTransform('scaleX', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-              <div class="axis-input">
-                <span class="axis-label">高(Y)</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentScale('y')"
-                  step="0.1"
-                  min="0.1"
-                  (input)="updateMeshTransform('scaleY', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-              <div class="axis-input">
-                <span class="axis-label">寬(Z)</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentScale('z')"
-                  step="0.1"
-                  min="0.1"
-                  (input)="updateMeshTransform('scaleZ', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-            </div>
-          </div>
-          
-          <!-- 高度 (Position Y) -->
-          <div class="property-group">
-            <label>高度 (Y)</label>
-            <input 
-              type="number" 
-              [value]="getPropertiesPositionY()"
-              step="0.5"
-              min="0"
-              (input)="updateMeshTransform('height', toNum($event.target.value), undefined, undefined)"
-              class="property-input">
-          </div>
-          
-          <!-- 旋轉 (三軸橫排) -->
-          <div class="property-group">
-            <label>旋轉 (度)</label>
-            <div class="transform-row">
-              <div class="axis-input">
-                <span class="axis-label">X</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentRotationDegrees('x')"
-                  step="5"
-                  (input)="updateMeshTransform('rotationX', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-              <div class="axis-input">
-                <span class="axis-label">Y</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentRotationDegrees('y')"
-                  step="5"
-                  (input)="updateMeshTransform('rotationY', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-              <div class="axis-input">
-                <span class="axis-label">Z</span>
-                <input 
-                  type="number" 
-                  [value]="getCurrentRotationDegrees('z')"
-                  step="5"
-                  (input)="updateMeshTransform('rotationZ', toNum($event.target.value), undefined, undefined)"
-                  class="property-input">
-              </div>
-            </div>
-          </div>
-          
-          <!-- 確定/取消按鈕組 -->
-          <div class="action-buttons">
-            <button class="confirm-btn" (click)="confirmChanges()">確定</button>
-            <button class="cancel-btn" (click)="cancelChanges()">取消</button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
   <div class="ui-content">
 
@@ -537,7 +411,8 @@
             <div
               class="left-panel panel-base"
               *ngIf="leftToolType"
-              [class.left-panel--charts]="leftToolType === 'charts'">
+              [class.left-panel--charts]="leftToolType === 'charts'"
+              (mouseenter)="onOverlayPanelPointerEnter()">
 
 
               <!-- ==================== Result Mode Panels ==================== -->
@@ -1058,7 +933,8 @@
             <div
               class="right-panel panel-base"
               *ngIf="rightPanelType"
-              [class.right-panel--charts]="leftToolType === 'charts'">
+              [class.right-panel--charts]="leftToolType === 'charts'"
+              (mouseenter)="onOverlayPanelPointerEnter()">
 
 
               <app-edit-file-panel
@@ -1110,8 +986,137 @@
           (saveProject)="onRightSidebarSaveProject()"
           (exportProject)="onRightSidebarExportProject()"
           (openAnalysis)="handleOpenAnalysis($event)"
-          (objectCardSelect)="onObjectCardSelect($event)">
+          (objectCardSelect)="onObjectCardSelect($event)"
+          (overlayPanelPointerEnter)="onOverlayPanelPointerEnter()">
         </app-right-sidebar>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== [RIGHT_CLICK_MENU]：置於 ui-root 外，避免被右側 bar 蓋住 ===== -->
+<div class="floating-menu" 
+     #floatingMenu
+     *ngIf="isMenuVisible"
+     [style.left.px]="menuPosition.x"
+     [style.top.px]="menuPosition.y"
+     (click)="$event.stopPropagation()">
+
+  <div class="menu-header" (mousedown)="onMenuHeaderMouseDown($event)" (click)="$event.stopPropagation()">
+    <div class="menu-title-block">
+      <span class="menu-title">物件參數調整</span>
+      <span class="menu-subtitle" *ngIf="selectedMesh">{{ getContextMenuDisplayId() }}</span>
+    </div>
+    <button class="menu-close-btn" (click)="onMenuHeaderClose($event)">✕</button>
+  </div>
+  
+  <!-- ===== [MENU MODE: ACTIONS] ===== -->
+  <div *ngIf="!isPropertiesMode" class="menu-actions">
+    <div class="menu-item" *ngFor="let item of getContextMenuItems()" (click)="onMenuAction(item.id)">{{ item.label }}</div>
+  </div>
+  
+  <!-- ===== [MENU MODE: PROPERTIES] ===== -->
+  <div *ngIf="isPropertiesMode" class="properties-panel">
+    <div class="properties-content">
+      <!-- 大小 (Scale) - 全比例 -->
+      <div class="property-group">
+        <label>大小 (全比例)</label>
+        <input 
+          type="number" 
+          [value]="getUniformScaleForProperties()"
+          step="0.1"
+          min="0.1"
+          (input)="updateMeshTransform('scale', toNum($event.target.value), undefined, undefined)"
+          class="property-input">
+      </div>
+      
+      <!-- 三軸獨立縮放（基站／終端／RIS／樹木等僅等比，隱藏分軸） -->
+      <div class="property-group" *ngIf="!isUniformScalePropertiesTarget()">
+        <label>尺寸 (長/高/寬)</label>
+        <div class="transform-row">
+          <div class="axis-input">
+            <span class="axis-label">長(X)</span>
+            <input 
+              type="number" 
+              [value]="getCurrentScale('x')"
+              step="0.1"
+              min="0.1"
+              (input)="updateMeshTransform('scaleX', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+          <div class="axis-input">
+            <span class="axis-label">高(Y)</span>
+            <input 
+              type="number" 
+              [value]="getCurrentScale('y')"
+              step="0.1"
+              min="0.1"
+              (input)="updateMeshTransform('scaleY', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+          <div class="axis-input">
+            <span class="axis-label">寬(Z)</span>
+            <input 
+              type="number" 
+              [value]="getCurrentScale('z')"
+              step="0.1"
+              min="0.1"
+              (input)="updateMeshTransform('scaleZ', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+        </div>
+      </div>
+      
+      <!-- 高度 (Position Y) -->
+      <div class="property-group">
+        <label>高度 (Y)</label>
+        <input 
+          type="number" 
+          [value]="getPropertiesPositionY()"
+          step="0.5"
+          min="0"
+          (input)="updateMeshTransform('height', toNum($event.target.value), undefined, undefined)"
+          class="property-input">
+      </div>
+      
+      <!-- 旋轉 (三軸橫排) -->
+      <div class="property-group">
+        <label>旋轉 (度)</label>
+        <div class="transform-row">
+          <div class="axis-input">
+            <span class="axis-label">X</span>
+            <input 
+              type="number" 
+              [value]="getCurrentRotationDegrees('x')"
+              step="5"
+              (input)="updateMeshTransform('rotationX', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+          <div class="axis-input">
+            <span class="axis-label">Y</span>
+            <input 
+              type="number" 
+              [value]="getCurrentRotationDegrees('y')"
+              step="5"
+              (input)="updateMeshTransform('rotationY', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+          <div class="axis-input">
+            <span class="axis-label">Z</span>
+            <input 
+              type="number" 
+              [value]="getCurrentRotationDegrees('z')"
+              step="5"
+              (input)="updateMeshTransform('rotationZ', toNum($event.target.value), undefined, undefined)"
+              class="property-input">
+          </div>
+        </div>
+      </div>
+      
+      <!-- 確定/取消按鈕組 -->
+      <div class="action-buttons">
+        <button class="confirm-btn" (click)="confirmChanges()">確定</button>
+        <button class="cancel-btn" (click)="cancelChanges()">取消</button>
       </div>
     </div>
   </div>
@@ -1129,6 +1134,8 @@
 <app-existing-bs-settings-modal
   [visible]="existingBsSettingsOpen"
   [row]="existingBsSettingsTarget"
+  [wifiBand]="fieldSettingsState.wifiBand"
+  [fiveGBand]="fieldSettingsState.band"
   [zIndexBase]="4000"
   (close)="closeExistingBsSettings()"
   (confirm)="onConfirmExistingBsSettings($event)">
@@ -1181,10 +1188,24 @@
     </div>
 
     <ng-container *ngIf="heatmapTooltip().tooltipKind === 'ue'">
-      <div class="tooltip-row">
-        <span class="label">訊號品質:</span>
+      <div class="tooltip-row" *ngIf="heatmapTooltip().ueContentKind === 'coverage'">
+        <span class="label">連線對象:</span>
+        <span class="value">{{ heatmapTooltip().connectionTarget || '未連線' }}</span>
+      </div>
+      <div class="tooltip-row" *ngIf="heatmapTooltip().ueContentKind !== 'coverage'">
+        <span class="label">
+          {{
+            heatmapTooltip().ueContentKind === 'quality'
+              ? '訊號品質'
+              : heatmapTooltip().valueLabel
+          }}:
+        </span>
         <span class="value">
-          {{ heatmapTooltip().signalQuality != null ? (heatmapTooltip().signalQuality | number:'1.2-2') + ' dB' : '—' }}
+          {{
+            heatmapTooltip().signalQuality != null
+              ? (heatmapTooltip().signalQuality | number:'1.2-2') + ' ' + heatmapTooltip().unit
+              : '—'
+          }}
         </span>
       </div>
       <div class="tooltip-row">

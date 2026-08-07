@@ -126,13 +126,7 @@ function normalizeBuildingObstacleCore(
   const x = plane.x;
   const y = plane.y;
 
-  console.log('[Obstacle][Building][PositionSource]', {
-    osmId: String(meta['osmId'] ?? meta['osm_id'] ?? input.key ?? ''),
-    x,
-    y,
-    source: plane.source,
-  });
-
+  
   const rawBaseHeight = asNum(
     row?.position?.z ??
       row?.z ??
@@ -265,13 +259,7 @@ function normalizeBuildingObstacleCore(
     .map(([field, src]) => `${field}=${src}`)
     .join(', ');
 
-  console.log('[Obstacle][Building][Fallback]', {
-    source: input.source,
-    key: input.key,
-    resolution,
-    resolutionSummary,
-  });
-
+  
   const rawMaterialId = (row as any)?.materialId ?? meta['materialId'];
   const materialName = (row as any)?.materialName ?? (row as any)?.material ?? meta['material'];
   const materialId = resolveObstacleMaterialId(
@@ -296,23 +284,8 @@ function normalizeBuildingObstacleCore(
     asStr(row?.color ?? meta['color'], BUILDING_DEFAULTS.color),
   ];
 
-  console.log('[Obstacle][Building][Normalized]', {
-    source: input.source,
-    key: input.key,
-    tuple,
-  });
-
-  console.log('[BuildingRect][Normalized]', {
-    rowId: row?.id ?? String(meta['osmId'] ?? meta['osm_id'] ?? input.key ?? ''),
-    x: x as number,
-    y: y as number,
-    width: resolvedWidth as number,
-    length: resolvedLength as number,
-    angle: resolvedAngle,
-    height: resolvedHeight as number,
-    source: normalizedSource,
-  });
-
+  
+  
   return tuple;
 }
 

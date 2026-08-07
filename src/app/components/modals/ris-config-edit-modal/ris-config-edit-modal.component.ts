@@ -78,8 +78,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
   private fillDraftFromRow(row: any): void {
     if (!row) return;
 
-    console.log('[RisConfigEditModal][fillDraftFromRow] row=', row);
-
+    
     // Case A: list row (name/incAzRange/...)
     const listName = row.name ?? '';
     const listIncAz = row.incAzRange;
@@ -125,8 +124,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       refCoefficient: Number.isFinite(coef) ? coef : 0,
     };
 
-    console.log('[RisConfigEditModal][fillDraftFromRow] draft filled=', this.draft);
-  }
+      }
 
   ngOnChanges(changes: SimpleChanges): void {
     const visibleChanged = 'visible' in changes;
@@ -136,8 +134,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       this.errorMsg = null;
 
       // 1) 先把表單 draft 填好（一定要先顯示 modal）
-      console.log('[RisConfigEditModal] activate', { risID: this.risID, row: this.row });
-      this.fillDraftFromRow(this.row);
+            this.fillDraftFromRow(this.row);
 
       // 2) 再延後載入 rawData，避免同一個 tick 內拋錯影響渲染
       setTimeout(() => {
@@ -176,8 +173,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
     this.isLoading = true;
     this.errorMsg = null;
 
-    console.log('[RisConfigEditModal] loadRawData api', { risID: this.risID, profileID: this.row.profileID });
-
+    
     this.risService
       .getRisRawDataOnApi(this.risID, this.row.profileID)
       .pipe(take(1))
@@ -197,8 +193,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
           // radiationRaw is already in array format
           this.radiationRaw = rawData.radiationRaw;
 
-          console.log(`[RisConfigEditModal] rawData loaded: rows=${this.rowElement}, cols=${this.columnElement}`);
-        },
+                  },
         error: (err) => {
           this.errorMsg = `Failed to load profile data: ${err.message || 'Unknown error'}`;
           console.error('[RisConfigEditModal] loadRawData error:', err);
@@ -210,17 +205,14 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
   }
 
   onBackdropClick(): void {
-    console.log('[RisConfigEditModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[RisConfigEditModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[RisConfigEditModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   helpOpen = false;
@@ -229,12 +221,10 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
   openHelp(title: string): void {
     this.helpTitle = title;
     this.helpOpen = true;
-    console.log('[RisConfigEditModal] open help:', title);
-  }
+      }
 
   closeHelp(): void {
-    console.log('[RisConfigEditModal] close help');
-    this.helpOpen = false;
+        this.helpOpen = false;
     this.helpTitle = '';
   }
 
@@ -262,8 +252,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       this.selectedFile = null;
       this.sha256sum = null;
       input.value = '';
-      console.log('[RisConfigEditModal] invalid file type. Only .xlsx/.xls allowed.');
-      return;
+            return;
     }
 
     this.selectedFile = file;
@@ -274,12 +263,10 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
     try {
       this.pendingRawData = await this.risProfileXlsx.parse(file);
       this.pendingFileName = file.name;
-      console.log('[RisConfigEditModal] Excel parsed successfully:', this.pendingRawData);
-
+      
       // Calculate sha256
       this.sha256sum = await this.sha256Hex(file);
-      console.log('[RisConfigEditModal] sha256=', this.sha256sum);
-    } catch (e: any) {
+          } catch (e: any) {
       this.pendingRawData = null;
       this.pendingFileName = null;
       this.parseError = `Excel 解析失敗: ${e.message || 'Unknown error'}`;
@@ -322,7 +309,6 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       sha256sum: this.selectedFile ? (this.sha256sum ?? undefined) : undefined,
     };
 
-    console.log('[RisConfigEditModal] confirm clicked - payload=', payload);
-    this.confirm.emit(payload);
+        this.confirm.emit(payload);
   }
 }

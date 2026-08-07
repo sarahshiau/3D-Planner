@@ -14,6 +14,18 @@ import type {
   ExistingBsRadioConfig,
   ExistingBsAntennaRuntime,
 } from './field-domain.model';
+import {
+  ensureOptionValue,
+  getNrBandFormOptions,
+  getWifiBandFormOptions,
+  isFr2FiveGBand,
+  normalizeFiveGFieldBand,
+  normalizeWifiFieldBand,
+  wifiFieldBandToApiBand,
+  type FiveGFieldBand,
+  type WifiFieldBand,
+} from '../utils/radio-band-options.util';
+import { resolveWifiFrequency } from '../utils/wifi-channel.util';
 
 /* ================== Default Values (system defaults) ================== */
 
@@ -52,22 +64,6 @@ export const DEFAULT_UL_MCS_TABLE = '64QAM-table';
 export const DEFAULT_DL_MCS_TABLE = '256QAM-table';
 export const DEFAULT_MIMO = 1;
 
-const DEFAULT_TDD_DL = {
-  frequency: DEFAULT_FREQUENCY,
-  bandwidth: DEFAULT_BANDWIDTH,
-  scs: DEFAULT_SCS,
-  mcsTable: DEFAULT_DL_MCS_TABLE,
-  mimo: DEFAULT_MIMO,
-};
-
-const DEFAULT_TDD_UL = {
-  frequency: DEFAULT_FREQUENCY,
-  bandwidth: DEFAULT_BANDWIDTH,
-  scs: DEFAULT_SCS,
-  mcsTable: DEFAULT_UL_MCS_TABLE,
-  mimo: DEFAULT_MIMO,
-};
-
 /* ================== Helper Functions ================== */
 
 export function getDefaultDisplayConfig(): ExistingBsDisplayConfig {
@@ -83,19 +79,33 @@ export function getDefaultPlacementConfig(): ExistingBsPlacementConfig {
   };
 }
 
-export function getDefaultRadioConfig(): ExistingBsRadioConfig {
+export function getDefaultRadioConfig(fiveGBandRaw?: string | null): ExistingBsRadioConfig {
+  const band = normalizeFiveGFieldBand(fiveGBandRaw ?? DEFAULT_BAND);
+  const radio = resolveFiveGRadioDefaults(band);
   return {
     txPower: DEFAULT_TX_POWER,
     powerUnit: DEFAULT_POWER_UNIT,
     noiseFigure: DEFAULT_NOISE_FIGURE,
-    band: DEFAULT_BAND,
+    band,
     duplex: {
       isTdd: true,
       isFdd: false,
       tddParam: {
         frameRatio: DEFAULT_FRAME_RATIO,
-        dl: { ...DEFAULT_TDD_DL },
-        ul: { ...DEFAULT_TDD_UL },
+        dl: {
+          frequency: radio.frequency,
+          bandwidth: radio.bandwidth,
+          scs: radio.subcarrierSpacing,
+          mcsTable: radio.dlModulation,
+          mimo: radio.dlLayers,
+        },
+        ul: {
+          frequency: radio.frequency,
+          bandwidth: radio.bandwidth,
+          scs: radio.subcarrierSpacing,
+          mcsTable: radio.ulModulation,
+          mimo: radio.ulLayers,
+        },
       },
     },
   };
@@ -106,12 +116,13 @@ export function getDefaultRadioConfig(): ExistingBsRadioConfig {
  * Falls back to defaults when antenna is null or has no frequencies/ports.
  */
 export function getDefaultAntennaRuntime(
-  antenna?: AntennaApiDto | null
+  antenna?: AntennaApiDto | null,
+  fallbackFrequency = DEFAULT_FREQUENCY
 ): ExistingBsAntennaRuntime {
   const af: AvailableFrequencyDto | undefined = antenna?.availableFrequencies?.[0];
   const port: PortDto | undefined = af?.ports?.[0];
   return {
-    selectedFrequency: af?.frequency ?? DEFAULT_FREQUENCY,
+    selectedFrequency: af?.frequency ?? fallbackFrequency,
     selectedFrequencyId: af?.frequencyId ?? null,
     selectedPortId: port?.portId ?? null,
     selectedPortName: port?.portName ?? '',
@@ -119,40 +130,201 @@ export function getDefaultAntennaRuntime(
   };
 }
 
-/**
- * Build all optional field defaults for a new ExistingBsFieldRow.
- * Pass antenna when creating a row so antennaRuntime is derived from it.
- */
-export function getExistingBsFieldDefaults(antenna?: AntennaApiDto | null): {
-  protocol: string;
-  displayConfig: ExistingBsDisplayConfig;
-  placementConfig: ExistingBsPlacementConfig;
-  radioConfig: ExistingBsRadioConfig;
-  antennaRuntime: ExistingBsAntennaRuntime;
+export function defaultCenterFrequencyForFiveGBand(bandRaw?: string | null): number {
+  const band = normalizeFiveGFieldBand(bandRaw ?? DEFAULT_BAND);
+  return isFr2FiveGBand(band) ? 28000 : 3600;
+}
+
+export function resolveFiveGRadioDefaults(fiveGBandRaw?: string | null): {
+  band: FiveGFieldBand;
+  frequency: number;
+  subcarrierSpacing: number;
+  bandwidth: number;
+  ulLayers: number;
+  dlLayers: number;
+  ulModulation: string;
+  dlModulation: string;
 } {
+  const band = normalizeFiveGFieldBand(fiveGBandRaw ?? DEFAULT_BAND);
+  const opts = getNrBandFormOptions(band);
+  const preferredScs = isFr2FiveGBand(band) ? 120 : 30;
+  const preferredBw = isFr2FiveGBand(band) ? 100 : 50;
+  const preferredLayers = 1;
+
+  const subcarrierSpacing = ensureOptionValue(
+    preferredScs,
+    opts.subcarrierSpacings,
+    opts.subcarrierSpacings[0]?.value
+  );
+  const bandwidth = ensureOptionValue(
+    preferredBw,
+    opts.bandwidths,
+    opts.bandwidths[0]?.value
+  );
+  const layers = ensureOptionValue(
+    preferredLayers,
+    opts.layers,
+    opts.layers[0]?.value
+  );
+  const ulModulation = ensureOptionValue(
+    DEFAULT_UL_MCS_TABLE,
+    opts.modulations,
+    opts.modulations[0]?.value
+  );
+  const dlModulation = ensureOptionValue(
+    DEFAULT_DL_MCS_TABLE,
+    opts.modulations,
+    opts.modulations[0]?.value
+  );
+
   return {
-    protocol: DEFAULT_PROTOCOL,
-    displayConfig: getDefaultDisplayConfig(),
-    placementConfig: getDefaultPlacementConfig(),
-    radioConfig: getDefaultRadioConfig(),
-    antennaRuntime: getDefaultAntennaRuntime(antenna),
+    band,
+    frequency: defaultCenterFrequencyForFiveGBand(band),
+    subcarrierSpacing,
+    bandwidth,
+    ulLayers: layers,
+    dlLayers: layers,
+    ulModulation,
+    dlModulation,
   };
 }
 
-/** Wi-Fi AP 放置預設（場域 existingBs 與 apList 共用） */
-export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): {
-  protocol: string;
-  displayConfig: ExistingBsDisplayConfig;
-  placementConfig: ExistingBsPlacementConfig;
-  radioConfig: ExistingBsRadioConfig;
-  antennaRuntime: ExistingBsAntennaRuntime;
+export function resolveWifiRadioDefaults(wifiBandRaw?: string | null): {
+  wifiBand: WifiFieldBand;
+  apiBand: string;
   wifiProtocol: string;
   wifiBandwidth: number;
   wifiChannel: number;
   wifiMimo: number;
   guardInterval: number;
   wifiModulation: string;
+  frequency: number;
 } {
+  const wifiBand = normalizeWifiFieldBand(wifiBandRaw ?? '5GHz');
+  const protocols = getWifiBandFormOptions(wifiBand).protocols;
+  const preferredProtocol =
+    wifiBand === '900MHz'
+      ? 'HaLow'
+      : wifiBand === '6GHz'
+        ? 'Wi-Fi 6'
+        : wifiBand === '2.4GHz'
+          ? 'Wi-Fi 6'
+          : 'Wi-Fi 6';
+  const wifiProtocol = ensureOptionValue(
+    preferredProtocol,
+    protocols,
+    protocols[0]?.value ?? DEFAULT_WIFI_PROTOCOL_LABEL
+  );
+  const opts = getWifiBandFormOptions(wifiBand, wifiProtocol);
+  const wifiBandwidth =
+    opts.bandwidths.find((o) => o.value === 20)?.value ??
+    opts.bandwidths[0]?.value ??
+    DEFAULT_WIFI_BANDWIDTH;
+  const wifiChannel =
+    opts.channels.find((o) => o.value === (wifiBand === '2.4GHz' ? 6 : wifiBand === '5GHz' ? 36 : 5))
+      ?.value ??
+    opts.channels[0]?.value ??
+    36;
+  const wifiMimo = ensureOptionValue(
+    Math.min(
+      DEFAULT_WIFI_MIMO,
+      opts.spatialStreams[opts.spatialStreams.length - 1]?.value ?? DEFAULT_WIFI_MIMO
+    ),
+    opts.spatialStreams,
+    opts.spatialStreams[0]?.value
+  );
+  const guardInterval = ensureOptionValue(
+    800,
+    opts.guardIntervals,
+    opts.guardIntervals[0]?.value
+  );
+  const wifiModulation = ensureOptionValue(
+    '64-QAM',
+    opts.modulations,
+    opts.modulations[0]?.value
+  );
+  const frequency = resolveWifiFrequency(wifiChannel, DEFAULT_WIFI_FREQUENCY, wifiBand);
+
+  return {
+    wifiBand,
+    apiBand: wifiFieldBandToApiBand(wifiBand),
+    wifiProtocol,
+    wifiBandwidth,
+    wifiChannel,
+    wifiMimo,
+    guardInterval,
+    wifiModulation,
+    frequency,
+  };
+}
+
+/**
+ * Build all optional field defaults for a new ExistingBsFieldRow.
+ * Pass antenna when creating a row so antennaRuntime is derived from it.
+ */
+export function getExistingBsFieldDefaults(
+  antenna?: AntennaApiDto | null,
+  fiveGBandRaw?: string | null
+): {
+  protocol: string;
+  displayConfig: ExistingBsDisplayConfig;
+  placementConfig: ExistingBsPlacementConfig;
+  radioConfig: ExistingBsRadioConfig;
+  antennaRuntime: ExistingBsAntennaRuntime;
+  txPower: number;
+  txPowerUnit: 'dBm';
+  noiseFigure: number;
+  centerFrequency: number;
+  subcarrierSpacing: number;
+  bandwidth: number;
+  ulLayers: number;
+  dlLayers: number;
+  ulModulation: string;
+  dlModulation: string;
+} {
+  const radio = resolveFiveGRadioDefaults(fiveGBandRaw);
+  return {
+    protocol: DEFAULT_PROTOCOL,
+    displayConfig: getDefaultDisplayConfig(),
+    placementConfig: getDefaultPlacementConfig(),
+    radioConfig: getDefaultRadioConfig(radio.band),
+    antennaRuntime: getDefaultAntennaRuntime(antenna, radio.frequency),
+    txPower: DEFAULT_TX_POWER,
+    txPowerUnit: 'dBm',
+    noiseFigure: DEFAULT_NOISE_FIGURE,
+    centerFrequency: radio.frequency,
+    subcarrierSpacing: radio.subcarrierSpacing,
+    bandwidth: radio.bandwidth,
+    ulLayers: radio.ulLayers,
+    dlLayers: radio.dlLayers,
+    ulModulation: radio.ulModulation,
+    dlModulation: radio.dlModulation,
+  };
+}
+
+/** Wi-Fi AP 放置預設（場域 existingBs 與 apList 共用） */
+export function getWifiExistingBsFieldDefaults(
+  antenna?: AntennaApiDto | null,
+  wifiBandRaw?: string | null
+): {
+  protocol: string;
+  displayConfig: ExistingBsDisplayConfig;
+  placementConfig: ExistingBsPlacementConfig;
+  radioConfig: ExistingBsRadioConfig;
+  antennaRuntime: ExistingBsAntennaRuntime;
+  txPower: number;
+  txPowerUnit: 'dBm';
+  noiseFigure: number;
+  wifiProtocol: string;
+  wifiBandwidth: number;
+  wifiChannel: number;
+  wifiMimo: number;
+  guardInterval: number;
+  wifiModulation: string;
+  bandwidth: number;
+  centerFrequency: number;
+} {
+  const wifi = resolveWifiRadioDefaults(wifiBandRaw);
   return {
     protocol: DEFAULT_WIFI_PROTOCOL,
     displayConfig: { color: [...DEFAULT_WIFI_DISPLAY_COLOR] },
@@ -164,19 +336,24 @@ export function getWifiExistingBsFieldDefaults(antenna?: AntennaApiDto | null): 
       txPower: 0,
       powerUnit: DEFAULT_POWER_UNIT,
       noiseFigure: DEFAULT_NOISE_FIGURE,
-      band: '',
+      band: wifi.apiBand,
       duplex: { isTdd: false, isFdd: false, fddParam: {} },
     },
     antennaRuntime: {
-      ...getDefaultAntennaRuntime(antenna ?? null),
-      selectedFrequency: DEFAULT_WIFI_FREQUENCY,
+      ...getDefaultAntennaRuntime(antenna ?? null, wifi.frequency),
+      selectedFrequency: wifi.frequency,
     },
-    wifiProtocol: DEFAULT_WIFI_PROTOCOL_LABEL,
-    wifiBandwidth: DEFAULT_WIFI_BANDWIDTH,
-    wifiChannel: 36,
-    wifiMimo: DEFAULT_WIFI_MIMO,
-    guardInterval: 800,
-    wifiModulation: '64-QAM',
+    txPower: 0,
+    txPowerUnit: 'dBm',
+    noiseFigure: DEFAULT_NOISE_FIGURE,
+    wifiProtocol: wifi.wifiProtocol,
+    wifiBandwidth: wifi.wifiBandwidth,
+    wifiChannel: wifi.wifiChannel,
+    wifiMimo: wifi.wifiMimo,
+    guardInterval: wifi.guardInterval,
+    wifiModulation: wifi.wifiModulation,
+    bandwidth: wifi.wifiBandwidth,
+    centerFrequency: wifi.frequency,
   };
 }
 

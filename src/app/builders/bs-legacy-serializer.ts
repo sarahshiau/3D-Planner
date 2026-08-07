@@ -14,12 +14,25 @@ import {
   DEFAULT_WIFI_PROTOCOL,
   DEFAULT_WIFI_DISPLAY_COLOR,
   DEFAULT_WIFI_FREQUENCY,
+  DEFAULT_FRAME_RATIO,
+  DEFAULT_UL_MCS_TABLE,
+  DEFAULT_DL_MCS_TABLE,
   isWifiExistingBsProtocol,
+  resolveFiveGRadioDefaults,
 } from '../models/existing-bs-defaults.helper';
 import { buildApParamsFromExistingBsRow, parseGuardIntervalNs } from '../models/existing-bs-settings.helper';
+import { normalizeFiveGFieldBand } from '../utils/radio-band-options.util';
 
 /** POST /api/storeTask 天線／候選點 installation 一律為 Customized */
 const STORE_TASK_INSTALLATION = 'Customized';
+
+function resolveAntennaCarrierFrequency(row: ExistingBsFieldRow, fallback = 4850): number {
+  return Number(
+    row?.antennaRuntime?.selectedFrequency ??
+      row?.centerFrequency ??
+      fallback
+  );
+}
 
 /** Normalized BS row for serialization (position + antenna from store) */
 export interface BsSourceRow {
@@ -36,11 +49,7 @@ export interface BsSourceRow {
  */
 export function serializeBsPositionsToLegacy(rows: BsSourceRow[]): string {
   // [BS_POLLUTION] Log E: serializer input
-  console.log('[BS_POLLUTION][serializerInputRows]', {
-    count: rows?.length ?? 0,
-    rows: (rows ?? []).map((r) => ({ id: r?.id, x: r?.x, y: r?.y, z: r?.z })),
-  });
-  if (!Array.isArray(rows) || rows.length === 0) return '';
+    if (!Array.isArray(rows) || rows.length === 0) return '';
   const result = rows
     .map((r) => {
       const x = Number(r?.x ?? 0);
@@ -50,8 +59,7 @@ export function serializeBsPositionsToLegacy(rows: BsSourceRow[]): string {
     })
     .join('|');
   // [BS_POLLUTION] Log E: serializer output
-  console.log('[BS_POLLUTION][serializerOutputDefaultBs]', result);
-  return result;
+    return result;
 }
 
 /**
@@ -490,7 +498,7 @@ export function buildStoreTaskAntennaInBsFromRow(
   ];
   const angle = row?.placementConfig?.angle ?? { theta: 0, phi: 0, fixed: false };
   const gain = Number(row?.antennaRuntime?.selectedPortGain ?? 0);
-  const freq = Number(row?.antennaRuntime?.selectedFrequency ?? 4850);
+  const freq = resolveAntennaCarrierFrequency(row, 4850);
   return {
     id: resolveRowAntennaApiId(row, antennaIndex + 1),
     floorId: 1,
@@ -548,7 +556,8 @@ function normalizeStoreTaskBsProtocol(raw: unknown): string {
 /** 由 ExistingBsFieldRow 組裝 yaml 嚴格 `bsList.defaultBs[]` 項目。 */
 export function buildStoreTaskDefaultBsItemFromRow(
   row: ExistingBsFieldRow,
-  index: number
+  index: number,
+  options?: { fiveGBand?: string | null }
 ): Record<string, unknown> {
   const pos: [number, number, number] = [
     Number(row?.x ?? 0),
@@ -560,7 +569,83 @@ export function buildStoreTaskDefaultBsItemFromRow(
       ? [...row.displayConfig.color]
       : [...DEFAULT_DISPLAY_COLOR];
   const rc = row?.radioConfig;
-  const duplex = rc?.duplex;
+  const duplexSrc = rc?.duplex;
+  const tdd = duplexSrc?.tddParam;
+  const dl = tdd?.dl;
+  const ul = tdd?.ul;
+
+  const fieldBand = options?.fiveGBand != null && String(options.fiveGBand).trim() !== ''
+    ? normalizeFiveGFieldBand(options.fiveGBand)
+    : null;
+  const defaults = resolveFiveGRadioDefaults(
+    String(rc?.band ?? '').trim() || fieldBand || 'n78'
+  );
+
+  const frequency = Number(
+    row?.centerFrequency ?? dl?.frequency ?? ul?.frequency ?? defaults.frequency
+  );
+  const bandwidth = Number(row?.bandwidth ?? dl?.bandwidth ?? ul?.bandwidth ?? defaults.bandwidth);
+  const scs = Number(
+    row?.subcarrierSpacing ?? dl?.scs ?? ul?.scs ?? defaults.subcarrierSpacing
+  );
+  const dlLayers = Number(row?.dlLayers ?? dl?.mimo ?? defaults.dlLayers);
+  const ulLayers = Number(row?.ulLayers ?? ul?.mimo ?? defaults.ulLayers);
+  const dlModulation = String(row?.dlModulation ?? dl?.mcsTable ?? defaults.dlModulation);
+  const ulModulation = String(row?.ulModulation ?? ul?.mcsTable ?? defaults.ulModulation);
+  const frameRatio = Number(tdd?.frameRatio ?? DEFAULT_FRAME_RATIO);
+  const band =
+    String(rc?.band ?? '').trim() ||
+    fieldBand ||
+    defaults.band;
+  const noiseFigure = Number(row?.noiseFigure ?? rc?.noiseFigure ?? 0);
+  const isTdd = duplexSrc?.isTdd !== false;
+  const isFdd = !!duplexSrc?.isFdd;
+
+  const duplex: Record<string, unknown> = {
+    isTdd,
+    isFdd,
+  };
+  if (isTdd) {
+    duplex['tddParam'] = {
+      frameRatio,
+      dl: {
+        frameRatio,
+        frequency,
+        bandwidth,
+        scs,
+        mcsTable: dlModulation || DEFAULT_DL_MCS_TABLE,
+        mimo: dlLayers,
+      },
+      ul: {
+        frameRatio,
+        frequency,
+        bandwidth,
+        scs,
+        mcsTable: ulModulation || DEFAULT_UL_MCS_TABLE,
+        mimo: ulLayers,
+      },
+    };
+  }
+  if (isFdd) {
+    duplex['fddParam'] = duplexSrc?.fddParam ?? {
+      dl: {
+        frameRatio,
+        frequency,
+        bandwidth,
+        scs,
+        mcsTable: dlModulation || DEFAULT_DL_MCS_TABLE,
+        mimo: dlLayers,
+      },
+      ul: {
+        frameRatio,
+        frequency,
+        bandwidth,
+        scs,
+        mcsTable: ulModulation || DEFAULT_UL_MCS_TABLE,
+        mimo: ulLayers,
+      },
+    };
+  }
 
   return pickStrictStoreTaskDefaultBsItem({
     id: parseRowId(row, index),
@@ -571,14 +656,9 @@ export function buildStoreTaskDefaultBsItemFromRow(
     txPower: Number(row?.txPower ?? rc?.txPower ?? 0),
     powerUnit: String(rc?.powerUnit ?? row?.txPowerUnit ?? 'dbm').toLowerCase(),
     params: normalizeStoreTaskBsParams({
-      noiseFigure: rc?.noiseFigure,
-      band: rc?.band,
-      duplex: {
-        isTdd: duplex?.isTdd,
-        isFdd: duplex?.isFdd,
-        tddParam: duplex?.tddParam,
-        ...(duplex?.isFdd ? { fddParam: duplex?.fddParam } : {}),
-      },
+      noiseFigure,
+      band,
+      duplex,
     }),
     antenna: [buildStoreTaskAntennaInBsFromRow(row)],
   });
@@ -601,7 +681,8 @@ function sanitizeStoreTaskApParams(raw: unknown): Record<string, unknown> {
 /** yaml `apList.defaultAp[]` 項目（Wi-Fi AP） */
 export function buildStoreTaskDefaultApItemFromRow(
   row: ExistingBsFieldRow,
-  index: number
+  index: number,
+  options?: { wifiBand?: string | null }
 ): Record<string, unknown> {
   const pos: [number, number, number] = [
     Number(row?.x ?? 0),
@@ -635,14 +716,19 @@ export function buildStoreTaskDefaultApItemFromRow(
     position: pos,
     txPower: Number(row?.txPower ?? row?.radioConfig?.txPower ?? 0),
     powerUnit: String(row?.radioConfig?.powerUnit ?? row?.txPowerUnit ?? 'dbm').toLowerCase(),
-    params: sanitizeStoreTaskApParams(buildApParamsFromExistingBsRow(row)),
+    params: sanitizeStoreTaskApParams(
+      buildApParamsFromExistingBsRow(row, { wifiBand: options?.wifiBand })
+    ),
     antenna: [buildStoreTaskAntennaInBsFromRow(wifiRow)],
   };
 }
 
-export function buildApListDefaultApV2FromRows(rows: ExistingBsFieldRow[]): Record<string, unknown>[] {
+export function buildApListDefaultApV2FromRows(
+  rows: ExistingBsFieldRow[],
+  options?: { wifiBand?: string | null }
+): Record<string, unknown>[] {
   if (!Array.isArray(rows) || rows.length === 0) return [];
-  return rows.map((row, index) => buildStoreTaskDefaultApItemFromRow(row, index));
+  return rows.map((row, index) => buildStoreTaskDefaultApItemFromRow(row, index, options));
 }
 
 export type StoreTaskListBuildOptions = {
@@ -650,6 +736,10 @@ export type StoreTaskListBuildOptions = {
   planningMode?: boolean;
   candidateBs?: StoreTaskCandidateBsPayload | null;
   candidateAp?: StoreTaskCandidateApPayload | null;
+  /** 場域 Wi-Fi 頻段，供未設定過的 AP soft-heal */
+  wifiBand?: string | null;
+  /** 場域 5G 頻段，供未設定過的 BS soft-heal */
+  fiveGBand?: string | null;
 };
 
 export type StoreTaskCandidateApPayload = {
@@ -741,7 +831,7 @@ export function buildStoreTaskApListV2(
   options?: StoreTaskListBuildOptions
 ): Record<string, unknown> {
   return {
-    defaultAp: buildApListDefaultApV2FromRows(wifiRows),
+    defaultAp: buildApListDefaultApV2FromRows(wifiRows, { wifiBand: options?.wifiBand }),
     candidateAp: resolveStoreTaskCandidateAp(options),
   };
 }
@@ -872,10 +962,15 @@ export function normalizeStoreTaskCandidateBs(candidate: unknown): StoreTaskCand
 }
 
 /** v2 `bsList.defaultBs` from store rows（僅 5G / LTE）；returns `[]` when no BS. */
-export function buildBsListDefaultBsV2FromRows(rows: ExistingBsFieldRow[]): Record<string, unknown>[] {
+export function buildBsListDefaultBsV2FromRows(
+  rows: ExistingBsFieldRow[],
+  options?: { fiveGBand?: string | null }
+): Record<string, unknown>[] {
   if (!Array.isArray(rows) || rows.length === 0) return [];
   const { cellularRows } = partitionExistingBsRowsByProtocol(rows);
-  return cellularRows.map((row, index) => buildStoreTaskDefaultBsItemFromRow(row, index));
+  return cellularRows.map((row, index) =>
+    buildStoreTaskDefaultBsItemFromRow(row, index, { fiveGBand: options?.fiveGBand })
+  );
 }
 
 export type StoreTaskCandidateBsPayload = {
@@ -903,7 +998,7 @@ export function buildStoreTaskBsListV2(
 ): Record<string, unknown> {
   const { cellularRows } = partitionExistingBsRowsByProtocol(existingBsRows);
   return {
-    defaultBs: buildBsListDefaultBsV2FromRows(cellularRows),
+    defaultBs: buildBsListDefaultBsV2FromRows(cellularRows, { fiveGBand: options?.fiveGBand }),
     candidateBs: resolveStoreTaskCandidateBs(options),
   };
 }
@@ -929,16 +1024,8 @@ export function buildBsListDefaultBsFromRows(
   rows: ExistingBsFieldRow[]
 ): LegacyBsListRow[] {
   // [BS_POLLUTION] serializerInput for buildBsListDefaultBsFromRows
-  console.log('[BS_POLLUTION][serializerInput]', {
-    count: rows?.length ?? 0,
-    rows: (rows ?? []).map((r) => ({ id: r?.id, x: r?.x, y: r?.y, z: r?.z })),
-  });
-  if (!Array.isArray(rows) || rows.length === 0) return [];
+    if (!Array.isArray(rows) || rows.length === 0) return [];
   const result = rows.map((row, index) => buildLegacyDefaultBsItemFromRow(row, index));
   // [BS_POLLUTION] serializerOutput for buildBsListDefaultBsFromRows
-  console.log('[BS_POLLUTION][serializerOutput]', {
-    count: result.length,
-    rows: result.map((bs) => ({ ID: bs?.ID, position: bs?.position })),
-  });
-  return result;
+    return result;
 }

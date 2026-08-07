@@ -195,34 +195,20 @@ export class BaseTaskPayloadBuilder {
       ...(input.mockDefaults || {}),
     } as any;
 
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildTaskMeta'); }
-    const taskMeta = this.buildTaskMeta(input, templateBase);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildTaskMeta'); }
-
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildMapSection'); }
-    const mapMeta = this.buildMapSection(input, templateBase);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildMapSection'); }
-
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildObstacleSection'); }
-    const obstacleMeta = this.buildObstacleSection(input, templateBase);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildObstacleSection'); }
-
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildRisSection'); }
-    const risMeta = this.buildRisSection(input, templateBase);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildRisSection'); }
-
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildEvaluationFuncFromPlanning'); }
-    const dynamicEvaluationFunc = this.buildEvaluationFuncFromPlanning(input, templateBase);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildEvaluationFuncFromPlanning'); }
-
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildLegacyPlanningFlags'); }
-    const legacyPlanningFlags = this.buildLegacyPlanningFlags(input);
-    if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildLegacyPlanningFlags'); }
-
-  if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][ENTER] buildUeSection'); }
-  const ueMeta = this.buildUeSection(input, templateBase);
-  if (this.DEBUG_PAYLOAD) { console.log('[BUILDER_SECTION][DONE] buildUeSection'); }
-
+        const taskMeta = this.buildTaskMeta(input, templateBase);
+    
+        const mapMeta = this.buildMapSection(input, templateBase);
+    
+        const obstacleMeta = this.buildObstacleSection(input, templateBase);
+    
+        const risMeta = this.buildRisSection(input, templateBase);
+    
+        const dynamicEvaluationFunc = this.buildEvaluationFuncFromPlanning(input, templateBase);
+    
+        const legacyPlanningFlags = this.buildLegacyPlanningFlags(input);
+    
+    const ueMeta = this.buildUeSection(input, templateBase);
+  
     const payload = this.cloneTemplate(templateBase) as BaseTaskPayload;
 
     payload.taskid = this.asString(taskMeta.taskid, this.asString(STORETASK_SUCCESS_TEMPLATE.taskid, ''));
@@ -291,15 +277,7 @@ export class BaseTaskPayloadBuilder {
       configurable: true,
     });
 
-    if (this.DEBUG_PAYLOAD) {
-      console.log('[BaseTaskPayloadBuilder][planning]', {
-        selectedPlanningMode: (input.planning as any)?.selectedPlanningMode,
-        planning: input.planning,
-        dynamicEvaluationFunc,
-        legacyPlanningFlags,
-      });
-    }
-
+    
     return payload;
   }
 
@@ -476,16 +454,7 @@ export class BaseTaskPayloadBuilder {
     // useUeCoordinate is driven entirely by whether there are UE rows in the store
     const useUeCoordinate = ueSource.length > 0 ? 1 : 0;
 
-    if (this.DEBUG_PAYLOAD) {
-      console.log('[UE_PAYLOAD][BUILD]', {
-        ueCount: ueSource.length,
-        ueList: ueSource.map(ue => ({ id: ue.id, x: ue.x, y: ue.y, z: ue.z, rxGain: ue.rxGain })),
-        ueCoordinate,
-        ueRxGain,
-        useUeCoordinate,
-      });
-    }
-
+    
     return {
       ueCoordinate,
       ueRxGain,
@@ -498,25 +467,7 @@ export class BaseTaskPayloadBuilder {
    */
   private buildObstacleSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
     const sourceRows = input.basicField.obstacles ?? [];
-    if (this.DEBUG_PAYLOAD) { console.log('[ObstacleSection][STEP1] sourceRows count', sourceRows.length); }
-    if (this.DEBUG_PAYLOAD) {
-      console.log('[ObstacleFlow][store->builder][rows]', {
-        count: sourceRows.length,
-        top3: sourceRows.slice(0, 3).map((row: any) => ({
-          id: row?.id,
-          position: row?.position ?? null,
-          startHeight: row?.startHeight,
-          width: row?.width,
-          length: row?.length,
-          height: row?.height,
-          angle: row?.angle,
-          material: row?.material,
-          shape: row?.shape,
-          color: row?.color,
-        })),
-      });
-    }
-
+        
     const obstacleInfo = this.obstacleSerializer.serializeObstacleInfo({
       basicRows: input.basicField.obstacles,
       // Add map-generated / OSM buildings into the same legacy obstacleInfo tuple flow.
@@ -524,19 +475,9 @@ export class BaseTaskPayloadBuilder {
       buildingRows: (input.basicField as any).buildingRows ?? [],
       buildingMeshes: (input.basicField as any).buildingMeshes ?? [],
     });
-    if (this.DEBUG_PAYLOAD) { console.log('[ObstacleSection][STEP3] serializeObstacleInfo done, length=', obstacleInfo?.length); }
-    this.lastObstacleBuildingSkips = [...this.obstacleSerializer.getLastBuildingSkips()];
+        this.lastObstacleBuildingSkips = [...this.obstacleSerializer.getLastBuildingSkips()];
 
-    if (this.DEBUG_PAYLOAD) {
-      console.log('[ObstacleFlow][builder->serializer][result]', {
-        obstacleRows: input.basicField.obstacles?.length ?? 0,
-        buildingRows: ((input.basicField as any).buildingRows ?? []).length,
-        buildingMeshes: ((input.basicField as any).buildingMeshes ?? []).length,
-        serializedTop3: String(obstacleInfo ?? '').split('|').slice(0, 3),
-        obstacleInfoLength: obstacleInfo.length,
-      });
-    }
-    return {
+        return {
       obstacleInfo: obstacleInfo || this.asString(defaults.obstacleInfo, ''),
     };
   }
@@ -669,11 +610,7 @@ export class BaseTaskPayloadBuilder {
    * but still uses fixed materialId/shape/color placeholders.
    */
   private encodeObstaclePipe(obstacles: any[]): string {
-    console.log('[Phase0][ObstacleSerialize][TupleSource]', {
-      obstacleRows: obstacles?.length ?? 0,
-      tupleOrder: ['x', 'y', 'startHeight', 'length', 'width', 'height', 'angle', 'materialId', 'shape', 'color'],
-    });
-    return obstacles.map(row => {
+        return obstacles.map(row => {
       const record = [
         row.x,
         row.y,

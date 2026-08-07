@@ -101,17 +101,14 @@ export class AntennaEditModalComponent {
   }
 
   onBackdropClick(): void {
-    console.log('[AntennaEditModal] backdrop clicked (blocked)');
-  }
+      }
 
   onClose(): void {
-    console.log('[AntennaEditModal] close clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onCancel(): void {
-    console.log('[AntennaEditModal] cancel clicked');
-    this.close.emit();
+        this.close.emit();
   }
 
   onFileSelected(evt: Event): void {
@@ -126,8 +123,7 @@ export class AntennaEditModalComponent {
       this.draft.patternFile = null;
 
       input.value = '';
-      console.log('[AntennaEditModal] invalid file type. Only .xlsx/.xls allowed.');
-      return;
+            return;
     }
 
     this.selectedFile = file;
@@ -137,8 +133,7 @@ export class AntennaEditModalComponent {
     this.draft.patternFileName = this.selectedFileName;
     this.draft.patternFile = this.selectedFile;
 
-    console.log('[AntennaEditModal] file selected =', this.selectedFileName, 'size=', file.size);
-  }
+      }
 
   async onConfirm(): Promise<void> {
     const antennaType = this.draft.type === '全向' ? 'Omnidirectional' : 'Directional';
@@ -156,14 +151,12 @@ export class AntennaEditModalComponent {
     };
 
     if (!this.selectedFile) {
-      console.log('[AntennaEditModal] confirm clicked - metadata only', payload);
-      this.confirm.emit({ draft: payload });
+            this.confirm.emit({ draft: payload });
       return;
     }
 
     const sha256sum = await this.computeSha256Hex(await this.selectedFile.arrayBuffer());
-    console.log('[AntennaEditModal] confirm clicked - payload=', payload, { sha256sum });
-    this.confirm.emit({ draft: payload, file: this.selectedFile, sha256sum });
+        this.confirm.emit({ draft: payload, file: this.selectedFile, sha256sum });
   }
 
   private async computeSha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -183,8 +176,7 @@ export class AntennaEditModalComponent {
     a.click();
     a.remove();
 
-    console.log('[AntennaEditModal] template download clicked');
-  }
+      }
 
   // ===== [WP2][RemoteXlsxClick] =====
   onDownloadRemoteXlsx(): void {
@@ -216,8 +208,7 @@ export class AntennaEditModalComponent {
           a.remove();
           URL.revokeObjectURL(url);
 
-          console.log('[AntennaEditModal][WP2] rawData downloaded as JSON', { antennaId });
-        },
+                  },
         error: (err) => {
           console.error('[AntennaEditModal][WP2] rawData download failed', err);
         },

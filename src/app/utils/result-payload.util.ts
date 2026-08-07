@@ -324,14 +324,7 @@ export function resolveRayTracingSliceIndex(
   const valuesLen = rayTracingRadioMapValuesLength(completeRes);
 
   if (!Number.isFinite(target) || zLevels.length === 0) {
-    console.log('[HEATMAP][RT_SLICE_INDEX]', {
-      sliceHeight: target,
-      zLevels,
-      valuesLen,
-      resolvedIndex: 0,
-      reason: 'empty-zLevels-or-invalid-target',
-    });
-    return 0;
+        return 0;
   }
 
   let idx = zLevels.findIndex((v) => Number(v) === target);
@@ -358,14 +351,7 @@ export function resolveRayTracingSliceIndex(
     idx = valuesLen - 1;
   }
 
-  console.log('[HEATMAP][RT_SLICE_INDEX]', {
-    sliceHeight: target,
-    zLevels,
-    valuesLen,
-    resolvedIndex: idx,
-    matchMode,
-  });
-
+  
   return idx;
 }
 
@@ -470,18 +456,7 @@ export function convertRayTracingRadioMapSectionToLegacyRaw(
   const raw = convertRayTracingSliceToLegacyRaw(slice, sec['shape']);
   if (!raw) return null;
 
-  console.log('[HEATMAP][RT_SLICE_RESOLVED]', {
-    requestedSliceIndex: sliceIndex,
-    actualSliceIndex: sliceIdx,
-    valuesLength: values.length,
-    sectionTitle: sec['title'],
-    sectionUnit: sec['unit'],
-    shape: sec['shape'],
-    rawDims: { x: raw.length, z: raw[0]?.length ?? 0 },
-    requestedIndexClampedToLastSlice:
-      sliceIndex > sliceIdx ? `WARNING: requested ${sliceIndex} > valuesLen-1=${values.length - 1}` : 'ok',
-  });
-
+  
   const min = Number(sec['min']);
   const max = Number(sec['max']);
   return {

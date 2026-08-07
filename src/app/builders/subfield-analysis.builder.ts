@@ -205,14 +205,7 @@ export function buildSubfieldAnalysisVms(
 
     const cardVm = buildOne(row, matchedStat, hasResultOutput, extractedMetrics, slices);
 
-    console.log('[OBS_STAT_MAPPING]', {
-      analysisSubfield: row,
-      stats,
-      matchedStat,
-      extractedMetrics,
-      cardVm,
-    });
-
+    
     return cardVm;
   });
 }

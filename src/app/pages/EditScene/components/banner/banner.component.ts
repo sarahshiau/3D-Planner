@@ -373,13 +373,11 @@ export class BannerComponent implements OnInit, OnChanges {
   }
 
   onSaveProjectClick(): void {
-    console.log("[Banner] Save Project clicked");
-    this.saveClick.emit();
+        this.saveClick.emit();
   }
 
   onSaveResultClick(): void {
-    console.log("[Banner] Save Result clicked");
-    this.alertService.question("是否儲存運算結果？").subscribe(confirmed => {
+        this.alertService.question("是否儲存運算結果？").subscribe(confirmed => {
       if (confirmed) {
         this.saveResultClick.emit();
       }
@@ -387,7 +385,6 @@ export class BannerComponent implements OnInit, OnChanges {
   }
 
   onExportProjectClick(): void {
-    console.log("[Banner] Export Project clicked");
-  }
+      }
 
 }

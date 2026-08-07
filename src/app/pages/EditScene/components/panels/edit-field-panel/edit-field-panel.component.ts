@@ -427,14 +427,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
         materialId: resolved.materialId,
         materialName: resolved.materialName,
       });
-      console.log('[FieldSettings][ObstacleForm] applied', {
-        rowId: obs.id,
-        startHeight: obs.startHeight,
-        height: obs.height,
-        material: resolved.material,
-        materialId: resolved.materialId,
-      });
-    }
+          }
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -551,13 +544,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   /** 場域障礙物表單套用（與 ObstacleFieldRow / scene sync 一致） */
   private logObstacleFormApplied(row: ObstacleFieldRow): void {
-    console.log('[FieldSettings][ObstacleForm] applied', {
-      rowId: row.id,
-      startHeight: row.startHeight,
-      height: row.height,
-      material: row.material,
-    });
-  }
+      }
 
   onObstacleFieldChange(
     row: ObstacleFieldRow,
@@ -732,43 +719,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   onConfirmIntelligentPanelSettings(payload: IntelligentPanelSettingsConfirmPayload): void {
-    console.log('[RIS][REAL_CONFIRM_ENTRY]', {
-      source: 'edit-field-panel -> app-intelligent-panel-settings-modal(confirm)',
-      payload,
-    });
-
+    
     const beforeRow = this.fieldDomainStore.snapshot.intelligentPanels.find((item) => item.id === payload.rowId) ?? null;
-    console.log('[RIS][ANGLE_STORE_BEFORE_PATCH]', {
-      rowId: payload.rowId,
-      insHorizontal: (beforeRow as any)?.insHorizontal ?? (beforeRow as any)?.installHorizontalAngle ?? null,
-      insVertical: (beforeRow as any)?.insVertical ?? (beforeRow as any)?.installVerticalAngle ?? null,
-    });
-    console.log('[RIS][STORE_BEFORE_PATCH]', {
-      rowId: payload.rowId,
-      row: beforeRow
-        ? {
-            id: beforeRow.id,
-            risID: (beforeRow as any).risID ?? (beforeRow as any).risId ?? null,
-            profileID: (beforeRow as any).profileID ?? (beforeRow as any).profileId ?? null,
-            insHorizontal: (beforeRow as any).insHorizontal ?? (beforeRow as any).installHorizontalAngle ?? null,
-            insVertical: (beforeRow as any).insVertical ?? (beforeRow as any).installVerticalAngle ?? null,
-            position: (beforeRow as any).position ?? { x: (beforeRow as any).x, y: (beforeRow as any).y, z: (beforeRow as any).z },
-          }
-        : null,
-    });
-
+        
     const risID = payload?.risId == null ? null : Number(payload.risId);
     const profileID = payload?.profileId == null ? null : Number(payload.profileId);
     const insHorizontal = Number(payload?.installHorizontalAngle ?? 0);
     const insVertical = Number(payload?.installVerticalAngle ?? 0);
-    console.log('[RIS][ANGLE_PATCH_INPUT]', {
-      rowId: payload.rowId,
-      payloadHorizontal: payload?.installHorizontalAngle,
-      payloadVertical: payload?.installVerticalAngle,
-      patchHorizontal: insHorizontal,
-      patchVertical: insVertical,
-    });
-
+    
     this.fieldDomainStore.updateIntelligentPanel(payload.rowId, {
       risID,
       risId: risID,
@@ -781,31 +739,12 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     } as Partial<IntelligentPanelFieldRow>);
 
     const afterRow = this.fieldDomainStore.snapshot.intelligentPanels.find((item) => item.id === payload.rowId) ?? null;
-    console.log('[RIS][ANGLE_STORE_AFTER_PATCH]', {
-      rowId: payload.rowId,
-      insHorizontal: (afterRow as any)?.insHorizontal ?? (afterRow as any)?.installHorizontalAngle ?? null,
-      insVertical: (afterRow as any)?.insVertical ?? (afterRow as any)?.installVerticalAngle ?? null,
-    });
-    console.log('[RIS][STORE_AFTER_PATCH]', {
-      rowId: payload.rowId,
-      row: afterRow
-        ? {
-            id: afterRow.id,
-            risID: (afterRow as any).risID ?? (afterRow as any).risId ?? null,
-            profileID: (afterRow as any).profileID ?? (afterRow as any).profileId ?? null,
-            insHorizontal: (afterRow as any).insHorizontal ?? (afterRow as any).installHorizontalAngle ?? null,
-            insVertical: (afterRow as any).insVertical ?? (afterRow as any).installVerticalAngle ?? null,
-            position: (afterRow as any).position ?? { x: (afterRow as any).x, y: (afterRow as any).y, z: (afterRow as any).z },
-          }
-        : null,
-    });
-
+        
     this.closeIntelligentPanelSettings();
   }
 
   onConfirmUeSettings(payload: { rowId: string; rxGain: number | null }): void {
-    console.log('[UE_SETTINGS][confirm]', payload);
-
+    
     if (payload.rxGain !== null) {
       this.fieldDomainStore.updateUe(payload.rowId, {
         rxGain: payload.rxGain,
@@ -846,18 +785,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   onOpenIntelligentPanelSettings(item: IntelligentPanelFieldRow): void {
-    console.log('[RIS][REAL_SETTINGS_ENTRY]', {
-      source: 'edit-field-panel list button -> onOpenIntelligentPanelSettings',
-      row: {
-        id: item.id,
-        risID: (item as any).risID ?? (item as any).risId ?? null,
-        profileID: (item as any).profileID ?? (item as any).profileId ?? null,
-        insHorizontal: (item as any).insHorizontal ?? (item as any).installHorizontalAngle ?? null,
-        insVertical: (item as any).insVertical ?? (item as any).installVerticalAngle ?? null,
-        position: (item as any).position ?? { x: (item as any).x, y: (item as any).y, z: (item as any).z },
-      },
-    });
-    this.intelligentPanelSettingsTarget = item;
+        this.intelligentPanelSettingsTarget = item;
     this.intelligentPanelSettingsOpen = true;
   }
 

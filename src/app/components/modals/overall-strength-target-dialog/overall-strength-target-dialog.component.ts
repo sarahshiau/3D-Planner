@@ -28,8 +28,7 @@ export class OverallStrengthTargetDialogComponent {
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    console.log('[OverallStrengthDialog] open data =', this.data);
-
+    
     const initRows: OverallStrengthRow[] =
       this.data?.rows?.length
         ? this.data.rows
@@ -48,22 +47,18 @@ export class OverallStrengthTargetDialogComponent {
 
   onAdd(): void {
     this.rows.push(this.createRow());
-    console.log('[OverallStrengthDialog] add row length =', this.rows.length);
-  }
+      }
 
   onRemove(i: number): void {
     this.rows.removeAt(i);
-    console.log('[OverallStrengthDialog] remove row', i, 'length =', this.rows.length);
-  }
+      }
 
   onCancel(): void {
-    console.log('[OverallStrengthDialog] cancel');
-    this.dialogRef.close(null);
+        this.dialogRef.close(null);
   }
 
   onConfirm(): void {
     const payload = this.rows.getRawValue() as OverallStrengthRow[];
-    console.log('[OverallStrengthDialog] confirm payload =', payload);
-    this.dialogRef.close(payload);
+        this.dialogRef.close(payload);
   }
 }

@@ -1396,12 +1396,12 @@ app-right-sidebar,
 /* Purpose: Floating context menu on right-click */
 /* ========================================== */
 .floating-menu {
-  position: absolute;
+  position: fixed;
   background: rgba(20, 24, 36, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  z-index: 10000; /* Above all other elements */
+  z-index: 20000; /* 高於左右 sidebar / panel，避免被蓋住 */
   min-width: 140px;
   backdrop-filter: blur(8px);
   overflow: hidden;

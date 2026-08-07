@@ -215,8 +215,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     bbox: { south: number; west: number; north: number; east: number } | null,
     reason: string
   ): void {
-    console.log('[MapPicker][BBoxPending]', { reason, bbox });
-
+    
     this.selectedBBox = bbox;
 
     if (this.refreshDebounceTimer) {
@@ -407,8 +406,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   }
 
   onCancel(): void {
-    console.log('[MapPicker] cancel clicked');
-    this.disposePreview();
+        this.disposePreview();
     this.cancel.emit();
   }
 
@@ -422,8 +420,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    console.log('[MapPicker][PreviewConfirm]', { bbox: this.pendingBBox });
-
+    
     this.tryInitPreview();
 
     if (!this.preview) {
@@ -451,12 +448,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
     this._previewFlowState = isCancellingInFlight ? 'preview_cancelling' : 'preview_clearing';
 
-    console.log('[MapPicker][PreviewCancel]', {
-      mode: this._previewFlowState,
-      hasSelectedBBox: !!this.selectedBBox,
-      hasPreviewAssets: !!this.previewAssets,
-    });
-
+    
     try {
       this.previewRequestId++;
       this.isGenerating = false;
@@ -479,11 +471,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       this.previewStatus = 'idle';
       this.previewEngine?.resize();
 
-      console.log('[MapPicker][PreviewCleared]', {
-        hasSelectedBBox: !!this.selectedBBox,
-        previewStatus: this.previewStatus,
-      });
-    } finally {
+          } finally {
       this._previewFlowState = '';
     }
   }
@@ -505,8 +493,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       committedAtISO: new Date().toISOString(),
     };
 
-    console.log('[MapPicker] confirm -> emit committed', data);
-    this.disposePreview();
+        this.disposePreview();
     this.committed.emit(data);
   }
 
@@ -607,8 +594,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
         return;
       }
 
-      console.log('[MapPicker] bbox selected (leaflet-draw)', bbox);
-
+      
       this.applyBBoxChange(bbox, 'bbox-created');
     });
 
@@ -625,8 +611,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
       this.applyBBoxChange(null, 'bbox-deleted');
 
-      console.log('[MapPicker] bbox deleted -> reset');
-    });
+          });
 
     // click - clear search results only
     this.map.on('click', () => {
@@ -636,8 +621,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     // 確保顯示尺寸正確
     this.map.invalidateSize();
 
-    console.log('[MapPicker] leaflet initialized (leaflet-draw rectangle)');
-  }
+      }
 
   private disposeLeaflet(): void {
     this.unbindBBoxRectEditEvents();
@@ -730,8 +714,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
         this.previewEngine?.resize();
       });
     });
-    console.log('[MapPicker] preview manager + babylon runtime created');
-  }
+      }
 
 
   /**
@@ -803,15 +786,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     const hw = hostEl?.clientWidth ?? 0;
     const hh = hostEl?.clientHeight ?? 0;
 
-    console.log('[MapPicker][PreviewCanvasSize][before-generate]', {
-      canvasClient: { w: cw, h: ch },
-      hostClient: { w: hw, h: hh },
-      canvasBuffer: {
-        w: canvas?.width ?? 0,
-        h: canvas?.height ?? 0,
-      },
-    });
-
+    
     if (Math.max(cw, hw) <= 2 || Math.max(ch, hh) <= 2) {
       console.warn('[MapPicker] preview generate skipped: canvas size not ready');
       this.previewStatus = 'error';
@@ -850,11 +825,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     this.isGenerating = true;
 
   try {
-    console.log('[MapPicker] preview generate start', {
-      reason,
-      bbox: this.selectedBBox,
-    });
-
+    
     this.previewEngine?.resize();
     
     this.previewEngine?.resize();
@@ -971,8 +942,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     this.validationError = null;
     this.previewMessageOverride = null;
 
-    console.log('[MapPicker] preview generate done', this.previewAssets);
-
+    
     // 4️⃣ 自動對焦 camera
     try {
       const ground = this.previewAssets?.ground;
@@ -1090,8 +1060,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       if (anyRect.editing && typeof anyRect.editing.enable === 'function') {
         anyRect.editing.enable();
         this.rectEditHandler = anyRect.editing;
-        console.log('[MapPicker] rectangle editing enabled');
-      }
+              }
     } catch (e) {
       console.warn('[MapPicker] enableRectEditing failed', e);
     }
@@ -1227,8 +1196,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
     // 3) 經由共用流程：清掉舊狀態、驗證、refreshPreviewIfReady
     const bbox = { south, west, north, east };
-    console.log('[MapPicker] bbox set by input', bbox);
-
+    
     this.applyBBoxChange(bbox, 'bbox-input');
   }
 

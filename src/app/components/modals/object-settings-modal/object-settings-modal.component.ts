@@ -170,44 +170,9 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     );
     this.suppressLiveEmit = false;
 
-    if (this.isBuildingMode) {
-      console.log('[BuildingHeight][Init]', {
-        rowId: row.id,
-        rowHeight: row.height ?? null,
-        baseHeightM: Number.isFinite(baseHeightM) ? baseHeightM : null,
-        meshHeight: Number.isFinite(meshHeight) ? meshHeight : null,
-        draftHeight: buildingDraftHeight,
-      });
-    }
-    console.log('[BuildingConsume][ModalInput]', {
-      rowId: row.id,
-      rowIsBuildingObstacle: row.isBuildingObstacle === true,
-      rowShape: row.shape ?? null,
-      isBuildingMode: this.isBuildingMode,
-    });
-    console.log('[DEBUG][ModalInput]', {
-      rowId: row?.id ?? null,
-      shape: row?.shape ?? null,
-      isBuildingObstacle: row?.isBuildingObstacle === true,
-      isBuildingMode: this.isBuildingMode,
-    });
-
-    console.log('[ObstacleAngle][ModalInit]', {
-      rowId: row.id,
-      rowAngle: row.angle ?? 0,
-      patchedAngleY,
-    });
-
-    console.log('[ObstacleSettings][Patch]', {
-      rowHeight: row.height,
-      formHeight: this.form.get('obstacleHeight')?.value,
-      rowWidth: row.width,
-      rowLength: row.length,
-      rowAngle: row.angle,
-      rowShape: row.shape,
-      rowColor: row.color,
-    });
-  }
+            
+    
+      }
 
   onBackdropClick(): void {
     this.close.emit();

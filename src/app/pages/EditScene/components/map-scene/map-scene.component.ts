@@ -350,15 +350,9 @@ private scheduleCaptureMapToGround(delayMs: number = 250): void {
 
 
 private async captureMapToGround(): Promise<void> {
-    console.log('[2D2U4WJ6][captureMapToGround] enter', {
-      hasGround: !!this.groundMesh,
-      hasMap: !!this.map,
-      lastBBox: this.lastBBox,
-    });
-
+    
     if (!this.groundMesh) {
-      console.log('[2D2U4WJ6][captureMapToGround] abort: no groundMesh');
-      return;
+            return;
     }
 
     try {
@@ -373,8 +367,7 @@ private async captureMapToGround(): Promise<void> {
       // 先算 tile 範圍（xMin/xMax/yMin/yMax）
       const { xMin, xMax, yMin, yMax } = this.bboxToTileRange(lastBBox, zoom);
 
-      console.log('[MapTest] tile range', { xMin, xMax, yMin, yMax });
-
+      
       const tilesX = xMax - xMin + 1;
       const tilesY = yMax - yMin + 1;
 
@@ -413,12 +406,7 @@ private async captureMapToGround(): Promise<void> {
       const texW = tilesX * tileSize;
       const texH = tilesY * tileSize;
 
-      console.log('[2D2U4WJ6][CropCalc raw]', {
-        cropLeft, cropTop, cropW, cropH,
-        texW, texH,
-        note: 'Expect: cropW/cropH > 0, and crop rect inside [0..texW],[0..texH]',
-      });
-
+      
       if (cropW <= 1 || cropH <= 1) {
         console.warn('[2D2U4WJ6][CropCalc] suspicious small crop size', { cropW, cropH });
       }
@@ -453,10 +441,7 @@ private async captureMapToGround(): Promise<void> {
               ctx.drawImage(img, dx, dy, tileSize, tileSize);
               okCount++;
 
-              if (okCount <= 3) {
-                console.log('[2D2U4WJ6][TileOK sample]', { zoom, x, y, dx, dy, url });
-              }
-              res();
+                            res();
             };
 
             img.onerror = () => {
@@ -471,13 +456,11 @@ private async captureMapToGround(): Promise<void> {
 
       dyn.update();
 
-      console.log(`[2D2U4WJ6][Tiles] finished total=${total} ok=${okCount} err=${errCount} okRatio=${total ? (okCount/total).toFixed(3) : 'n/a'}`);
-
+      
       // ✅ Debug：檢查 mosaic canvas 是否真的有畫到像素（避免白圖）
       try {
         const sample = ctx.getImageData(10, 10, 1, 1).data;
-        console.log('[2D2U4WJ6][DBG-MOSAIC-PIXEL]', { r: sample[0], g: sample[1], b: sample[2], a: sample[3] });
-      } catch (e) {
+              } catch (e) {
         console.warn('[2D2U4WJ6][DBG-MOSAIC-PIXEL] blocked (tainted canvas likely)', e);
       }
 
@@ -487,8 +470,7 @@ private async captureMapToGround(): Promise<void> {
       const cropLeftInt = Math.round(cropLeft);
       const cropTopInt = Math.round(cropTop);
 
-      console.log('[CROP-APPLIED] bbox-only texture', { cropLeft: cropLeftInt, cropTop: cropTopInt, cropW: cropWInt, cropH: cropHInt });
-
+      
       const cropCanvas = document.createElement('canvas');
       cropCanvas.width = cropWInt;
       cropCanvas.height = cropHInt;
@@ -534,31 +516,17 @@ private async captureMapToGround(): Promise<void> {
       // 左下：SW（orange）
       mark(6, cropHInt - 10, 'orange', 'SW');
 
-      console.log('[2D2U4WJ6][CornerMarks] painted on bbox texture');
-
+      
       dynBBox.update();
 
-      console.log('[2D2U4WJ6][BBoxTexture] ready', {
-        bbox: lastBBox,
-        crop: { cropLeftInt, cropTopInt, cropWInt, cropHInt },
-        captureZoom: zoom,
-        note: 'Later we will map a building lat/lon to (u,v) inside bbox, then to (px,py) inside this texture.',
-      });
-
+      
       try {
         const sample2 = bboxCtx.getImageData(10, 10, 1, 1).data;
-        console.log('[2D2U4WJ6][DBG-BBOX-PIXEL]', { r: sample2[0], g: sample2[1], b: sample2[2], a: sample2[3] });
-      } catch (e) {
+              } catch (e) {
         console.warn('[2D2U4WJ6][DBG-BBOX-PIXEL] blocked (tainted canvas likely)', e);
       }
 
-      console.log('[2D2U4WJ6][Ground] before assign material', {
-        groundId: this.groundMesh.id,
-        groundUniqueId: (this.groundMesh as any).uniqueId,
-        hasMaterial: !!this.groundMesh.material,
-        materialName: (this.groundMesh.material as any)?.name ?? null,
-      });
-
+      
       // 指派給 ground（用 bbox-only texture，不做任何 UV 裁切/縮放）
       let mat = this.groundMesh.material as StandardMaterial;
       if (!mat) {
@@ -573,14 +541,7 @@ private async captureMapToGround(): Promise<void> {
       // 把 bbox-only texture 指到 emissive
       mat.emissiveTexture = dynBBox;
 
-      console.log('[DBG-GROUND-MESH]', {
-        groundId: this.groundMesh.id,
-        groundName: this.groundMesh.name,
-        materialName: (this.groundMesh.material as any)?.name ?? null,
-        emissiveTexName: ((this.groundMesh.material as any)?.emissiveTexture as any)?.name ?? null,
-        size: { w: (dynBBox as any).getSize?.().width, h: (dynBBox as any).getSize?.().height },
-      });
-
+      
       // ✅ 新增：避免接縫 + 修正上下顛倒
       dynBBox.wrapU = Texture.CLAMP_ADDRESSMODE;
       dynBBox.wrapV = Texture.CLAMP_ADDRESSMODE;
@@ -591,26 +552,10 @@ private async captureMapToGround(): Promise<void> {
       dynBBox.uScale = -1;
       dynBBox.uOffset = 1;
 
-      console.log('[2D2U4WJ6][UVFix] applied U flip', {
-        uScale: dynBBox.uScale,
-        uOffset: dynBBox.uOffset,
-        vScale: dynBBox.vScale,
-        vOffset: dynBBox.vOffset,
-      });
-
-      console.log('[2D2U4WJ6][Ground] after assign texture', {
-        materialName: (mat as any)?.name ?? null,
-        emissiveTexName: ((mat as any)?.emissiveTexture as any)?.name ?? null,
-      });
-
+      
+      
       const tex: any = mat.emissiveTexture;
-      console.log('[MapTest] captureMapToGround success (tile mosaic)', {
-        tilesX,
-        tilesY,
-        texW,
-        texH,
-      });
-    } catch (e) {
+          } catch (e) {
       console.error('[MapTest] captureMapToGround mosaic failed', e);
     }
   }
@@ -715,13 +660,7 @@ private buildAlignmentHelpers(bbox: BBox): void {
     this.groundMesh.material = gmat;
   }
 
-  console.log('[MapScene][GroundBuild] created', {
-    id: this.groundMesh.id,
-    width,
-    height,
-    center: { x: center.x, z: center.z },
-  });
-}
+  }
 
 
 private rebuildCornerSpheres(): void {

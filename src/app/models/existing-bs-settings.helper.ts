@@ -12,12 +12,19 @@ import {
   DEFAULT_WIFI_MIMO,
   DEFAULT_WIFI_PROTOCOL_LABEL,
   isWifiExistingBsProtocol,
+  resolveWifiRadioDefaults,
 } from './existing-bs-defaults.helper';
 import {
   resolveWifiFrequency,
   wifiChannelToFrequency,
   wifiFrequencyToChannel,
 } from '../utils/wifi-channel.util';
+import {
+  ensureOptionValue,
+  getWifiBandFormOptions,
+  normalizeWifiFieldBand,
+  wifiFieldBandToApiBand,
+} from '../utils/radio-band-options.util';
 
 export type TxPowerUnitUi = 'dBm' | 'mW';
 
@@ -49,6 +56,10 @@ export interface ExistingBsSettingsConfirmPayload {
   wifiMimo?: number;
   guardInterval?: number;
   wifiModulation?: string;
+
+  /** 場域設定頻段（寫回 radioConfig.band 用） */
+  wifiBand?: string;
+  fiveGBand?: string;
 }
 
 /** API guardInterval：number（ns），相容舊版 "800ns" 字串 */
@@ -60,14 +71,25 @@ export function parseGuardIntervalNs(value: unknown, fallback = 800): number {
 }
 
 /** Wi-Fi API `band` enum（2.4G / 5G / 6G / 900M） */
-export function deriveWifiApiBand(channel: number): string {
+export function deriveWifiApiBand(
+  channel: number,
+  wifiBand?: string | null,
+  wifiProtocol?: string | null
+): string {
+  const bandRaw = String(wifiBand ?? '').trim();
+  if (bandRaw === '2.4GHz' || bandRaw === '2.4G') return '2.4G';
+  if (bandRaw === '5GHz' || bandRaw === '5G') return '5G';
+  if (bandRaw === '6GHz' || bandRaw === '6G') return '6G';
+  if (bandRaw === '900MHz' || bandRaw === '900M' || bandRaw === '900') return '900M';
+
+  const protocol = String(wifiProtocol ?? '').trim();
+  if (protocol === 'HaLow') return '900M';
+
   const ch = Number(channel);
   if (!Number.isFinite(ch)) return '5G';
   if (ch >= 1 && ch <= 14) return '2.4G';
-  if (ch >= 1 && ch <= 233 && ch > 14 && wifiChannelToFrequency(ch) != null) {
-    const freq = wifiChannelToFrequency(ch);
-    if (freq != null && freq >= 5925) return '6G';
-  }
+  const freq = wifiChannelToFrequency(ch, wifiBand);
+  if (freq != null && freq >= 5925) return '6G';
   return '5G';
 }
 
@@ -91,10 +113,47 @@ function readCellularDuplex(row: ExistingBsFieldRow) {
   return { duplex, tdd, dl, ul };
 }
 
+/** 天線類型代碼／文案 → 表單顯示用標籤 */
+export function resolveAntennaTypeLabel(raw: unknown): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const normalized = text.toLowerCase();
+  if (normalized === 'omnidirectional' || text === '全向') return '全向';
+  if (normalized === 'directional' || text === '指向') return '指向';
+  return text;
+}
+
+/** 由 antenna DTO／巢狀 antenna 組出表單 flat 欄位 */
+export function resolveAntennaDisplayFieldsFromAntenna(
+  antenna: ExistingBsFieldRow['antenna'] | null | undefined
+): {
+  antennaId: number | null;
+  antennaName: string;
+  antennaTypeLabel: string;
+  manufacturer: string;
+} {
+  if (!antenna) {
+    return { antennaId: null, antennaName: '', antennaTypeLabel: '', manufacturer: '' };
+  }
+  const idRaw = (antenna as any).antennaID ?? (antenna as any).antennaId ?? null;
+  const idNum = idRaw != null ? Number(idRaw) : null;
+  return {
+    antennaId: Number.isFinite(idNum as number) ? (idNum as number) : null,
+    antennaName: String((antenna as any).antennaName ?? (antenna as any).name ?? ''),
+    antennaTypeLabel: resolveAntennaTypeLabel(
+      (antenna as any).antennaType ?? (antenna as any).type ?? ''
+    ),
+    manufacturer: String(
+      (antenna as any).manufacturer ?? (antenna as any).vendor ?? ''
+    ),
+  };
+}
+
 /** 從 store row 讀取表單初始值（5G / Wi-Fi 共用） */
 export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): ExistingBsSettingsConfirmPayload {
   const isWifi = isWifiExistingBsProtocol(row.protocol);
   const rc = row.radioConfig;
+  const fromAntenna = resolveAntennaDisplayFieldsFromAntenna(row.antenna);
   const base = {
     rowId: row.id,
     isWifi,
@@ -102,10 +161,10 @@ export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): Existing
     txPowerUnit: normalizePowerUnitForUi(row.txPowerUnit ?? rc?.powerUnit),
     noiseFigure: Number(row.noiseFigure ?? rc?.noiseFigure ?? DEFAULT_NOISE_FIGURE),
     antennaMode: row.antennaMode ?? 'default',
-    antennaId: row.antennaId ?? row.antenna?.antennaID ?? null,
-    antennaName: row.antennaName ?? '',
-    antennaTypeLabel: row.antennaTypeLabel ?? '',
-    manufacturer: row.manufacturer ?? '',
+    antennaId: row.antennaId ?? fromAntenna.antennaId ?? null,
+    antennaName: row.antennaName || fromAntenna.antennaName || '',
+    antennaTypeLabel: row.antennaTypeLabel || fromAntenna.antennaTypeLabel || '',
+    manufacturer: row.manufacturer || fromAntenna.manufacturer || '',
   };
 
   if (isWifi) {
@@ -172,15 +231,18 @@ export function buildExistingBsSettingsPatch(
     const wifiChannel = Number(payload.wifiChannel ?? 36);
     const frequency = resolveWifiFrequency(
       wifiChannel,
-      Number(beforeRow?.antennaRuntime?.selectedFrequency ?? DEFAULT_WIFI_FREQUENCY)
+      Number(beforeRow?.antennaRuntime?.selectedFrequency ?? DEFAULT_WIFI_FREQUENCY),
+      payload.wifiBand
     );
     const wifiBandwidth = Number(payload.wifiBandwidth ?? DEFAULT_WIFI_BANDWIDTH);
     const wifiMimo = Number(payload.wifiMimo ?? DEFAULT_WIFI_MIMO);
+    const wifiProtocol = payload.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL;
+    const apiBand = deriveWifiApiBand(wifiChannel, payload.wifiBand, wifiProtocol);
 
     return {
       ...common,
       protocol: beforeRow?.protocol ?? 'Wi-Fi',
-      wifiProtocol: payload.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL,
+      wifiProtocol,
       wifiBandwidth,
       wifiChannel,
       wifiMimo,
@@ -192,7 +254,7 @@ export function buildExistingBsSettingsPatch(
         txPower: payload.txPower,
         powerUnit: powerUnitApi,
         noiseFigure: payload.noiseFigure,
-        band: '',
+        band: apiBand,
         duplex: { isTdd: false, isFdd: false, fddParam: {} },
       },
       antennaRuntime: {
@@ -216,6 +278,10 @@ export function buildExistingBsSettingsPatch(
   const dlModulation = payload.dlModulation ?? DEFAULT_DL_MCS_TABLE;
   const frameRatio =
     beforeRow?.radioConfig?.duplex?.tddParam?.frameRatio ?? DEFAULT_FRAME_RATIO;
+  const fiveGBand =
+    String(payload.fiveGBand ?? '').trim() ||
+    String(beforeRow?.radioConfig?.band ?? '').trim() ||
+    'n79';
 
   return {
     ...common,
@@ -230,7 +296,7 @@ export function buildExistingBsSettingsPatch(
       txPower: payload.txPower,
       powerUnit: powerUnitApi,
       noiseFigure: payload.noiseFigure,
-      band: beforeRow?.radioConfig?.band ?? 'n79',
+      band: fiveGBand,
       duplex: {
         isTdd: beforeRow?.radioConfig?.duplex?.isTdd ?? true,
         isFdd: beforeRow?.radioConfig?.duplex?.isFdd ?? false,
@@ -269,25 +335,69 @@ export function buildExistingBsSettingsPatch(
 }
 
 /** 由 store row 組裝 yaml `ApParams`（不含 txPower / powerUnit / frequency） */
-export function buildApParamsFromExistingBsRow(row: ExistingBsFieldRow): Record<string, unknown> {
+export function buildApParamsFromExistingBsRow(
+  row: ExistingBsFieldRow,
+  options?: { wifiBand?: string | null }
+): Record<string, unknown> {
   const rc = row.radioConfig;
-  const wifiChannel = Number(
-    row.wifiChannel ??
-      wifiFrequencyToChannel(
-        Number(row.antennaRuntime?.selectedFrequency ?? row.centerFrequency ?? DEFAULT_WIFI_FREQUENCY)
-      ) ??
-      36
+  const fieldWifiBand = options?.wifiBand != null && String(options.wifiBand).trim() !== ''
+    ? normalizeWifiFieldBand(options.wifiBand)
+    : null;
+  const defaults = resolveWifiRadioDefaults(fieldWifiBand ?? rc?.band ?? '5GHz');
+
+  const wifiOpts = getWifiBandFormOptions(
+    fieldWifiBand ?? defaults.wifiBand,
+    row.wifiProtocol ?? defaults.wifiProtocol
   );
-  const band = String(rc?.band ?? '').trim() || deriveWifiApiBand(wifiChannel);
+  const wifiProtocol = ensureOptionValue(
+    String(row.wifiProtocol ?? defaults.wifiProtocol),
+    wifiOpts.protocols,
+    defaults.wifiProtocol
+  );
+  const dependent = getWifiBandFormOptions(fieldWifiBand ?? defaults.wifiBand, wifiProtocol);
+
+  const wifiChannel = ensureOptionValue(
+    Number(
+      row.wifiChannel ??
+        wifiFrequencyToChannel(
+          Number(row.antennaRuntime?.selectedFrequency ?? row.centerFrequency ?? defaults.frequency),
+          fieldWifiBand ?? defaults.wifiBand
+        ) ??
+        defaults.wifiChannel
+    ),
+    dependent.channels,
+    defaults.wifiChannel
+  );
+  const wifiBandwidth = ensureOptionValue(
+    Number(row.wifiBandwidth ?? row.bandwidth ?? defaults.wifiBandwidth),
+    dependent.bandwidths,
+    defaults.wifiBandwidth
+  );
+  const wifiMimo = ensureOptionValue(
+    Number(row.wifiMimo ?? defaults.wifiMimo),
+    dependent.spatialStreams,
+    defaults.wifiMimo
+  );
+  const guardInterval = ensureOptionValue(
+    parseGuardIntervalNs(row.guardInterval, defaults.guardInterval),
+    dependent.guardIntervals,
+    defaults.guardInterval
+  );
+
+  const bandFromRow = String(rc?.band ?? '').trim();
+  const band =
+    bandFromRow ||
+    (fieldWifiBand ? wifiFieldBandToApiBand(fieldWifiBand) : '') ||
+    deriveWifiApiBand(wifiChannel, fieldWifiBand, wifiProtocol);
 
   return {
     noiseFigure: Number(row.noiseFigure ?? rc?.noiseFigure ?? 0),
-    wifiProtocol: String(row.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL),
-    guardInterval: parseGuardIntervalNs(row.guardInterval),
-    wifiMimo: Number(row.wifiMimo ?? DEFAULT_WIFI_MIMO),
+    wifiProtocol,
+    guardInterval,
+    wifiMimo,
     band,
     channel: String(wifiChannel),
-    bandwidth: Number(row.wifiBandwidth ?? row.bandwidth ?? DEFAULT_WIFI_BANDWIDTH),
+    bandwidth: wifiBandwidth,
   };
 }
 
@@ -328,7 +438,7 @@ export function mapApParamsToExistingBsRow(
       txPower,
       powerUnit: normalizePowerUnitForApi(String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')),
       noiseFigure,
-      band: String(params['band'] ?? deriveWifiApiBand(channelNum)),
+      band: String(params['band'] ?? deriveWifiApiBand(channelNum, undefined, String(params['wifiProtocol'] ?? ''))),
       duplex: { isTdd: false, isFdd: false, fddParam: {} },
     },
     antennaRuntime: {

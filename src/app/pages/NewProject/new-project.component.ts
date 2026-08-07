@@ -162,8 +162,7 @@ export class NewProjectComponent implements OnInit {
 
     try {
       const url = `${environment.apiUrl}/api/history/${auth.id}/${auth.session}`;
-      console.log('[NewProject] load history', { url, id: auth.id, session: auth.session });
-      const res = await firstValueFrom(this.http.get<any>(url));
+            const res = await firstValueFrom(this.http.get<any>(url));
       const rawHistory = Array.isArray(res?.history) ? res.history : [];
 
       this.projects = rawHistory.map((row: any, index: number) => this.mapHistoryGroupItem(row, index));
@@ -520,11 +519,7 @@ export class NewProjectComponent implements OnInit {
       this.glbTestService.isGlbMode = true;
       this.draft.setProjectMeta(meta);
 
-      console.log('[NewProject] confirm form with GLB -> navigate to GLBmap', {
-        fileName: this.selectedGlbFile.name,
-        fileSize: this.glbTestService.getFileSize(),
-      });
-
+      
       // 關閉彈窗並跳轉
       this.showCreateModal = false;
       this.router.navigate(['/GLBmap']);
@@ -533,8 +528,7 @@ export class NewProjectComponent implements OnInit {
 
     // ✅ GIS 分支：開啟 MapPicker 第二步
     if (meta.fieldMapSource === 'gis') {
-      console.log('[NewProject] confirm form -> open MapPicker', meta);
-      this.draft.setProjectMeta(meta);
+            this.draft.setProjectMeta(meta);
       this.showCreateModal = false;
       this.showGisPicker = true;
       return;
@@ -568,18 +562,15 @@ export class NewProjectComponent implements OnInit {
 
     if (type === 'gis') this.selectedGisFile = file;
 
-    console.log('[NewProject] file picked', { type, fileName: file?.name });
-  }
+      }
 
   onCancelGisPicker(): void {
     this.showGisPicker = false;
     this.showCreateModal = true;
-    console.log('[NewProject] MapPicker back -> return to Create Modal (keep draft)');
-  }
+      }
 
   onCommittedFromPicker(committed: CommittedMapData): void {
-    console.log('[NewProject] committed from MapPicker -> create & go EditScene', committed);
-    this.draft.setCommittedMap(committed);
+        this.draft.setCommittedMap(committed);
     this.showGisPicker = false;
     // ResultDataService 為 root 單例：先前若已在 EditScene 進入過結果模式，viewMode 會維持 result；
     // 新建專案進場時必須回到編輯模式，否則會沿用舊的結果模式 UI。
