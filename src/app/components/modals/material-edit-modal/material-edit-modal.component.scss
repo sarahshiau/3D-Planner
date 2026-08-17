@@ -1,3 +1,4 @@
+/* overlay */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -21,8 +22,9 @@
 }
 
 .modal-card--narrow {
-  width: 520px;
+  width: 560px;
   max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 64px);
 }
 
 .modal-header {
@@ -32,6 +34,7 @@
   padding: 10px 16px;
   background: var(--navbar-bg);
   border-bottom: 1px solid rgba(205, 219, 232, 0.55);
+  flex-shrink: 0;
 }
 
 .modal-title {
@@ -56,6 +59,9 @@
 
 .modal-body {
   padding: 14px 16px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .form-grid {
@@ -65,7 +71,7 @@
 
 .form-row {
   display: grid;
-  grid-template-columns: 140px 1fr;
+  grid-template-columns: 180px 1fr;
   align-items: center;
   border: 1px solid rgba(205, 219, 232, 0.28);
   background: rgba(10, 14, 28, 0.18);
@@ -76,10 +82,38 @@
   background: rgba(205, 219, 232, 0.12);
   border-right: 1px solid rgba(205, 219, 232, 0.28);
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .field-cell {
   padding: 10px 12px;
+}
+
+.field-cell--radio {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.radio-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+
+  input[type='radio'] {
+    margin: 0;
+    width: 15px;
+    height: 15px;
+  }
+
+  span {
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.92);
+  }
 }
 
 .text-input {
@@ -101,12 +135,66 @@
   max-width: 160px;
 }
 
+.formula-section {
+  margin-top: 14px;
+}
+
+.formula-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.formula-arrow {
+  display: inline-block;
+  transition: transform 0.15s ease;
+  transform: rotate(-90deg);
+
+  &.is-open {
+    transform: rotate(0deg);
+  }
+}
+
+.formula-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 20px 28px;
+  align-items: start;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 4px;
+  line-height: 1.55;
+}
+
+.formula-equations,
+.formula-defs {
+  display: grid;
+  gap: 4px;
+}
+
+.formula-line {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.formula-defs {
+  font-size: 13px;
+}
+
 .modal-footer {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 16px 14px;
   border-top: 1px solid rgba(205, 219, 232, 0.35);
+  flex-shrink: 0;
 }
 
 .modal-footer--right {
@@ -139,4 +227,58 @@
   &:hover {
     background: rgba(255, 255, 255, 0.12);
   }
+}
+
+/* ===== War-room color alignment ===== */
+.modal-card {
+  background: linear-gradient(90deg, rgba(73, 119, 132, 0.55) 0%, rgba(10, 23, 47, 0.72) 100%);
+  border-color: rgba(160, 230, 220, 0.42);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.modal-header {
+  background: rgba(15, 26, 51, 0.82);
+  border-bottom-color: rgba(160, 230, 220, 0.38);
+}
+
+.form-row {
+  background: rgba(10, 23, 47, 0.3);
+  border-color: rgba(160, 230, 220, 0.28);
+}
+
+.label-cell {
+  background: rgba(128, 255, 232, 0.08);
+  border-right-color: rgba(160, 230, 220, 0.24);
+}
+
+.modal-footer {
+  border-top-color: rgba(160, 230, 220, 0.24);
+}
+
+.text-input {
+  background: rgba(8, 17, 31, 0.36);
+  border-color: rgba(160, 230, 220, 0.34);
+
+  &:focus {
+    border-color: rgba(128, 255, 232, 0.9);
+    box-shadow: 0 0 0 1px rgba(128, 255, 232, 0.16);
+  }
+}
+
+.view-btn,
+.primary-btn {
+  border-color: rgba(160, 230, 220, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+
+  &:hover {
+    background: rgba(128, 255, 232, 0.14);
+    border-color: rgba(128, 255, 232, 0.72);
+  }
+}
+
+.primary-btn {
+  background: rgba(128, 255, 232, 0.16);
+  border-color: rgba(128, 255, 232, 0.68);
 }

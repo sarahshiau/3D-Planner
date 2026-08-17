@@ -1,7 +1,12 @@
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { MaterialService } from 'src/app/services/material.service';
-import { AddMaterialPayload, MaterialRow, UpdateMaterialPayload } from 'src/app/models/material.model';
+import {
+  AddMaterialPayload,
+  MaterialRow,
+  UpdateMaterialPayload,
+  formatCoefficientDisplay,
+} from 'src/app/models/material.model';
 import { AuthService } from 'src/app/services/auth.service';
 import { AlertService } from 'src/app/services/alert.service';
 
@@ -53,6 +58,8 @@ export class MaterialManageModalComponent implements OnInit {
     const start = (this.page - 1) * this.pageSize;
     return this.currentRowsAll.slice(start, start + this.pageSize);
   }
+
+  formatCoeff = formatCoefficientDisplay;
 
   constructor(
     private materialService: MaterialService,
@@ -139,6 +146,13 @@ export class MaterialManageModalComponent implements OnInit {
       name: payload.name,
       decay: Number(payload.decayCoefficient),
       property: 'customized',
+      isOutdoor: !!payload.isOutdoor,
+      relativePermittivityA: payload.relativePermittivityA ?? null,
+      relativePermittivityB: payload.relativePermittivityB ?? null,
+      conductivityC: payload.conductivityC ?? null,
+      conductivityD: payload.conductivityD ?? null,
+      frequencyMinGhz: payload.frequencyMinGhz ?? null,
+      frequencyMaxGhz: payload.frequencyMaxGhz ?? null,
       __uiKey: uiKey,
       __uiStatus: 'uploading',
     };

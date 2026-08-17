@@ -25,6 +25,91 @@
             <input class="text-input text-input--sm" type="number" min="0" [(ngModel)]="draft.decay" />
           </div>
         </div>
+
+        <div class="form-row">
+          <div class="label-cell">室內／室外</div>
+          <div class="field-cell field-cell--radio">
+            <label class="radio-inline">
+              <input
+                type="radio"
+                name="material_env_add"
+                [checked]="draft.isOutdoor === false"
+                (change)="setIsOutdoor(false)"
+              />
+              <span>室內</span>
+            </label>
+            <label class="radio-inline">
+              <input
+                type="radio"
+                name="material_env_add"
+                [checked]="draft.isOutdoor === true"
+                (change)="setIsOutdoor(true)"
+              />
+              <span>室外</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">相對介電常數係數 A</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.relativePermittivityA" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">相對介電常數指數 B</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.relativePermittivityB" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">導電率係數 C</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.conductivityC" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">導電率指數 D</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.conductivityD" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">適用最低頻率 (GHz)</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" min="0" step="any" [(ngModel)]="draft.frequencyMinGhz" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="label-cell">適用最高頻率 (GHz)</div>
+          <div class="field-cell">
+            <input class="text-input text-input--sm" type="number" min="0" step="any" [(ngModel)]="draft.frequencyMaxGhz" />
+          </div>
+        </div>
+      </div>
+
+      <div class="formula-section">
+        <button class="formula-toggle" type="button" (click)="toggleFormula()" [attr.aria-expanded]="formulaOpen">
+          <span class="formula-arrow" [class.is-open]="formulaOpen">▾</span>
+          <span>公式說明</span>
+        </button>
+
+        <div class="formula-panel" *ngIf="formulaOpen">
+          <div class="formula-equations">
+            <div class="formula-line">ε<sub>r</sub>(f) = A × f<sup>B</sup></div>
+            <div class="formula-line">σ(f) = C × f<sup>D</sup></div>
+          </div>
+          <div class="formula-defs">
+            <div>f&nbsp;:&nbsp;頻率 (GHz)</div>
+            <div>ε<sub>r</sub>&nbsp;:&nbsp;相對介電常數</div>
+            <div>σ&nbsp;:&nbsp;導電率 (S/m)</div>
+          </div>
+        </div>
       </div>
     </div>
 

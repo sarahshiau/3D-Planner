@@ -1,10 +1,19 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import type { MaterialRow, UpdateMaterialPayload } from 'src/app/models/material.model';
+import type {
+  MaterialCoefficientFields,
+  MaterialRow,
+  UpdateMaterialPayload,
+} from 'src/app/models/material.model';
+import {
+  buildMaterialCoefficientPayload,
+  emptyMaterialCoefficients,
+} from 'src/app/models/material.model';
 import { AlertService } from 'src/app/services/alert.service';
 
-export interface MaterialEditDraft {
+export interface MaterialEditDraft extends MaterialCoefficientFields {
   name: string;
   decay: number | null;
+  isOutdoor: boolean;
 }
 
 @Component({
@@ -19,18 +28,28 @@ export class MaterialEditModalComponent {
   @Output() close = new EventEmitter<void>();
   @Output() confirm = new EventEmitter<UpdateMaterialPayload>();
 
+  formulaOpen = true;
+
   draft: MaterialEditDraft = {
     name: '',
     decay: 0.1,
+    isOutdoor: false,
+    ...emptyMaterialCoefficients(),
   };
 
   constructor(private alertService: AlertService) {}
 
   ngOnInit(): void {
-    // 由 input row 帶入初始值
     this.draft = {
       name: this.row?.name ?? '',
       decay: this.row?.decay ?? 0,
+      isOutdoor: !!this.row?.isOutdoor,
+      relativePermittivityA: this.row?.relativePermittivityA ?? null,
+      relativePermittivityB: this.row?.relativePermittivityB ?? null,
+      conductivityC: this.row?.conductivityC ?? null,
+      conductivityD: this.row?.conductivityD ?? null,
+      frequencyMinGhz: this.row?.frequencyMinGhz ?? null,
+      frequencyMaxGhz: this.row?.frequencyMaxGhz ?? null,
     };
   }
 
@@ -42,6 +61,14 @@ export class MaterialEditModalComponent {
 
   onCancel(): void {
     this.close.emit();
+  }
+
+  toggleFormula(): void {
+    this.formulaOpen = !this.formulaOpen;
+  }
+
+  setIsOutdoor(value: boolean): void {
+    this.draft.isOutdoor = value;
   }
 
   onConfirm(): void {
@@ -64,11 +91,18 @@ export class MaterialEditModalComponent {
       return;
     }
 
+    const coeff = buildMaterialCoefficientPayload(this.draft);
+    if (coeff.ok === false) {
+      this.alertService.info(coeff.message);
+      return;
+    }
+
     const payload: UpdateMaterialPayload = {
       id: target.id,
-      name: this.draft.name.trim(),
+      name,
       decayCoefficient: decayNum,
-      property: 'customized',
+      isOutdoor: !!this.draft.isOutdoor,
+      ...coeff.fields,
     };
 
     this.confirm.emit(payload);

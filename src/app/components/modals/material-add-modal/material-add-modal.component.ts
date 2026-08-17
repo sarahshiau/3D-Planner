@@ -1,10 +1,16 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import { AddMaterialPayload } from 'src/app/models/material.model';
+import {
+  AddMaterialPayload,
+  MaterialCoefficientFields,
+  buildMaterialCoefficientPayload,
+  emptyMaterialCoefficients,
+} from 'src/app/models/material.model';
 import { AlertService } from 'src/app/services/alert.service';
 
-export interface MaterialAddDraft {
+export interface MaterialAddDraft extends MaterialCoefficientFields {
   name: string;
   decay: number | null;
+  isOutdoor: boolean;
 }
 
 @Component({
@@ -17,9 +23,13 @@ export class MaterialAddModalComponent {
   @Output() close = new EventEmitter<void>();
   @Output() confirm = new EventEmitter<AddMaterialPayload>();
 
+  formulaOpen = true;
+
   draft: MaterialAddDraft = {
     name: '',
     decay: 0.1,
+    isOutdoor: false,
+    ...emptyMaterialCoefficients(),
   };
 
   constructor(private alertService: AlertService) {}
@@ -34,6 +44,14 @@ export class MaterialAddModalComponent {
 
   onCancel(): void {
     this.close.emit();
+  }
+
+  toggleFormula(): void {
+    this.formulaOpen = !this.formulaOpen;
+  }
+
+  setIsOutdoor(value: boolean): void {
+    this.draft.isOutdoor = value;
   }
 
   onConfirm(): void {
@@ -53,10 +71,17 @@ export class MaterialAddModalComponent {
       return;
     }
 
+    const coeff = buildMaterialCoefficientPayload(this.draft);
+    if (coeff.ok === false) {
+      this.alertService.info(coeff.message);
+      return;
+    }
+
     const payload: AddMaterialPayload = {
-      name: this.draft.name.trim(),
+      name,
       decayCoefficient: decayNum,
-      property: 'customized',
+      isOutdoor: !!this.draft.isOutdoor,
+      ...coeff.fields,
     };
 
     this.confirm.emit(payload);

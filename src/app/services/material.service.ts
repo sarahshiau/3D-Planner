@@ -6,6 +6,7 @@ import {
   MaterialRow,
   AddMaterialPayload,
   UpdateMaterialPayload,
+  MaterialCoefficientFields,
 } from '../models/material.model';
 import { AuthService } from './auth.service';
 import { environment } from 'src/environments/environment';
@@ -64,7 +65,7 @@ export class MaterialService {
 
   /**
    * Legacy-compatible POST helper
-   * - Content-Type: text/plain
+   * - Content-Type: application/json
    * - Body: JSON.stringify(payload)
    * - responseType: 'text'
    * 避免後端多餘 JSON.parse 導致 "Unexpected token o in JSON at position 1"
@@ -81,31 +82,29 @@ export class MaterialService {
     });
   }
 
-  private deduplicateDefaults(list: MaterialApiDto[]): MaterialApiDto[] {
-    const defaultMap = new Map<string, MaterialApiDto>();
-    const customizedList: MaterialApiDto[] = [];
-
-    for (const item of list ?? []) {
-      const normalized = this.normalizeDto(item);
-
-      if (normalized.property === 'default') {
-        const signature = `${normalized.name}|${normalized.decayCoefficient}|${normalized.property}`;
-        const existing = defaultMap.get(signature);
-
-        if (!existing || normalized.id < existing.id) {
-          defaultMap.set(signature, normalized);
-        }
-        continue;
-      }
-
-      customizedList.push(normalized);
-    }
-
-    return [...Array.from(defaultMap.values()), ...customizedList];
-  }
-
   private normalizeAndMapToRows(list: MaterialApiDto[]): MaterialRow[] {
     return (list ?? []).map((dto) => this.mapDtoToRow(this.normalizeDto(dto)));
+  }
+
+  private normalizeNullableNumber(raw: unknown): number | null {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  private normalizeCoefficients(dto: MaterialApiDto | Record<string, any>): MaterialCoefficientFields {
+    return {
+      relativePermittivityA: this.normalizeNullableNumber(dto?.relativePermittivityA),
+      relativePermittivityB: this.normalizeNullableNumber(dto?.relativePermittivityB),
+      conductivityC: this.normalizeNullableNumber(dto?.conductivityC),
+      conductivityD: this.normalizeNullableNumber(dto?.conductivityD),
+      frequencyMinGhz: this.normalizeNullableNumber(dto?.frequencyMinGhz),
+      frequencyMaxGhz: this.normalizeNullableNumber(dto?.frequencyMaxGhz),
+    };
+  }
+
+  private normalizeIsOutdoor(raw: unknown): boolean {
+    return raw === true || raw === 1 || raw === '1' || raw === 'true';
   }
 
   private normalizeDto(dto: MaterialApiDto): MaterialApiDto {
@@ -114,8 +113,10 @@ export class MaterialService {
 
     return {
       ...dto,
+      ...this.normalizeCoefficients(dto),
       decayCoefficient: Number.isFinite(decayNumber) ? decayNumber : 0,
       property: dto?.property === 'default' ? 'default' : 'customized',
+      isOutdoor: this.normalizeIsOutdoor(dto?.isOutdoor),
     };
   }
 
@@ -128,6 +129,8 @@ export class MaterialService {
       name: dto.name,
       decay: dto.decayCoefficient,
       property: dto.property,
+      isOutdoor: !!dto.isOutdoor,
+      ...this.normalizeCoefficients(dto),
     };
   }
 }

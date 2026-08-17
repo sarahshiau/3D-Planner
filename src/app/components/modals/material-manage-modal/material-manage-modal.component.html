@@ -49,18 +49,32 @@
           <tr>
             <th class="col-name">材質名稱</th>
             <th class="col-decay">材質衰減係數</th>
+            <th class="col-env">室內／室外</th>
+            <th class="col-num">介電常數 A</th>
+            <th class="col-num">介電常數指數 B</th>
+            <th class="col-num">導電率係數 C</th>
+            <th class="col-num">導電率指數 D</th>
+            <th class="col-freq">最低頻率 (GHz)</th>
+            <th class="col-freq">最高頻率 (GHz)</th>
             <th class="col-edit" *ngIf="isCustom">編輯/刪除</th>
           </tr>
         </thead>
 
         <tbody>
           <tr *ngIf="!loadingList && currentRowsPage.length === 0">
-            <td class="table-empty" [attr.colspan]="isCustom ? 3 : 2">無任何資料</td>
+            <td class="table-empty" [attr.colspan]="isCustom ? 10 : 9">無任何資料</td>
           </tr>
 
           <tr *ngFor="let r of currentRowsPage">
             <td class="col-name">{{ r.name }}</td>
             <td class="col-decay">{{ r.decay }}</td>
+            <td class="col-env">{{ r.isOutdoor ? '室外' : '室內' }}</td>
+            <td class="col-num">{{ formatCoeff(r.relativePermittivityA) }}</td>
+            <td class="col-num">{{ formatCoeff(r.relativePermittivityB) }}</td>
+            <td class="col-num">{{ formatCoeff(r.conductivityC) }}</td>
+            <td class="col-num">{{ formatCoeff(r.conductivityD) }}</td>
+            <td class="col-freq">{{ formatCoeff(r.frequencyMinGhz) }}</td>
+            <td class="col-freq">{{ formatCoeff(r.frequencyMaxGhz) }}</td>
 
             <td class="col-edit" *ngIf="isCustom">
               <button class="view-btn" type="button" (click)="onEdit(r)">編輯</button>
