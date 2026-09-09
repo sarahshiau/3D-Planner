@@ -6,10 +6,6 @@ node_modules/
 dist/
 .angular/
 
-# Environment files
-.env
-.env.*
-
 # OS
 .DS_Store
 Thumbs.db
