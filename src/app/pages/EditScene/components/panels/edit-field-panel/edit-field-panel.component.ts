@@ -175,10 +175,6 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     return this.fieldSettingsState?.fieldMapSource === 'glb';
   }
 
-  get showMaxReflectionDepthField(): boolean {
-    return this.intelligentPanelList.length > 0 || this.availablePanelList.length > 0;
-  }
-
   onMaxReflectionDepthChange(value: unknown, inputEl?: HTMLInputElement): void {
     this.ensureSolverConfig();
     const next = clampSolverMaxDepth(value);

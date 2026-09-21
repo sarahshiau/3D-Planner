@@ -805,8 +805,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   pendingSaveMeta: any = null;
   lastSavedAt: string | null = null;
   isSavingResult = false;
-  /** 後端回傳的 taskId（create / update 後更新） */
+  /** 後端回傳的 taskId（create / update / simulation 後更新） */
   storedTaskId = '';
+  /** 最後一次成功 storeResult 的 taskId；「運算結果」必須打這筆，不可沿用進頁快取 */
+  private lastStoredResultTaskId = '';
   /** 上次成功儲存時的專案名稱，用於判斷 update vs storeAsNew */
   lastSavedTaskName = '';
   private loadedHistoryDetail: any | null = null;
@@ -1925,11 +1927,57 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       const respBody = resp?.body;
       if (!respBody || typeof respBody !== 'string') return null;
       const parsed = JSON.parse(respBody);
-      const id = parsed?.taskId ?? parsed?.taskid;
-      return typeof id === 'string' && id.trim() ? id.trim() : null;
+      return this.extractTaskId(parsed);
     } catch {
       return null;
     }
+  }
+
+  private extractTaskId(raw: unknown): string | null {
+    const meta = resolveTaskOutputMetadata(raw);
+    const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const nestedMeta =
+      src?.['metadata'] && typeof src['metadata'] === 'object'
+        ? (src['metadata'] as Record<string, unknown>)
+        : null;
+    const id = String(
+      meta.taskId ||
+      nestedMeta?.['taskId'] ||
+      src?.['taskId'] ||
+      src?.['taskid'] ||
+      ''
+    ).trim();
+    return id || null;
+  }
+
+  private extractSessionId(raw: unknown): string | null {
+    const meta = resolveTaskOutputMetadata(raw);
+    const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const nestedMeta =
+      src?.['metadata'] && typeof src['metadata'] === 'object'
+        ? (src['metadata'] as Record<string, unknown>)
+        : null;
+    const id = String(
+      meta.sessionId ||
+      nestedMeta?.['sessionId'] ||
+      src?.['sessionId'] ||
+      src?.['sessionid'] ||
+      ''
+    ).trim();
+    return id || null;
+  }
+
+  private rememberStoredTaskId(taskId: string | null | undefined): void {
+    const trimmed = String(taskId ?? '').trim();
+    if (trimmed) {
+      this.storedTaskId = trimmed;
+    }
+  }
+
+  private rememberStoredResultTaskId(taskId: string | null | undefined): void {
+    const trimmed = String(taskId ?? '').trim();
+    if (!trimmed) return;
+    this.lastStoredResultTaskId = trimmed;
   }
 
   private async executeStoreTask(
@@ -1954,10 +2002,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       })
     );
 
-    const newTaskId = this.parseTaskIdFromStoreResponse(resp);
-    if (newTaskId) {
-      this.storedTaskId = newTaskId;
-    }
+    this.rememberStoredTaskId(this.parseTaskIdFromStoreResponse(resp));
 
     if (action !== 'storeAsCopy') {
       this.lastSavedTaskName = taskName;
@@ -1965,7 +2010,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.lastSavedAt = new Date().toISOString();
-        return newTaskId;
+    return this.storedTaskId || null;
   }
 
   async saveCurrentTask(action: StoreTaskAction, taskNameOverride?: string): Promise<void> {
@@ -2000,9 +2045,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private async storeCurrentResult(): Promise<void> {
-    const taskId = String(this.storedTaskId || this.completeCalcResult?.taskId || '').trim();
+    const taskId = String(
+      this.storedTaskId ||
+      this.extractTaskId(this.completeCalcResult) ||
+      this.lastStoredResultTaskId ||
+      ''
+    ).trim();
     const sessionId = String(
-      this.completeCalcResult?.sessionId ||
+      this.extractSessionId(this.completeCalcResult) ||
       this.loadedHistorySessionId ||
       this.resolvePhase1SessionId() ||
       ''
@@ -2035,6 +2085,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           taskName,
         })
       );
+      this.rememberStoredResultTaskId(taskId);
+      this.rememberStoredTaskId(taskId);
       this.historyResultAvailable = true;
       this.alertService.success(res?.msg || '運算結果儲存成功。');
     } catch (err: any) {
@@ -7100,16 +7152,23 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   async onOpenStoredResult(): Promise<void> {
     if (!this.canOpenStoredResult()) return;
 
-    const detail = this.loadedHistoryDetail;
-    const taskId = String(detail?.taskId || this.storedTaskId || '').trim();
-    const sessionId = String(this.loadedHistorySessionId || this.auth.getSessionInfo() || '').trim();
+    const taskId = String(
+      this.lastStoredResultTaskId ||
+      this.storedTaskId ||
+      this.extractTaskId(this.completeCalcResult) ||
+      this.extractTaskId(this.loadedHistoryDetail) ||
+      ''
+    ).trim();
+    const sessionId = String(
+      this.loadedHistorySessionId ||
+      this.extractSessionId(this.completeCalcResult) ||
+      this.auth.getSessionInfo() ||
+      this.resolvePhase1SessionId() ||
+      ''
+    ).trim();
+    const userId = String(this.auth.getUserId() ?? '').trim();
 
-    if (!detail?.output) {
-      this.alertService.error('找不到已儲存的運算結果資料。');
-      return;
-    }
-
-    if (!taskId || !sessionId) {
+    if (!taskId || !sessionId || !userId) {
       this.alertService.error('無法載入運算結果：缺少 taskId 或 sessionId。');
       return;
     }
@@ -7117,10 +7176,20 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     this.isLoadingStoredResult = true;
     this.setLoading(true, '載入運算結果...');
     try {
-      const normalized = normalizeCompleteCalcResultResponse(detail);
-      const heatmapRaw = await firstValueFrom(this.resultApiService.getHeatmap(taskId, sessionId));
-      const merged = mergeHeatmapIntoCompleteCalcResult(normalized, heatmapRaw);
+      const [detailRaw, heatmapRaw] = await Promise.all([
+        firstValueFrom(this.taskApiService.getHistoryDetail(userId, sessionId, taskId)),
+        firstValueFrom(this.resultApiService.getHeatmap(taskId, sessionId)),
+      ]);
 
+      const normalized = normalizeCompleteCalcResultResponse(detailRaw);
+      const detailMeta = resolveTaskOutputMetadata(normalized);
+      this.loadedHistoryDetail = normalized;
+      if (detailMeta.sessionId) {
+        this.loadedHistorySessionId = detailMeta.sessionId;
+      }
+      this.rememberStoredResultTaskId(detailMeta.taskId || taskId);
+
+      const merged = mergeHeatmapIntoCompleteCalcResult(normalized, heatmapRaw);
       await this.enterResultModeFromCompleteResult(merged);
     } catch (err: any) {
       console.error('[HistoryResult] load failed', err);
@@ -9968,6 +10037,9 @@ private __antennaPlaceableSeq = 0;
     this.storedTaskId = String(
       historyMeta.taskId || historyDetailDraft?.taskId || ''
     );
+    if (this.historyResultAvailable) {
+      this.lastStoredResultTaskId = this.storedTaskId;
+    }
 
     this.setLoading(true, '載入中...');
 
@@ -22553,12 +22625,15 @@ private analyzeCompleteCalcResult(completeRes: any): {
           taskName: String(demoPayload.taskName ?? input.taskMeta.task_name ?? ''),
         })
       );
-      
 
-      
-      await this.pollSimulationProgress(finalTaskId, finalSessionId);
+      const simulationTaskId =
+        this.parseTaskIdFromStoreResponse(simulationResp) || finalTaskId;
+      this.rememberStoredTaskId(simulationTaskId);
 
-      const completeRes = await this.fetchSimulationResults(finalTaskId, finalSessionId);
+      await this.pollSimulationProgress(simulationTaskId, finalSessionId);
+
+      const completeRes = await this.fetchSimulationResults(simulationTaskId, finalSessionId);
+      this.rememberStoredTaskId(this.extractTaskId(completeRes) || simulationTaskId);
 
                   const resp = completeRes;
       const output = resp?.['5GOutput'];
