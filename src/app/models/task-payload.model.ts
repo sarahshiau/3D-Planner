@@ -17,6 +17,7 @@ import {
   RegionalDivisionFieldRow,
   SubfieldRow,
 } from './field-domain.model';
+import type { PublicSolverConfig } from '../utils/solver-config.util';
 
 /* ================== Builder Input Types ================== */
 
@@ -79,6 +80,7 @@ export interface BuilderBasicFieldInput {
   cutHeights?: number[];
   rsrpThreshold?: number;
   sinrThreshold?: number;
+  solverConfig?: PublicSolverConfig;
   ueList?: Array<{ x: number; y: number; z: number; rxGain?: number }>;
   /**
    * RIS rows normalized at collect time from {@link FieldDomainState.intelligentPanels}.
@@ -571,6 +573,7 @@ export interface BaseTaskPayload {
   isUeTpByRsrp: boolean;
   isBsNumberOptimization: boolean;
   isRisNumberOptimization: boolean;
+  solverConfig?: PublicSolverConfig;
   ueCoverageRatio: number;
   ueAvgSinrRatio: number;
   ueAvgThroughputRatio: number;

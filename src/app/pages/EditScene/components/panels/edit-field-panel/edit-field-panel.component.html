@@ -208,6 +208,21 @@
                 </select>
             </div>
 
+            <div class="field-line" *ngIf="showMaxReflectionDepthField">
+                <span class="field-label">最多反射次數</span>
+                <input
+                  #maxReflectionInput
+                  type="number"
+                  class="inline-input small"
+                  min="0"
+                  max="5"
+                  step="1"
+                  [ngModel]="fieldSettingsState.solverConfig.maxDepth"
+                  (ngModelChange)="onMaxReflectionDepthChange($event, maxReflectionInput)"
+                  (blur)="onMaxReflectionDepthChange(maxReflectionInput.value, maxReflectionInput)" />
+                <span class="unit-text">次（輸入範圍：0～5）</span>
+            </div>
+
             </div>
             
             <!-- 場域障礙物資訊 -->

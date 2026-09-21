@@ -191,6 +191,11 @@ import {
   toStoreTaskMapProtocol,
 } from 'src/app/utils/default-path-loss-model.util';
 import {
+  createDefaultPublicSolverConfig,
+  normalizePublicSolverConfig,
+  PublicSolverConfig,
+} from 'src/app/utils/solver-config.util';
+import {
   OBSTACLE_MATERIAL_DEFAULT_ID_LANDSCAPE,
   resolveObstacleMaterialFields,
   resolveObstacleMaterialId,
@@ -277,6 +282,7 @@ export type EditSceneFieldSettingsState = {
   heatmapGrid: string;
   rsrpThreshold: number;
   sinrThreshold: number;
+  solverConfig: PublicSolverConfig;
 };
 
 export type CommittedMapMeta = {
@@ -2228,6 +2234,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       },
     };
     payload.pathLossModelId = pathLossModelId;
+
+    payload.solverConfig = normalizePublicSolverConfig(this.fieldSettingsState.solverConfig);
 
     const mapSource = this.buildMapSourcePayload();
     if (mapSource) {
@@ -6121,6 +6129,25 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return true;
   }
 
+  private hasPlacedUeForCompute(): boolean {
+    return (this.fieldDomainStore.snapshot?.ueList?.length ?? 0) > 0;
+  }
+
+  /** 有射線追蹤權限時，運算會走 RT，需至少 1 個行動終端。 */
+  private needsUeForRayTracing(): boolean {
+    return this.auth.canUseRayTracing() && !this.hasPlacedUeForCompute();
+  }
+
+  get startComputeHint(): string {
+    if (!this.canStartCompute()) {
+      return '請先放置至少 1 個基站';
+    }
+    if (this.needsUeForRayTracing()) {
+      return '射線追蹤模式請先放置至少 1 個行動終端';
+    }
+    return '';
+  }
+
   // -------------------- 開始運算 --------------------
   // async onStartCompute(): Promise<void> {
   //   console.log('[UI][StartCompute] ENTER onStartCompute', {
@@ -6421,6 +6448,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   async onStartCompute(): Promise<void> {
     
     if (!this.guardEditWrite('onStartCompute')) return;
+
+    if (this.needsUeForRayTracing()) {
+      this.alertService.info('射線追蹤模式需放置行動終端，請先放置至少 1 個行動終端');
+      return;
+    }
 
     this.distMode = 'sinr';
 
@@ -7131,6 +7163,7 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     heatmapGrid: '4x4',
     rsrpThreshold: SIMULATION_SEED_FALLBACK.rsrpThreshold,
     sinrThreshold: SIMULATION_SEED_FALLBACK.sinrThreshold,
+    solverConfig: createDefaultPublicSolverConfig(),
   };
 
   /** 已確認的網路種類（切換需確認清除基站時可還原） */
@@ -20283,6 +20316,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (cutHeights.length > 0) {
       this.fieldSettingsState.cutHeights = [cutHeights[0] ?? '', cutHeights[1] ?? '', cutHeights[2] ?? ''];
     }
+
+    this.fieldSettingsState.solverConfig = normalizePublicSolverConfig(meta.solverConfig);
+
+    const rsrp = Number(meta.rsrpThreshold);
+    if (Number.isFinite(rsrp)) {
+      this.fieldSettingsState.rsrpThreshold = rsrp;
+    }
+    const sinr = Number(meta.sinrThreshold);
+    if (Number.isFinite(sinr)) {
+      this.fieldSettingsState.sinrThreshold = sinr;
+    }
   }
 
   private normalizeFiveGBandForNetwork(raw: unknown, network: ProjectNetworkType): string {
@@ -20379,6 +20423,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       },
       heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
       cutHeights: cutHeights.length > 0 ? cutHeights : ['1.05'],
+      solverConfig: input?.solverConfig ?? null,
+      rsrpThreshold: Number(input?.field?.threshold?.rsrp),
+      sinrThreshold: Number(input?.field?.threshold?.sinr),
     };
 
     const committed = hasBbox
@@ -21154,6 +21201,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       wifiBand: fs.wifiBand,
       rsrpThreshold: fs.rsrpThreshold,
       sinrThreshold: fs.sinrThreshold,
+      solverConfig: normalizePublicSolverConfig(fs.solverConfig),
       ueList: ueListNormalized.map(ue => ({
         x: ue.x,
         y: ue.y,
@@ -22444,6 +22492,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       // Step 3: 使用 storeAsCopy 回傳的 taskId（不再額外 POST storeTask，避免 action=create）
       // 最終保底：selectedPlanningMode=current 的「現有場域訊號模擬」一定要是 isSimulation=true
       demoPayload.isSimulation = true;
+      demoPayload.solverConfig = normalizePublicSolverConfig(this.fieldSettingsState.solverConfig);
             
       // [Patch 3] Final payload debug: source BS, serialized legacy, final request
       const sourceBsForLog = toBsSourceRows(input?.basicField?.existingBs ?? []);

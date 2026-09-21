@@ -10,6 +10,7 @@ import {
   normalizeProjectNetworkType,
   toStoreTaskMapProtocol,
 } from '../utils/default-path-loss-model.util';
+import { normalizePublicSolverConfig } from '../utils/solver-config.util';
 import type {
   SimulationRequestOptions,
   StoreTaskAction,
@@ -530,6 +531,10 @@ function buildAlgorithmSection(payload: Record<string, unknown>): Record<string,
   return normalizeStoreTaskAlgorithm(null, payload);
 }
 
+function resolveSolverConfig(payload: Record<string, unknown>): ReturnType<typeof normalizePublicSolverConfig> {
+  return normalizePublicSolverConfig(payload['solverConfig']);
+}
+
 /**
  * Convert legacy builder payload or partial v2 payload to strict TaskInputPayload.
  */
@@ -556,6 +561,7 @@ export function buildStoreTaskV2Payload(
       apList: p.apList ? normalizeStoreTaskApList(p.apList, { planningMode: true }) : p.apList,
       obstacleList: normalizeObstacleList(p.obstacleList),
       algorithm: normalizeStoreTaskAlgorithm(p.algorithm, p as unknown as Record<string, unknown>),
+      solverConfig: normalizePublicSolverConfig(p.solverConfig),
     };
   }
 
@@ -594,6 +600,7 @@ export function buildStoreTaskV2Payload(
     obstacleList: normalizeObstacleList(parseObstacleList(src)),
     slice: normalizeStoreTaskSlice(src['slice']),
     algorithm: buildAlgorithmSection(src),
+    solverConfig: resolveSolverConfig(src),
   };
 }
 
@@ -641,6 +648,7 @@ export function buildSimulationV2Payload(
       ...normalizeStoreTaskAlgorithm(src['algorithm'], src),
       isSimulation: true,
     },
+    solverConfig: resolveSolverConfig(src),
   };
 
   if (taskId) {

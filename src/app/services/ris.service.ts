@@ -441,16 +441,29 @@ export class RisService {
   }
 
   /**
+   * Excel MIME for RIS profile uploads. Empty/text/plain file.type would otherwise
+   * show up as Content-Type: text/plain on the multipart file part.
+   */
+  private toExcelFormFile(file: File): File {
+    const fileName = file?.name || 'ris-profile.xlsx';
+    const lower = fileName.toLowerCase();
+    const mime = lower.endsWith('.xlsx')
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : lower.endsWith('.xls')
+        ? 'application/vnd.ms-excel'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    if (file.type === mime) {
+      return file;
+    }
+    return new File([file], fileName, { type: mime });
+  }
+
+  /**
    * Add a new RIS (customized) via backend API.
    * POST /api/addRis/{session}
-   *
-   * [PATCH][RIS][ADD][WORKAROUND_TEXT_PLAIN]
-   * ✅ CRITICAL: This is the ONLY entry point for adding RIS.
-   * Workaround: Some legacy backends incorrectly do JSON.parse(req.body) even when req.body is already an object.
-   * To avoid "Unexpected token o in JSON at position 1", we MUST:
-   * 1) Send Content-Type: text/plain; charset=utf-8
-   * 2) Send body as JSON.stringify(payload) - a STRING, not object
-   * 3) Use responseType: 'text' and parse safely to extract risID
+   * Request body is JSON (application/json). Excel files are sent separately
+   * via addRisProfile as multipart/form-data.
    */
   add(payload: AddRisPayload, sessionOverride?: string): Observable<{ risID: number }> {
     const session = sessionOverride || this.getSession();
@@ -460,18 +473,13 @@ export class RisService {
 
     const url = `${this.apiBase}/addRis/${session}`;
 
-    // ===== [PATCH][RIS][ADD][HEADER_MATCH_LEGACY] =====
-    // Keep Content-Type EXACTLY as legacy: "text/plain"
-    // Some legacy servers branch parser logic by strict string match.
     const headers = new HttpHeaders({
-      'Content-Type': 'text/plain',
+      'Content-Type': 'application/json',
       'Accept': 'application/json, text/plain, */*',
     });
 
-    // ✅ MUST: body must be a STRING
     const bodyText = JSON.stringify(payload);
 
-        
     return this.http
       .post(url, bodyText, {
         headers,
@@ -487,9 +495,9 @@ export class RisService {
             throw new Error('[RIS] addRis empty response body (backend likely crashed)');
           }
 
-          // 後端正常回： {"risID":24,"statusCode":200,"msg":"..."}
+          // 後端正常回： {"risID":24,"statusCode":200,"msg":"..."} 或 {"risId":2,"msg":"..."}
           const parsed = this.safeJsonParse<any>(raw);
-          const risID = Number(parsed?.risID);
+          const risID = Number(parsed?.risID ?? parsed?.risId);
 
           if (!Number.isFinite(risID) || risID <= 0) {
             throw new Error(`[RIS] addRis invalid response. raw=${raw}`);
@@ -539,9 +547,10 @@ export class RisService {
     fd.append('refVertical', String(payload.refVertical));
     fd.append('refCoefficient', String(payload.refCoefficient));
     fd.append('sha256sum', payload.sha256sum);
-    fd.append('file', payload.file);
+    const uploadFile = this.toExcelFormFile(payload.file);
+    fd.append('file', uploadFile, uploadFile.name);
 
-    
+    // Do not set Content-Type: the browser must add multipart/form-data with boundary.
     return this.http.post(url, fd).pipe(
       catchError((err) => {
         console.error('[RisService] addRisProfile error', err);
@@ -662,7 +671,8 @@ export class RisService {
 
     // file is optional (backend currently does not require it)
     if (payload?.file) {
-      fd.append('file', payload.file);
+      const uploadFile = this.toExcelFormFile(payload.file);
+      fd.append('file', uploadFile, uploadFile.name);
     }
 
     

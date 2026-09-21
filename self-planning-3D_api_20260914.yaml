@@ -2,7 +2,17 @@ openapi: 3.0.3
 info:
   title: Athena Planning API (v2 Payload)
   version: '2.0'
-  description: '**Scope:**
+  x-contract-variant: solver-config-only
+  description: '**本契約版本:**
+
+    - 保留 GPS 改版前的公尺座標 payload。
+
+    - 加入前端四欄 `solverConfig` 與 RT 執行設定回聲。
+
+    - 不包含 `gpsBounds`、經緯度 position、正投影或逆投影契約。
+
+
+    **Scope:**
 
     - **Endpoint name 保持穩定**
 
@@ -198,6 +208,8 @@ paths:
                 $ref: '#/components/examples/TaskInputWiFiOnly'
               multi:
                 $ref: '#/components/examples/TaskInputMultiProtocol'
+              create_solver_config_null:
+                $ref: '#/components/examples/TaskInputCreateSolverConfigNull'
       responses:
         '200':
           description: 儲存成功
@@ -242,7 +254,10 @@ paths:
       tags:
       - Compute
       summary: 規劃模式 (Planning)
-      description: 'taskId 必填:前端須先 storeTask 取得 taskId 再帶入。缺少或格式錯誤回 422;taskId 內的 userId 與 session 不符回 403。'
+      description: '**目前一律回 501**:plan mode 尚未實作。payload 仍會完整驗證(422)、session/task
+        歸屬仍會檢查(401/403/404),但不會啟動計算、不會寫入任何資料。
+
+        taskId 必填:前端須先 storeTask 取得 taskId 再帶入。缺少或格式錯誤回 422;taskId 內的 userId 與 session 不符回 403。'
       operationId: calculate
       requestBody:
         required: true
@@ -258,18 +273,14 @@ paths:
               multi:
                 $ref: '#/components/examples/TaskCalculationMultiProtocol'
       responses:
-        '200':
-          description: 計算啟動,回傳 taskId(前端輪詢 /progress 看進度)
+        '501':
+          description: plan mode 尚未實作(payload 已通過驗證,但不會計算也不會保存)
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  taskId:
-                    type: string
-                    example: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+                $ref: '#/components/schemas/ErrorResponse'
               example:
-                taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+                msg: plan mode not implemented
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -296,8 +307,14 @@ paths:
             examples:
               5g_only:
                 $ref: '#/components/examples/TaskSimulation5GOnly'
-              wifi_only:
+              wifi_5g:
                 $ref: '#/components/examples/TaskSimulationWiFiOnly'
+              wifi_24g:
+                $ref: '#/components/examples/TaskSimulationWiFi24G'
+              wifi_6g:
+                $ref: '#/components/examples/TaskSimulationWiFi6G'
+              wifi_halow:
+                $ref: '#/components/examples/TaskSimulationWiFiHaLow'
               multi:
                 $ref: '#/components/examples/TaskSimulationMultiProtocol'
       responses:
@@ -671,7 +688,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskOutputPayload'
+                # allOf narrows: compute never accepts solverConfig: null, so the
+                # result input always carries the complete public four keys
+                # (unlike /historyDetail, where a create draft may be null).
+                allOf:
+                - $ref: '#/components/schemas/TaskOutputPayload'
+                - type: object
+                  properties:
+                    input:
+                      type: object
+                      required:
+                      - solverConfig
+                      properties:
+                        solverConfig:
+                          $ref: '#/components/schemas/PublicSolverConfig'
               examples:
                 5g_only:
                   $ref: '#/components/examples/TaskOutput5GOnly'
@@ -1541,6 +1571,13 @@ paths:
             example:
               name: my_glass_wall
               decayCoefficient: 4.5
+              isOutdoor: false
+              relativePermittivityA: 5.31
+              relativePermittivityB: 0
+              conductivityC: 0.0326
+              conductivityD: 0.8095
+              frequencyMinGhz: 1
+              frequencyMaxGhz: 10
       responses:
         '200':
           description: 新增成功
@@ -1569,7 +1606,7 @@ paths:
     get:
       tags:
       - Library — Obstacle
-      summary: 取得使用者障礙物材料清單
+      summary: 取得 default 與使用者障礙物材料清單
       operationId: getObstacle
       parameters:
       - name: sessionId
@@ -1588,16 +1625,34 @@ paths:
                 items:
                   $ref: '#/components/schemas/ObstacleMaterial'
               example:
-              - id: 1
+              - id: 101
                 name: my_glass_wall
+                chineseName: my_glass_wall
                 decayCoefficient: 4.5
                 property: customized
                 user: henry
-              - id: 2
-                name: concrete_wall
-                decayCoefficient: 12.5
+                isOutdoor: false
+                materialClass: null
+                relativePermittivityA: 5.31
+                relativePermittivityB: 0
+                conductivityC: 0.0326
+                conductivityD: 0.8095
+                frequencyMinGhz: 1
+                frequencyMaxGhz: 10
+              - id: 1
+                name: Wood
+                chineseName: 木頭
+                decayCoefficient: 3
                 property: default
                 user: default
+                isOutdoor: false
+                materialClass: Wood
+                relativePermittivityA: 1.99
+                relativePermittivityB: 0
+                conductivityC: 0.0047
+                conductivityD: 1.0718
+                frequencyMinGhz: 0.001
+                frequencyMaxGhz: 100
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -1621,6 +1676,16 @@ paths:
           application/json:
             schema:
               type: object
+              description: >-
+                Full-replace update (no merge). isOutdoor defaults to false when
+                omitted; the six coefficient fields are all-or-none and omitting
+                the block clears the coefficient-band set, so the six response
+                fields become null. A null coefficient counts as absent; if none
+                of the six fields is non-null, the block is treated as omitted.
+                sionnaItuType /
+                materialClass are silently ignored on write. id must reference a
+                custom material (is_custom=1); default seeded rows are read-only
+                and return 403.
               required:
               - id
               - name
@@ -1628,17 +1693,59 @@ paths:
               properties:
                 id:
                   type: integer
-                  example: 1
+                  description: >-
+                    Id of a custom material (is_custom=1). Default rows return
+                    403.
+                  example: 101
                 name:
                   type: string
                   example: my_glass_wall_v2
                 decayCoefficient:
                   type: number
                   example: 5
+                isOutdoor:
+                  type: boolean
+                  example: false
+                  description: >-
+                    Optional; defaults to false when omitted. When sent it must
+                    be a real boolean (true/false); numeric 1/0 or the strings
+                    "true"/"false" are rejected with 422.
+                relativePermittivityA:
+                  type: number
+                  nullable: true
+                  example: 5.31
+                relativePermittivityB:
+                  type: number
+                  nullable: true
+                  example: 0
+                conductivityC:
+                  type: number
+                  nullable: true
+                  example: 0.0326
+                conductivityD:
+                  type: number
+                  nullable: true
+                  example: 0.8095
+                frequencyMinGhz:
+                  type: number
+                  nullable: true
+                  exclusiveMinimum: 0
+                  example: 1
+                frequencyMaxGhz:
+                  type: number
+                  nullable: true
+                  example: 10
             example:
-              id: 1
+              id: 101
               name: my_glass_wall_v2
               decayCoefficient: 5
+              isOutdoor: false
+              relativePermittivityA: 5.31
+              relativePermittivityB: 0
+              conductivityC: 0.0326
+              conductivityD: 0.8095
+              frequencyMinGhz: 1
+              frequencyMaxGhz: 10
       responses:
         '200':
           description: 更新成功
@@ -1654,6 +1761,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: 同 user 其他障礙物材料已使用相同名稱
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                msg: Obstacle material with name 'my_glass_wall_v2' already exists
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '500':
@@ -1692,6 +1807,26 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: 障礙物材料仍被 task 引用，無法刪除
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - msg
+                - groups
+                properties:
+                  msg:
+                    type: string
+                  groups:
+                    type: array
+                    items:
+                      type: string
+              example:
+                msg: Obstacle material is used by existing task groups
+                groups:
+                - demo_5g
         '500':
           $ref: '#/components/responses/ServerError'
   /api/getAntenna/{sessionId}:
@@ -2250,12 +2385,12 @@ paths:
                 properties:
                   risId:
                     type: integer
-                    example: 1
+                    example: 2
                   msg:
                     type: string
                     example: add ris successfully.
               example:
-                risId: 1
+                risId: 2
                 msg: add ris successfully.
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -2337,7 +2472,7 @@ paths:
         required: true
         schema:
           type: integer
-          example: 1
+          example: 2
       - name: sessionId
         in: path
         required: true
@@ -2360,12 +2495,12 @@ paths:
                 properties:
                   profileId:
                     type: integer
-                    example: 1
+                    example: 3
                   msg:
                     type: string
                     example: add ris profile successfully.
               example:
-                profileId: 1
+                profileId: 3
                 msg: add ris profile successfully.
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -2471,7 +2606,7 @@ paths:
         required: true
         schema:
           type: integer
-          example: 1
+          example: 2
       - name: sessionId
         in: path
         required: true
@@ -2515,13 +2650,13 @@ paths:
         required: true
         schema:
           type: integer
-          example: 1
+          example: 2
       - name: profileId
         in: path
         required: true
         schema:
           type: integer
-          example: 1
+          example: 3
       - name: sessionId
         in: path
         required: true
@@ -2579,7 +2714,7 @@ paths:
                 properties:
                   risId:
                     type: integer
-                    example: 1
+                    example: 2
       responses:
         '200':
           description: 更新成功
@@ -2679,7 +2814,7 @@ paths:
         required: true
         schema:
           type: integer
-          example: 1
+          example: 2
       - name: sessionId
         in: path
         required: true
@@ -2960,6 +3095,11 @@ components:
         taskId: ''
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskName: demo_5g
+        solverConfig: &PublicSolverConfigExample
+          maxDepth: 2
+          reflection: true
+          refraction: true
+          diffraction: true
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: demo_5g
@@ -3121,7 +3261,7 @@ components:
               frequency: []
         risList:
           defaultRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 89.3
@@ -3131,7 +3271,7 @@ components:
             insHorizontal: 0
             insVertical: 0
           candidateRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 37
@@ -3140,7 +3280,7 @@ components:
             profileId: 2
             insHorizontal: 0
             insVertical: 0
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 101.1
@@ -3369,6 +3509,18 @@ components:
                 compliance: moreThan
                 value: 15
           optInfo: {}
+    TaskInputCreateSolverConfigNull:
+      summary: create + solverConfig null(尚未設定 solver)
+      description: >
+        只有 `action: create` 可以把整個 `solverConfig` 送成 `null`,表示使用者還沒設定
+        RT solver;後端存成十欄全 NULL 的草稿 row,`/historyDetail` 讀回
+        `input.solverConfig: null`。完整場景欄位見 5G 純 BS 範例,這裡只保留最小可存草稿。
+      value:
+        action: create
+        taskId: ''
+        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+        taskName: demo_5g_draft
+        solverConfig: null
     TaskInputWiFiOnly:
       summary: Wi-Fi 純 AP 場景
       value: &TaskInputWiFiOnlyValue
@@ -3376,6 +3528,7 @@ components:
         taskId: ''
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskName: demo_wifi
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: demo_wifi
@@ -3448,8 +3601,8 @@ components:
                 - 2.5
                 installation: Ceiling
               gain: 0
-              ulFrequency: 5180
-              dlFrequency: 5180
+              ulFrequency: 5210
+              dlFrequency: 5210
               angle:
                 theta: 0
                 phi: 0
@@ -3558,6 +3711,7 @@ components:
         taskId: ''
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskName: demo_multi
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: demo_multi
@@ -3743,7 +3897,7 @@ components:
               channel: "6"
               bandwidth: 20
             antenna:
-            - id: 20
+            - id: 3
               floorId: 1
               position:
                 coordinate:
@@ -3779,7 +3933,7 @@ components:
               channel: "6"
               bandwidth: 20
             antenna:
-            - id: 20
+            - id: 3
               floorId: 1
               position:
                 coordinate:
@@ -3809,7 +3963,7 @@ components:
               - 2437
         risList:
           defaultRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 60
@@ -3819,7 +3973,7 @@ components:
             insHorizontal: 0
             insVertical: 0
           candidateRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 120
@@ -3940,6 +4094,12 @@ components:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_5g
+        # 公共四欄必須整組送齊;此例關掉繞射(內部 edge / lit-region 一併關掉)
+        solverConfig:
+          maxDepth: 3
+          reflection: true
+          refraction: true
+          diffraction: false
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_5g
@@ -4035,7 +4195,7 @@ components:
               frequency: []
         risList:
           defaultRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 89.3
@@ -4164,11 +4324,12 @@ components:
           evaluationFunc: *id004
           optInfo: {}
     TaskSimulationWiFiOnly:
-      summary: Simulation — Wi-Fi 純 AP 場景
+      summary: Simulation — Wi-Fi 5G (Wi-Fi 6, ch42)
       value:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_wifi
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_wifi
@@ -4241,8 +4402,509 @@ components:
                 - 2.5
                 installation: Ceiling
               gain: 0
-              ulFrequency: 5180
-              dlFrequency: 5180
+              ulFrequency: 5210
+              dlFrequency: 5210
+              angle:
+                theta: 0
+                phi: 0
+                fixed: false
+          candidateAp:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        risList:
+          defaultRis: []
+          candidateRis: []
+        ueList:
+        - id: 1
+          floorId: 1
+          position:
+          - 8
+          - 5
+          - 1
+          rxGain: 0
+        obstacleList:
+        - floorId: 1
+          position:
+          - 15
+          - 12
+          - 0
+          obstLength: 2.5
+          obstWidth: 1.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 0
+          color: '#806c5c'
+          name: building_001
+        - floorId: 1
+          position:
+          - 18
+          - 14
+          - 0
+          obstLength: 2.5
+          obstWidth: 2.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 2
+          color: '#806c5c'
+          name: building_002
+        - floorId: 1
+          position:
+          - 90
+          - 50
+          - 0
+          obstLength: 12
+          obstWidth: 8
+          obstHeight: 10
+          angle: 0
+          materialId: 1
+          shape: 4
+          color: '#5c7380'
+          name: building_003
+          footprintPoints:
+          - x: 84
+            z: 46
+          - x: 96
+            z: 46
+          - x: 96
+            z: 54
+          - x: 84
+            z: 54
+        slice:
+          list: []
+          bsMap: {}
+          ueMap: {}
+        algorithm:
+          isSimulation: true
+          maxConnectionNum: 32
+          bs:
+            availableNewNumber: 0
+            addFixedNumber: 0
+            isNumberOptimization: false
+            setting: *id005
+          ris:
+            availableNewNumber: 0
+            isNumberOptimization: false
+          evaluationFunc: *id004
+          optInfo: {}
+    TaskSimulationWiFi24G:
+      summary: Simulation — Wi-Fi 2.4G (Wi-Fi 4, ch6)
+      value:
+        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+        taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+        taskName: sim_wifi
+        solverConfig: *PublicSolverConfigExample
+        createTime: '2026-05-29 14:30:00'
+        map:
+          mapName: sim_wifi
+          protocol: Wi-Fi
+          length: 30
+          width: 20
+          resolution: 1
+          geographicalNorth: 0
+          floorInfo:
+          - floorId: 1
+            floorName: Office
+            floorHeight: 3
+            ceilingMaterialId: 2
+            floorMaterialId: 2
+          height:
+          - floorId: 1
+            sliceHeight:
+            - 1
+          mapSource: *id001
+        field:
+          defaultPathLossModel:
+            5g: -1
+            wifi: 1
+          threshold:
+            sinr: 15
+            snr: 20
+            rsrp: -90
+            rssi: -70
+            opt:
+              sinr: 0
+              rsrp: -105
+          regionalDivision: *id002
+          subfieldList: *id003
+        bsList:
+          defaultBs: []
+          candidateBs:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        apList:
+          defaultAp:
+          - id: 1
+            floorId: 1
+            protocol: Wi-Fi
+            color:
+            - hsl(200,75%,42%)
+            - hsl(200,75%,22%)
+            position:
+            - 15
+            - 10
+            - 2.5
+            txPower: 0
+            powerUnit: dbm
+            params:
+              noiseFigure: 0
+              wifiProtocol: Wi-Fi 4
+              guardInterval: 800
+              wifiMimo: 2
+              band: 2.4G
+              channel: "6"
+              bandwidth: 20
+            antenna:
+            - id: 4
+              floorId: 1
+              position:
+                coordinate:
+                - 15
+                - 10
+                - 2.5
+                installation: Ceiling
+              gain: 0
+              ulFrequency: 2437
+              dlFrequency: 2437
+              angle:
+                theta: 0
+                phi: 0
+                fixed: false
+          candidateAp:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        risList:
+          defaultRis: []
+          candidateRis: []
+        ueList:
+        - id: 1
+          floorId: 1
+          position:
+          - 8
+          - 5
+          - 1
+          rxGain: 0
+        obstacleList:
+        - floorId: 1
+          position:
+          - 15
+          - 12
+          - 0
+          obstLength: 2.5
+          obstWidth: 1.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 0
+          color: '#806c5c'
+          name: building_001
+        - floorId: 1
+          position:
+          - 18
+          - 14
+          - 0
+          obstLength: 2.5
+          obstWidth: 2.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 2
+          color: '#806c5c'
+          name: building_002
+        - floorId: 1
+          position:
+          - 90
+          - 50
+          - 0
+          obstLength: 12
+          obstWidth: 8
+          obstHeight: 10
+          angle: 0
+          materialId: 1
+          shape: 4
+          color: '#5c7380'
+          name: building_003
+          footprintPoints:
+          - x: 84
+            z: 46
+          - x: 96
+            z: 46
+          - x: 96
+            z: 54
+          - x: 84
+            z: 54
+        slice:
+          list: []
+          bsMap: {}
+          ueMap: {}
+        algorithm:
+          isSimulation: true
+          maxConnectionNum: 32
+          bs:
+            availableNewNumber: 0
+            addFixedNumber: 0
+            isNumberOptimization: false
+            setting: *id005
+          ris:
+            availableNewNumber: 0
+            isNumberOptimization: false
+          evaluationFunc: *id004
+          optInfo: {}
+    TaskSimulationWiFi6G:
+      summary: Simulation — Wi-Fi 6G (Wi-Fi 6E, ch15)
+      value:
+        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+        taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+        taskName: sim_wifi
+        solverConfig: *PublicSolverConfigExample
+        createTime: '2026-05-29 14:30:00'
+        map:
+          mapName: sim_wifi
+          protocol: Wi-Fi
+          length: 30
+          width: 20
+          resolution: 1
+          geographicalNorth: 0
+          floorInfo:
+          - floorId: 1
+            floorName: Office
+            floorHeight: 3
+            ceilingMaterialId: 2
+            floorMaterialId: 2
+          height:
+          - floorId: 1
+            sliceHeight:
+            - 1
+          mapSource: *id001
+        field:
+          defaultPathLossModel:
+            5g: -1
+            wifi: 1
+          threshold:
+            sinr: 15
+            snr: 20
+            rsrp: -90
+            rssi: -70
+            opt:
+              sinr: 0
+              rsrp: -105
+          regionalDivision: *id002
+          subfieldList: *id003
+        bsList:
+          defaultBs: []
+          candidateBs:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        apList:
+          defaultAp:
+          - id: 1
+            floorId: 1
+            protocol: Wi-Fi
+            color:
+            - hsl(200,75%,42%)
+            - hsl(200,75%,22%)
+            position:
+            - 15
+            - 10
+            - 2.5
+            txPower: 0
+            powerUnit: dbm
+            params:
+              noiseFigure: 0
+              wifiProtocol: Wi-Fi 6E
+              guardInterval: 800
+              wifiMimo: 2
+              band: 6G
+              channel: "15"
+              bandwidth: 160
+            antenna:
+            - id: 4
+              floorId: 1
+              position:
+                coordinate:
+                - 15
+                - 10
+                - 2.5
+                installation: Ceiling
+              gain: 0
+              ulFrequency: 6025
+              dlFrequency: 6025
+              angle:
+                theta: 0
+                phi: 0
+                fixed: false
+          candidateAp:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        risList:
+          defaultRis: []
+          candidateRis: []
+        ueList:
+        - id: 1
+          floorId: 1
+          position:
+          - 8
+          - 5
+          - 1
+          rxGain: 0
+        obstacleList:
+        - floorId: 1
+          position:
+          - 15
+          - 12
+          - 0
+          obstLength: 2.5
+          obstWidth: 1.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 0
+          color: '#806c5c'
+          name: building_001
+        - floorId: 1
+          position:
+          - 18
+          - 14
+          - 0
+          obstLength: 2.5
+          obstWidth: 2.5
+          obstHeight: 3
+          angle: 0
+          materialId: 2
+          shape: 2
+          color: '#806c5c'
+          name: building_002
+        - floorId: 1
+          position:
+          - 90
+          - 50
+          - 0
+          obstLength: 12
+          obstWidth: 8
+          obstHeight: 10
+          angle: 0
+          materialId: 1
+          shape: 4
+          color: '#5c7380'
+          name: building_003
+          footprintPoints:
+          - x: 84
+            z: 46
+          - x: 96
+            z: 46
+          - x: 96
+            z: 54
+          - x: 84
+            z: 54
+        slice:
+          list: []
+          bsMap: {}
+          ueMap: {}
+        algorithm:
+          isSimulation: true
+          maxConnectionNum: 32
+          bs:
+            availableNewNumber: 0
+            addFixedNumber: 0
+            isNumberOptimization: false
+            setting: *id005
+          ris:
+            availableNewNumber: 0
+            isNumberOptimization: false
+          evaluationFunc: *id004
+          optInfo: {}
+    TaskSimulationWiFiHaLow:
+      summary: Simulation — Wi-Fi HaLow (900M, ch36)
+      value:
+        sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
+        taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
+        taskName: sim_wifi
+        solverConfig: *PublicSolverConfigExample
+        createTime: '2026-05-29 14:30:00'
+        map:
+          mapName: sim_wifi
+          protocol: Wi-Fi
+          length: 30
+          width: 20
+          resolution: 1
+          geographicalNorth: 0
+          floorInfo:
+          - floorId: 1
+            floorName: Office
+            floorHeight: 3
+            ceilingMaterialId: 2
+            floorMaterialId: 2
+          height:
+          - floorId: 1
+            sliceHeight:
+            - 1
+          mapSource: *id001
+        field:
+          defaultPathLossModel:
+            5g: -1
+            wifi: 1
+          threshold:
+            sinr: 15
+            snr: 20
+            rsrp: -90
+            rssi: -70
+            opt:
+              sinr: 0
+              rsrp: -105
+          regionalDivision: *id002
+          subfieldList: *id003
+        bsList:
+          defaultBs: []
+          candidateBs:
+            position: []
+            antenna:
+              id: []
+              frequency: []
+        apList:
+          defaultAp:
+          - id: 1
+            floorId: 1
+            protocol: Wi-Fi
+            color:
+            - hsl(200,75%,42%)
+            - hsl(200,75%,22%)
+            position:
+            - 15
+            - 10
+            - 2.5
+            txPower: 0
+            powerUnit: dbm
+            params:
+              noiseFigure: 0
+              wifiProtocol: HaLow
+              guardInterval: 8000
+              wifiMimo: 2
+              band: 900M
+              channel: "36"
+              bandwidth: 1
+            antenna:
+            - id: 4
+              floorId: 1
+              position:
+                coordinate:
+                - 15
+                - 10
+                - 2.5
+                installation: Ceiling
+              gain: 0
+              ulFrequency: 908.5
+              dlFrequency: 908.5
               angle:
                 theta: 0
                 phi: 0
@@ -4335,6 +4997,8 @@ components:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_multi
+        # 5G + Wi-Fi 不跑 ray tracing:設定仍會被保存與回傳,只是不會送往 RT 引擎
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_multi
@@ -4447,7 +5111,7 @@ components:
               channel: "6"
               bandwidth: 20
             antenna:
-            - id: 20
+            - id: 3
               floorId: 1
               position:
                 coordinate:
@@ -4569,6 +5233,9 @@ components:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_5g
+        # /calculate 目前一律回 501(plan mode 未實作)。solverConfig 四欄仍會跟其他欄位
+        # 一起被驗證(缺欄、null、舊十欄都回 422),但這支不會計算、也不會保存任何東西
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_5g
@@ -4664,7 +5331,7 @@ components:
               frequency: []
         risList:
           defaultRis:
-          - risId: 2
+          - risId: 1
             floorId: 1
             position:
             - 89.3
@@ -4798,6 +5465,7 @@ components:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_wifi
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_wifi
@@ -4870,8 +5538,8 @@ components:
                 - 2.5
                 installation: Ceiling
               gain: 0
-              ulFrequency: 5180
-              dlFrequency: 5180
+              ulFrequency: 5210
+              dlFrequency: 5210
               angle:
                 theta: 0
                 phi: 0
@@ -4964,6 +5632,7 @@ components:
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
         taskId: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
         taskName: sim_multi
+        solverConfig: *PublicSolverConfigExample
         createTime: '2026-05-29 14:30:00'
         map:
           mapName: sim_multi
@@ -5076,7 +5745,7 @@ components:
               channel: "6"
               bandwidth: 20
             antenna:
-            - id: 20
+            - id: 3
               floorId: 1
               position:
                 coordinate:
@@ -5407,9 +6076,22 @@ components:
               unusedRis: []
             Wi-Fi: null
           rayTracing:
-            statusCode: '200'
+            errorCode: '200'
             msg: Sionna RT success
             error: null
+            meta:
+              solver:
+                maxDepth: 2
+                los: true
+                specularReflection: true
+                diffuseReflection: false
+                refraction: true
+                diffraction: true
+                edgeDiffraction: true
+                diffractionLitRegion: true
+                seed: 42
+                samplesPerTx: 1000000
+            warnings: []
             summary:
               txCount: 1
               rxCount: 1
@@ -5438,13 +6120,11 @@ components:
                 title: CFR
                 points: 64
             images:
-              scene: /image/task_henry_xxx/scene
-              paths: /image/task_henry_xxx/paths
+              scene: /v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/scene
+              paths: /v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/paths
             imageUrls:
-              scene: http://192.168.145.66:9000/image/task_henry_xxx/scene
-              paths: http://192.168.145.66:9000/image/task_henry_xxx/paths
-            imageUrl: null
-            resultJsonPath: null
+              scene: http://192.168.145.66:9000/v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/scene
+              paths: http://192.168.145.66:9000/v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/paths
     TaskOutputWiFiOnly:
       summary: Wi-Fi 計算結果
       value:
@@ -5910,7 +6590,7 @@ components:
                     frequency: 2437
                     bandwidth: 20
                   antenna:
-                  - id: 20
+                  - id: 3
                     floorId: 1
                     floorName: 1F
                     position:
@@ -6217,39 +6897,68 @@ components:
           enable_ray_tracing: 1
         sessionId: session_henry_ee656b18-3a4f-4b9c-8d2e-1f3a4b5c6d7e
     StoreTaskPayload:
-      description: '`/storeTask` 專用 payload。`taskId` 依 `action` 有不同規則:
+      description: '`/storeTask` 專用 payload。`taskId` 與 `solverConfig` 依 `action` 有不同規則:
 
-        - `create` / `storeAsCopy`:`taskId` key 必須存在,value 必須是 `""`
+        - `create`:`taskId` value 必須是 `""`;`solverConfig` 可以是完整四欄或 `null`(尚未設定)
 
-        - `update` / `storeAsNew`:`taskId` key 必須存在,value 必須是既有 taskId(`task_{userId}_{uuid}`)
+        - `storeAsCopy`:`taskId` value 必須是 `""`;`solverConfig` 必須是完整四欄
+
+        - `update` / `storeAsNew`:`taskId` 必須是既有 taskId(`task_{userId}_{uuid}`);`solverConfig` 必須是完整四欄
+
+        `solverConfig` key 每個 action 都必填,省略一律回 422。
 
         '
       allOf:
       - $ref: '#/components/schemas/TaskInputPayload'
       - oneOf:
         - type: object
-          description: create / storeAsCopy 會由後端產生新的 taskId,request 必須明確帶空 taskId。
+          description: >
+            create 由後端產生新的 taskId,request 必須明確帶空 taskId;
+            只有這個 action 可以把整個 solverConfig 送成 null。
           required:
           - action
           - taskId
+          - solverConfig
           properties:
             action:
               type: string
               enum:
               - create
-              - storeAsCopy
               example: create
             taskId:
               type: string
               enum:
               - ''
               example: ''
-              description: create / storeAsCopy 時必須是空字串。
+              description: create 時必須是空字串。
+            solverConfig:
+              $ref: '#/components/schemas/PublicSolverConfigNullable'
         - type: object
-          description: update / storeAsNew 必須指定既有 taskId。
+          description: storeAsCopy 由後端產生新的 taskId,solverConfig 必須是完整四欄(不繼承來源 task)。
           required:
           - action
           - taskId
+          - solverConfig
+          properties:
+            action:
+              type: string
+              enum:
+              - storeAsCopy
+              example: storeAsCopy
+            taskId:
+              type: string
+              enum:
+              - ''
+              example: ''
+              description: storeAsCopy 時必須是空字串。
+            solverConfig:
+              $ref: '#/components/schemas/PublicSolverConfig'
+        - type: object
+          description: update / storeAsNew 必須指定既有 taskId,solverConfig 必須是完整四欄。
+          required:
+          - action
+          - taskId
+          - solverConfig
           properties:
             action:
               type: string
@@ -6262,6 +6971,8 @@ components:
               pattern: ^task_.+_.+$
               example: task_henry_a3f947b5-9c7e-4f2d-8b3a-5c1d2e3f4a5b
               description: update / storeAsNew 時必須是既有 taskId。
+            solverConfig:
+              $ref: '#/components/schemas/PublicSolverConfig'
     TaskInputPayload:
       type: object
       description: 'v2 input payload — `/calculate` / `/simulation` 共用(`/storeTask` 使用 `StoreTaskPayload`,`/coverageHoleOptimise`
@@ -6315,6 +7026,86 @@ components:
           $ref: '#/components/schemas/SliceInput'
         algorithm:
           $ref: '#/components/schemas/Algorithm'
+    PublicSolverConfig:
+      type: object
+      additionalProperties: false
+      description: >
+        Ray tracing (Sionna) solver 的公共設定，前端只能調整這四個控制項。
+        `/storeTask`、`/simulation`、`/calculate` 的 request，以及
+        `/historyDetail`、`/completeCalcResult` 的 `input.solverConfig` 都使用這四欄。
+
+        四欄必須整組送齊。少任一欄、送未知欄位，或送舊版十欄
+        (`los`、`specularReflection`、`diffuseReflection`、`edgeDiffraction`、
+        `diffractionLitRegion`、`seed`、`samplesPerTx`)一律回 422，後端不做
+        strip、不套欄位預設，也不接受部分 override。
+
+        `maxDepth: 2` 與三個 boolean 皆為 `true` 是前端控制項的初始值及本文件
+        example，不表示 request 可以省略欄位讓後端補值。
+
+        planning-3D 會在公開 API 邊界後把四欄展開成內部十欄，寫入 MySQL、Redis
+        並送往 RT 引擎。六個內部旋鈕由 planning-3D 固定：`los = true`、
+        `diffuseReflection = false`、`edgeDiffraction` 與 `diffractionLitRegion`
+        跟隨 `diffraction`、`seed = 42`、`samplesPerTx = 1000000`。
+        實際執行的完整十欄位於成功 RT 結果的 `output.rayTracing.meta.solver`。
+
+        boolean 必須是真正的 JSON boolean；`"true"` 與 `1` 都會被拒絕。
+        RT 未啟用時，設定仍會保存並回傳，只是不會送往 Sionna。
+      required: &PublicSolverConfigRequired
+      - maxDepth
+      - reflection
+      - refraction
+      - diffraction
+      properties: &PublicSolverConfigProperties
+        maxDepth:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 2
+          description: >
+            直射(LOS)以外的射線互動搜尋深度上限，涵蓋反射、穿透與繞射。
+            上限 5 為 RT 引擎 pipeline 限制；UI 初始值為 2。
+        reflection:
+          type: boolean
+          example: true
+          description: >
+            是否計算鏡面反射路徑。本版不開放漫反射，內部
+            `diffuseReflection` 固定為 `false`；UI 初始值為 `true`。
+        refraction:
+          type: boolean
+          example: true
+          description: 是否計算穿透(透射)路徑；UI 初始值為 `true`。
+        diffraction:
+          type: boolean
+          example: true
+          description: >
+            是否計算繞射路徑，並同步控制內部 edge diffraction 與 lit-region
+            兩個開關，三者同值且前端不可拆開設定；UI 初始值為 `true`。
+      example:
+        maxDepth: 2
+        reflection: true
+        refraction: true
+        diffraction: true
+    PublicSolverConfigNullable:
+      # OpenAPI 3.0 nullable only widens a type declared in the same schema
+      # object, so this schema shares the four definitions through YAML anchors.
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: >
+        完整公共四欄，或 `null` 表示尚未設定 solver。
+
+        `null` 只合法於 `/storeTask` 且 `action: create` 的 request，以及該筆
+        task 尚未設定 solver 時的 `/historyDetail` readback。
+
+        其他 action (`update`、`storeAsNew`、`storeAsCopy`)、`/simulation`、
+        `/calculate` 及 `/completeCalcResult` 一律要求完整四欄；送 `null` 回 422。
+      required: *PublicSolverConfigRequired
+      properties: *PublicSolverConfigProperties
+      example:
+        maxDepth: 2
+        reflection: true
+        refraction: true
+        diffraction: true
     MapInfo:
       type: object
       description: 地圖物件。
@@ -6826,19 +7617,27 @@ components:
           - 900M
           description: >-
             Wi-Fi frequency band. Required for /simulation and /calculate;
-            optional for /storeTask draft.
+            optional for /storeTask draft. 900M is HaLow-only: wifiProtocol
+            "HaLow" must use band 900M, and 900M is invalid for any other
+            wifiProtocol.
           example: 5G
         channel:
           type: string
           description: >-
             Wi-Fi channel key, e.g. "6" / "1+5" / "Auto-channel". Required for
-            /simulation and /calculate; optional for /storeTask draft.
+            /simulation and /calculate; optional for /storeTask draft. The
+            legal channel set differs per (band, bandwidth) pair — e.g.
+            900M/1 MHz includes channel 36 while 900M/2 MHz does not.
           example: "42"
         bandwidth:
           type: number
           description: >-
             Channel bandwidth in MHz. Required for /simulation and /calculate;
-            optional for /storeTask draft.
+            optional for /storeTask draft. Legal values depend on band —
+            2.4G: 20/40 · 5G: 20/40/80/160 · 6G: 20/40/80/160/320 ·
+            900M (HaLow): 1/2/4. The (band, bandwidth, channel) triple must
+            exist in the server channel table; an unknown combination is
+            rejected with 400 "invalid Wi-Fi channel".
           example: 80
         frequency:
           type: number
@@ -6884,9 +7683,17 @@ components:
         TaskInputPayload with the stricter run requirements: an existing taskId
         is required (store the task first) and Wi-Fi APs must be computable
         (ComputeApList). /storeTask uses the looser TaskInputPayload/StoreTaskPayload
-        so half-filled drafts are still accepted.
+        so half-filled drafts are still accepted. solverConfig is required as a
+        complete non-null PublicSolverConfig; null, an omitted key, a partial
+        object, or the legacy ten-key object returns 422.
       allOf:
       - $ref: '#/components/schemas/TaskInputPayload'
+      - type: object
+        required:
+        - solverConfig
+        properties:
+          solverConfig:
+            $ref: '#/components/schemas/PublicSolverConfig'
       - type: object
         required:
         - taskId
@@ -7449,6 +8256,10 @@ components:
       type: object
       description: '`/historyDetail` / `/completeCalcResult` 共用。
 
+        `input.solverConfig` 一律回**公共四欄**:`/historyDetail` 讀 MySQL、
+        `/completeCalcResult` 讀 Redis(該次實際送進引擎的設定投影回四欄)。
+        內部十欄不會出現在 `input`;實際執行設定看 `output.rayTracing.meta.solver`。
+
         '
       properties:
         metadata:
@@ -7485,7 +8296,20 @@ components:
               example: 1
               description: 0 = 僅設定檔,1 = 有計算結果
         input:
-          $ref: '#/components/schemas/TaskInputPayload'
+          # Same shape as the request payload plus solverConfig, which the base
+          # TaskInputPayload no longer carries: each endpoint composes it.
+          allOf:
+          - $ref: '#/components/schemas/TaskInputPayload'
+          - type: object
+            required:
+            - solverConfig
+            properties:
+              # 公共四欄。只有 `/historyDetail` 讀到「`action: create` 時
+              # `solverConfig: null` 建立、之後未再設定」的 task 才會是 `null`;
+              # `/completeCalcResult` 由該 endpoint 的 response schema 收斂成
+              # 非 null 的 PublicSolverConfig。
+              solverConfig:
+                $ref: '#/components/schemas/PublicSolverConfigNullable'
         output:
           type: object
           properties:
@@ -8533,22 +9357,120 @@ components:
               type: number
               nullable: true
               example: 0.555556
+    RayTracingSolverMeta:
+      type: object
+      additionalProperties: false
+      description: >
+        planning-3D 內部十欄執行證據,等於送往 RT 引擎且被引擎回聲確認的設定;
+        不是前端可編輯欄位。
+
+
+        前端可調整的四欄在 `input.solverConfig`(見 `PublicSolverConfig`);
+        這裡的十欄是那四欄依固定規則展開後、planning-Sionna 實際使用並在成功
+        response 回聲確認的完整設定。回聲與送出值有任一欄不符時,該次 RT 會被判定失敗,
+        不會產生成功結果,因此這十欄可以直接當作「Sionna 實際跑了什麼」的證據。
+      required:
+        - maxDepth
+        - los
+        - specularReflection
+        - diffuseReflection
+        - refraction
+        - diffraction
+        - edgeDiffraction
+        - diffractionLitRegion
+        - seed
+        - samplesPerTx
+      properties:
+        maxDepth:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 2
+          description: 射線互動搜尋深度上限,直接來自公共 `maxDepth`。
+        los:
+          type: boolean
+          example: true
+          description: 是否計算直射路徑。planning-3D 固定 `true`,前端不可設定。
+        specularReflection:
+          type: boolean
+          example: true
+          description: 鏡面反射開關,來自公共 `reflection`。
+        diffuseReflection:
+          type: boolean
+          example: false
+          description: 漫反射開關。本版固定 `false`,前端不可設定。
+        refraction:
+          type: boolean
+          example: true
+          description: 穿透(透射)開關,來自公共 `refraction`。
+        diffraction:
+          type: boolean
+          example: true
+          description: 繞射開關,來自公共 `diffraction`。
+        edgeDiffraction:
+          type: boolean
+          example: true
+          description: Edge diffraction 開關,跟隨公共 `diffraction`。
+        diffractionLitRegion:
+          type: boolean
+          example: true
+          description: Lit-region diffraction 開關,跟隨公共 `diffraction`。
+        seed:
+          type: integer
+          minimum: 0
+          example: 42
+          description: 取樣種子。本版固定 42,前端不可設定。
+        samplesPerTx:
+          type: integer
+          minimum: 1
+          maximum: 4000000
+          example: 1000000
+          description: 每個 transmitter 的取樣數。本版固定 1000000,前端不可設定。
     RayTracingResult:
       type: object
       nullable: true
       description: 'Sionna ray tracing 結果(純 5G 或純 Wi-Fi;multi 尚未支援;未啟用或未執行時為 null)。不含 radioMap(radioMap 在 getHeatmap 的 rayTracing)。'
+      required:
+        - warnings
       properties:
-        statusCode:
+        errorCode:
           type: string
           nullable: true
+          description: '段位制狀態碼字串,例如 "200"(成功)、"422_001"(輸入驗證)、"500_001"(引擎錯誤)。'
           example: '200'
         msg:
           type: string
           nullable: true
           example: Sionna RT success
         error:
-          type: string
           nullable: true
+          description: '成功時為 null;422 時為 [{field, reason}] 陣列;5xx 時為錯誤訊息字串。'
+          oneOf:
+            - type: string
+              description: 錯誤訊息(5xx)。
+            - type: array
+              description: 輸入驗證錯誤清單(422)。
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  reason: { type: string }
+        meta:
+          type: object
+          nullable: true
+          description: '成功且實際執行 RT 時必有;失敗或未執行為 null。'
+          required:
+            - solver
+          properties:
+            solver:
+              $ref: '#/components/schemas/RayTracingSolverMeta'
+        warnings:
+          type: array
+          description: '成功但降級或採用單場景近似時的警告；無警告時固定為空陣列。包含 Sionna 產生的警告及原樣轉發的 sourceWarnings。'
+          items:
+            type: string
+          example:
+            - 'TXs have heterogeneous frequencies; all TXs are computed at the first TX frequency.'
         summary:
           type: object
           nullable: true
@@ -8561,6 +9483,11 @@ components:
           type: object
           nullable: true
           description: pathCount/segmentCount 由 items/segments 陣列長度推導。
+          required:
+            - pathCount
+            - items
+            - segmentCount
+            - segments
           properties:
             pathCount: { type: integer, example: 6 }
             items:
@@ -8580,22 +9507,16 @@ components:
             cfr: { type: object, description: Channel frequency response (title/x/y/points) }
         images:
           type: object
-          description: Sionna 產生的圖片相對路徑(radioMap 圖在 getHeatmap)。
+          description: 'Sionna simulation 圖片的版本化相對路徑；成功時由 links.images 映射，失敗時可為 null。'
           properties:
-            scene: { type: string, nullable: true, example: /image/task_xxx/scene }
-            paths: { type: string, nullable: true, example: /image/task_xxx/paths }
+            scene: { type: string, nullable: true, example: /v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/scene }
+            paths: { type: string, nullable: true, example: /v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/paths }
         imageUrls:
           type: object
-          description: images 的可直接存取絕對 URL。
+          description: 'images 相對路徑加上 SIONNA_BASE_URL 後的可直接存取 URL；失敗時可為 null。'
           properties:
-            scene: { type: string, nullable: true }
-            paths: { type: string, nullable: true }
-        imageUrl:
-          type: string
-          nullable: true
-        resultJsonPath:
-          type: string
-          nullable: true
+            scene: { type: string, nullable: true, example: 'http://192.168.145.66:9000/v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/scene' }
+            paths: { type: string, nullable: true, example: 'http://192.168.145.66:9000/v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/paths' }
     RadioMapSection:
       type: object
       description: 單一 radioMap 圖層(rss 或 sinr)。
@@ -8625,12 +9546,14 @@ components:
             sinr: { $ref: '#/components/schemas/RadioMapSection' }
         images:
           type: object
+          description: '成功 RT 的 Radio Map 圖片版本化相對路徑；由 links.images.radioMap 映射。'
           properties:
-            radioMap: { type: string, nullable: true, example: /image/task_xxx/rm }
+            radioMap: { type: string, nullable: true, example: /v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/rm }
         imageUrls:
           type: object
+          description: 'Radio Map 相對路徑加上 SIONNA_BASE_URL 後的可直接存取 URL。'
           properties:
-            radioMap: { type: string, nullable: true }
+            radioMap: { type: string, nullable: true, example: 'http://192.168.145.66:9000/v2/simulations/3f8c8f5e-2b1a-4c9d-8e7f-1a2b3c4d5e6f/images/rm' }
     HeatmapPayload:
       type: object
       description: 'getHeatmap 回應。pathLoss = 經驗 pathloss 引擎(5G / Wi-Fi);rayTracing = Sionna radioMap(純 5G 或純 Wi-Fi,multi 尚未支援,未執行為 null)。'
@@ -9021,6 +9944,21 @@ components:
         floorPenetrationLoss: 38.2
     ObstacleMaterial:
       type: object
+      required:
+      - id
+      - name
+      - chineseName
+      - decayCoefficient
+      - property
+      - user
+      - isOutdoor
+      - materialClass
+      - relativePermittivityA
+      - relativePermittivityB
+      - conductivityC
+      - conductivityD
+      - frequencyMinGhz
+      - frequencyMaxGhz
       properties:
         id:
           type: integer
@@ -9042,6 +9980,51 @@ components:
         user:
           type: string
           example: default
+        isOutdoor:
+          type: boolean
+          example: false
+          description: Whether the material is an outdoor ground type.
+        materialClass:
+          type: string
+          nullable: true
+          example: Concrete
+          description: >-
+            Read-only ITU-R P.2040 style display name, derived from the internal
+            sionna itu type (underscores to spaces, first letter capitalized).
+            Null for materials without an itu type. The machine key is never
+            exposed and is not accepted on write.
+        relativePermittivityA:
+          type: number
+          nullable: true
+          example: null
+          description: >-
+            P.2040 relative permittivity coefficient a. The six coefficient
+            fields are all-null or all-present together.
+        relativePermittivityB:
+          type: number
+          nullable: true
+          example: null
+          description: P.2040 relative permittivity frequency exponent b.
+        conductivityC:
+          type: number
+          nullable: true
+          example: null
+          description: P.2040 conductivity coefficient c.
+        conductivityD:
+          type: number
+          nullable: true
+          example: null
+          description: P.2040 conductivity frequency exponent d.
+        frequencyMinGhz:
+          type: number
+          nullable: true
+          example: null
+          description: Lower bound (GHz) of the coefficient validity range.
+        frequencyMaxGhz:
+          type: number
+          nullable: true
+          example: null
+          description: Upper bound (GHz) of the coefficient validity range.
       example:
         id: 1
         name: concrete_wall
@@ -9049,6 +10032,14 @@ components:
         decayCoefficient: 12.5
         property: default
         user: default
+        isOutdoor: false
+        materialClass: Concrete
+        relativePermittivityA: null
+        relativePermittivityB: null
+        conductivityC: null
+        conductivityD: null
+        frequencyMinGhz: null
+        frequencyMaxGhz: null
     ObstacleMaterialInput:
       type: object
       description: '新增 Obstacle material。後端固定寫 `is_custom: 1`(user-created resource)。
@@ -9056,6 +10047,16 @@ components:
         `property` 不接受 input;此欄位只會出現在 response。
 
         `chineseName` 不接受 input;後端自動以 name 同值寫入(對齊 legacy 單一輸入框行為)，僅出現在 response。
+
+        `sionnaItuType` 與 `materialClass` 不接受 input;送出會被靜默忽略,custom 材質永遠不落地 itu type。
+
+        The six coefficient fields (relativePermittivityA/B, conductivityC/D,
+        frequencyMinGhz/MaxGhz) are all-or-none: send all six or none. When all
+        six are present each must be a finite number and frequencyMinGhz must be
+        < frequencyMaxGhz. On update, omitting the block clears the material
+        coefficient-band set (full-replace, no merge), so the six response fields
+        become null. A null value counts as absent; if none of the six fields is
+        non-null, the block is treated as omitted.
 
         '
       required:
@@ -9068,9 +10069,58 @@ components:
         decayCoefficient:
           type: number
           example: 4.5
+        isOutdoor:
+          type: boolean
+          example: false
+          description: >-
+            Optional; defaults to false when omitted (not kept). When sent it
+            must be a real boolean (true/false); numeric 1/0 or the strings
+            "true"/"false" are rejected with 422.
+        relativePermittivityA:
+          type: number
+          nullable: true
+          example: 5.31
+          description: >-
+            P.2040 relative permittivity coefficient a. All six coefficient
+            fields must be sent together or all omitted.
+        relativePermittivityB:
+          type: number
+          nullable: true
+          example: 0
+          description: P.2040 relative permittivity frequency exponent b.
+        conductivityC:
+          type: number
+          nullable: true
+          example: 0.0326
+          description: P.2040 conductivity coefficient c.
+        conductivityD:
+          type: number
+          nullable: true
+          example: 0.8095
+          description: P.2040 conductivity frequency exponent d.
+        frequencyMinGhz:
+          type: number
+          nullable: true
+          exclusiveMinimum: 0
+          example: 1
+          description: >-
+            Lower bound (GHz) of the coefficient validity range; must be greater
+            than 0.
+        frequencyMaxGhz:
+          type: number
+          nullable: true
+          example: 10
+          description: Upper bound (GHz); must be greater than frequencyMinGhz.
       example:
         name: my_glass_wall
         decayCoefficient: 4.5
+        isOutdoor: false
+        relativePermittivityA: 5.31
+        relativePermittivityB: 0
+        conductivityC: 0.0326
+        conductivityD: 0.8095
+        frequencyMinGhz: 1
+        frequencyMaxGhz: 10
     Antenna:
       type: object
       description: '天線資料。
@@ -9664,7 +10714,7 @@ components:
       properties:
         profileId:
           type: integer
-          example: 1
+          example: 3
         profileName:
           type: string
           example: MyProfile_45deg

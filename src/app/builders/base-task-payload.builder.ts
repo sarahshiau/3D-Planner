@@ -22,6 +22,7 @@ import {
   normalizeProjectNetworkType,
   primaryPathLossModelId,
 } from '../utils/default-path-loss-model.util';
+import { normalizePublicSolverConfig } from '../utils/solver-config.util';
 import { serializeRegionalDivisionPayloadRows } from './regional-division-payload.serializer';
 import { serializeSubfieldPayloadRows } from './subfield-payload.serializer';
 import { normalizeEvaluationFuncForApi } from './evaluation-func.serializer';
@@ -235,6 +236,9 @@ export class BaseTaskPayloadBuilder {
       (input.planning as any)?.selectedPlanningMode === 'current' ? 'simulation' : 'planning';
     (payload as any).planningMode =
       (input.planning as any)?.selectedPlanningMode ?? 'current';
+    payload.solverConfig = normalizePublicSolverConfig(
+      (input.basicField as any)?.solverConfig ?? (payload as any).solverConfig
+    );
 
   // Apply UE section to payload
   (payload as any).ueCoordinate = (ueMeta as any).ueCoordinate ?? '';

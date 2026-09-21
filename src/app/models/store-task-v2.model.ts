@@ -2,6 +2,8 @@
  * v2 TaskInputPayload types — aligned with self-planning-3D_api TaskInputPayload schema.
  */
 
+import type { PublicSolverConfig } from '../utils/solver-config.util';
+
 export type StoreTaskAction = 'create' | 'update' | 'storeAsNew' | 'storeAsCopy';
 
 export interface TaskInputShape {
@@ -68,6 +70,8 @@ export interface TaskInputPayload {
   obstacleList?: unknown[];
   slice?: { list: unknown[]; bsMap: Record<string, unknown>; ueMap: Record<string, unknown> };
   algorithm?: Record<string, unknown>;
+  /** PublicSolverConfig 四欄；create 亦可為 null，本前端一律送完整四欄。 */
+  solverConfig?: PublicSolverConfig | null;
 }
 
 export type StoreTaskRequestOptions = {

@@ -221,6 +221,12 @@ export const STORETASK_SUCCESS_TEMPLATE = {
   sinrRatio: 5,
   sinrThreshold: 15,
   snrThreshold: 20,
+  solverConfig: {
+    maxDepth: 3,
+    reflection: true,
+    refraction: true,
+    diffraction: true,
+  },
   subfieldList: [],
   tddFrameRatio: 70,
   throughputRatio: 5,

@@ -54,9 +54,11 @@ import { getExistingBsFieldDefaults } from 'src/app/models/existing-bs-defaults.
 import { TASK_PAYLOAD_MOCK_DEFAULTS } from 'src/app/mocks/task-payload.mock';
 import { prepareSceneMaterialsForGlbExport } from 'src/app/utils/glb-export-material.util';
 import {
+  buildDefaultPathLossModelForNetwork,
   normalizeProjectNetworkType,
   ProjectNetworkType,
 } from 'src/app/utils/default-path-loss-model.util';
+import { createDefaultPublicSolverConfig } from 'src/app/utils/solver-config.util';
 
 type GoalMode = 'planning' | 'simulation';
 
@@ -173,6 +175,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     width: 0,
     height: 0,
     networkType: '5G' as ProjectNetworkType,
+    defaultPathLossModel: buildDefaultPathLossModelForNetwork('5G'),
     band: 'n79',
     wifiBand: '2.4GHz',
     fieldMapSource: 'glb' as 'gis' | 'glb',
@@ -180,6 +183,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
     heatmapGrid: '1x1',
     rsrpThreshold: -90,
     sinrThreshold: 15,
+    solverConfig: createDefaultPublicSolverConfig(),
   };
   public defaultFieldSize: FieldSizeMeters | null = null;
 

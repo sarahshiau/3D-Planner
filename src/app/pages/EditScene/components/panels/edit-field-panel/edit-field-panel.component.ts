@@ -42,6 +42,12 @@ import {
   ZoneFieldRow,
   ObserveFieldRow,
 } from 'src/app/models/field-domain.model';
+import {
+  createDefaultPublicSolverConfig,
+  clampSolverMaxDepth,
+  normalizePublicSolverConfig,
+  PublicSolverConfig,
+} from 'src/app/utils/solver-config.util';
 
 /** 與 EditScene.fieldSettingsState 對齊；場域尺寸只讀，由父層 bbox / meta 寫入 */
 export type EditFieldPanelFieldSettingsState = {
@@ -58,6 +64,7 @@ export type EditFieldPanelFieldSettingsState = {
   sinrThreshold: number;
   cutHeights: [string, string, string];
   heatmapGrid: string;
+  solverConfig: PublicSolverConfig;
 };
 
 export type FieldCardSelectPayload = {
@@ -166,6 +173,19 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   get isGlbFieldMapSource(): boolean {
     return this.fieldSettingsState?.fieldMapSource === 'glb';
+  }
+
+  get showMaxReflectionDepthField(): boolean {
+    return this.intelligentPanelList.length > 0 || this.availablePanelList.length > 0;
+  }
+
+  onMaxReflectionDepthChange(value: unknown, inputEl?: HTMLInputElement): void {
+    this.ensureSolverConfig();
+    const next = clampSolverMaxDepth(value);
+    this.fieldSettingsState.solverConfig.maxDepth = next;
+    if (inputEl && inputEl.value !== String(next)) {
+      inputEl.value = String(next);
+    }
   }
 
   get showResetFieldSizeButton(): boolean {
@@ -323,6 +343,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   ngOnInit(): void {
     this.refreshNetworkOptions();
     this.ensureValidBandsForNetwork();
+    this.ensureSolverConfig();
     // Load obstacle material options from existing material service
     this.materialService.getMaterials().pipe(take(1)).subscribe({
       next: (rows: MaterialRow[]) => {
@@ -434,6 +455,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     if (changes['fieldSettingsState']) {
       this.refreshNetworkOptions();
       this.ensureValidBandsForNetwork();
+      this.ensureSolverConfig();
     }
 
     if (
@@ -954,5 +976,12 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     const parsed = Number(id);
     if (!Number.isFinite(parsed) || parsed <= 0) return null;
     return this.pathlossModels.find((m) => m.id === parsed) ?? null;
+  }
+
+  private ensureSolverConfig(): void {
+    if (!this.fieldSettingsState) return;
+    this.fieldSettingsState.solverConfig = this.fieldSettingsState.solverConfig
+      ? normalizePublicSolverConfig(this.fieldSettingsState.solverConfig)
+      : createDefaultPublicSolverConfig();
   }
 }

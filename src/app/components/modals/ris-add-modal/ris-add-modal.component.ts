@@ -232,6 +232,19 @@ export class RisAddModalComponent {
 
       }
 
+  private withExcelMime(file: File): File {
+    const name = file.name || 'ris-profile.xlsx';
+    const lower = name.toLowerCase();
+    const type =
+      lower.endsWith('.xls') && !lower.endsWith('.xlsx')
+        ? 'application/vnd.ms-excel'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (file.type === type) {
+      return file;
+    }
+    return new File([file], name, { type });
+  }
+
   private resetImportState(input?: HTMLInputElement): void {
     this.selectedFile = null;
     this.selectedFileName = '';
@@ -287,7 +300,7 @@ export class RisAddModalComponent {
       return;
     }
 
-    this.selectedFile = file;
+    this.selectedFile = this.withExcelMime(file);
     this.selectedFileName = file.name;
 
     // 讀 excel + 驗證 + 回填

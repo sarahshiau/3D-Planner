@@ -145,7 +145,7 @@
                 type="button"
                 (click)="onStartCompute()"
                 [disabled]="!canStartCompute()"
-                [title]="!canStartCompute() ? '請先放置至少 1 個基站' : ''">
+                [title]="startComputeHint">
                 開始運算
               </button>
 
