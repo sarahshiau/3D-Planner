@@ -1226,12 +1226,12 @@
     </ng-container>
 
     <ng-container *ngIf="heatmapTooltip().tooltipKind === 'heatmap'">
-      <div class="tooltip-row">
+      <div class="tooltip-row" *ngIf="heatmapTooltip().valueLabel">
         <span class="label">{{ heatmapTooltip().valueLabel }}{{ heatmapTooltip().unit ? '(' + heatmapTooltip().unit + ')' : '' }}：</span>
         <span class="value">{{ heatmapTooltip().value | number:'1.2-4' }} {{ heatmapTooltip().unit }}</span>
       </div>
       <div class="tooltip-row" *ngIf="heatmapTooltip().connectionTarget">
-        <span class="label">連線對象：</span>
+        <span class="label">連線對象:</span>
         <span class="value">{{ heatmapTooltip().connectionTarget }}</span>
       </div>
     </ng-container>

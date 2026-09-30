@@ -239,6 +239,8 @@ type CachedHeatmapRender = {
   sliceY: number;
   coverageThreshold?: string;
   dynamicRange?: { min: number; max: number };
+  /** True when hover Z stores coverageMap base-station ids (not binary covered/uncovered). */
+  coverageUsesBsId?: boolean;
 };
 type PlanningModeType = 'current' | 'whole' | 'ue' | 'area';
 type GoalMode = 'planning' | 'simulation';
@@ -5727,6 +5729,25 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     [1.0, '#34c759'],
   ];
 
+  /** No-signal cell in a base-station coverage map. */
+  private readonly HM_COVERAGE_UNCOVERED_COLOR = '#8c1d18';
+
+  /** Distinct colors for coverageMap base-station ids (1, 2, 3, …). */
+  private readonly HM_COVERAGE_BS_PALETTE: readonly string[] = [
+    '#34c759',
+    '#0a84ff',
+    '#ff9f0a',
+    '#bf5af2',
+    '#ff375f',
+    '#64d2ff',
+    '#ffd60a',
+    '#5e5ce6',
+    '#ff6482',
+    '#30d158',
+    '#ac8e68',
+    '#00c7be',
+  ];
+
   private readonly HM_COLORSCALE_STRONG_RED: any = [
     [0.0, '#1f3cff'],
     [0.1, '#0080ff'],
@@ -6109,6 +6130,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private plotlyHoverZ: number[][] | null = null;
   private plotlyHoverUnit: 'dBm' | 'dB' | 'Mbps' | '' = 'dBm';
+  /** coverageMap cells keep BS ids, so hover shows 「基站N」 instead of binary coverage. */
+  private coverageHoverUsesBsId = false;
   private coverageHoverWinnerIdx: number[][] | null = null;
   private coverageHoverWinnerIdxAll: number[][] | null = null;
   private coverageWinnerOwnerUniqueIdGrid: Array<Array<number | null>> | null = null;
@@ -16003,12 +16026,13 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     return { u: uv.x, v: uv.y, x: pick.pickedPoint.x, z: pick.pickedPoint.z };
   }
 
-  /** Sample the same z matrix sent to Plotly at mesh UV with bilinear interpolation. */
+  /** Sample the same z matrix sent to Plotly at mesh UV. Coverage BS ids use nearest cell. */
   private sampleHeatmapValueAtUv(
     meta: NonNullable<typeof this.plotlyHoverMeta>,
     zmat: number[][],
     meshU: number,
-    meshV: number
+    meshV: number,
+    method: 'bilinear' | 'nearest' = 'bilinear'
   ): { i: number; j: number; value: number; linearIndex: number } | null {
     const colCount = Math.max(1, zmat[0]?.length ?? meta.nx);
     const rowCount = Math.max(1, zmat.length || meta.nz);
@@ -16018,6 +16042,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const { colFrac, rowFrac } = this.heatmapMeshUvToMatrixFrac(meshU, meshV, meta);
     const colCont = colFrac * colMax;
     const rowCont = rowFrac * rowMax;
+
+    if (method === 'nearest') {
+      const i = Math.max(0, Math.min(colMax, Math.round(colCont)));
+      const j = Math.max(0, Math.min(rowMax, Math.round(rowCont)));
+      const v = zmat[j]?.[i];
+      if (typeof v !== 'number' || Number.isNaN(v)) return null;
+      return { i, j, value: v, linearIndex: j * colCount + i };
+    }
 
     const rawI = Math.floor(colCont);
     const rawJ = Math.floor(rowCont);
@@ -16061,11 +16093,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     meta: NonNullable<typeof this.plotlyHoverMeta>,
     zmat: number[][],
     worldX: number,
-    worldZ: number
+    worldZ: number,
+    method: 'bilinear' | 'nearest' = 'bilinear'
   ): { i: number; j: number; value: number; linearIndex: number } | null {
     const uv = this.worldXZToHeatmapMeshUv(meta, worldX, worldZ);
     if (!uv) return null;
-    return this.sampleHeatmapValueAtUv(meta, zmat, uv.u, uv.v);
+    return this.sampleHeatmapValueAtUv(meta, zmat, uv.u, uv.v, method);
   }
 
   private isHeatmapPlaneMesh(mesh: AbstractMesh | null | undefined): boolean {
@@ -16420,9 +16453,11 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         return;
       }
 
+      const sampleMethod: 'bilinear' | 'nearest' =
+        this.distMode === 'coverage' && this.coverageHoverUsesBsId ? 'nearest' : 'bilinear';
       const sample = planeUv
-        ? this.sampleHeatmapValueAtUv(meta, zmat, planeUv.u, planeUv.v)
-        : this.sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z);
+        ? this.sampleHeatmapValueAtUv(meta, zmat, planeUv.u, planeUv.v, sampleMethod)
+        : this.sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z, sampleMethod);
       if (!sample) {
         if (this.distMode === 'coverage') {
           this.clearHoverTimer();
@@ -16435,10 +16470,15 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const { value } = sample;
       this.plotlyLastHoverGridIndex = sample.linearIndex;
 
-      const valueLabel = this.getTooltipValueLabelByMode(this.distMode);
+      let valueLabel = this.getTooltipValueLabelByMode(this.distMode);
 
       let connectionTarget = '';
-      if (this.distMode === 'coverage') {
+      if (this.distMode === 'coverage' && this.coverageHoverUsesBsId) {
+        const bsId = Math.round(value);
+        valueLabel = '';
+        const prefix = this.resultProtocol === 'Wi-Fi' ? 'AP' : '基站';
+        connectionTarget = bsId >= 1 ? `${prefix}${bsId}` : '未連線';
+      } else if (this.distMode === 'coverage') {
         const th = this.coverageThreshold;
         connectionTarget =
           value >= 1
@@ -17516,7 +17556,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       reversescale: false,
       showscale: range.showscale ?? false,
       hoverinfo: 'skip',
-      zsmooth: 'best',
+      zsmooth: range.zsmooth ?? 'best',
     } as any;
 
     const layout: any = {
@@ -19024,7 +19064,72 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   /**
-   * Coverage heatmap from backend `coverageMap` (BS ID per cell; null = no signal).
+   * Discrete Plotly colorscale for coverageMap.
+   * z is in [-0.5, maxId + 0.5]; integer k is one solid color (0 = no signal).
+   */
+  private buildDiscreteCoverageBsColorscale(
+    maxId: number,
+    uniqueIds: number[]
+  ): Array<[number, string]> {
+    const count = Math.max(1, Math.round(maxId) + 1);
+    if (count <= 1) {
+      return [
+        [0, this.HM_COVERAGE_UNCOVERED_COLOR],
+        [1, this.HM_COVERAGE_UNCOVERED_COLOR],
+      ];
+    }
+
+    const palette = this.HM_COVERAGE_BS_PALETTE;
+    const bands: { id: number; color: string }[] = [
+      { id: 0, color: this.HM_COVERAGE_UNCOVERED_COLOR },
+    ];
+    uniqueIds.forEach((id, idx) => {
+      if (id >= 1 && id <= maxId) {
+        bands.push({ id, color: palette[idx % palette.length] });
+      }
+    });
+
+    const stops: Array<[number, string]> = [];
+    const eps = 1 / (count * 1000);
+    for (let b = 0; b < bands.length; b++) {
+      const band = bands[b];
+      const t0 = band.id / count;
+      const t1 = (band.id + 1) / count;
+      const prev = stops.length > 0 ? stops[stops.length - 1][0] : -1;
+      const start = Math.min(1, Math.max(t0, prev + eps));
+      stops.push([start, band.color]);
+      const isLast = b === bands.length - 1;
+      const end = isLast ? 1 : Math.min(1, t1 - eps);
+      if (end > start) {
+        stops.push([end, band.color]);
+      }
+    }
+    return stops;
+  }
+
+  /** Positive base-station ids present in a coverageMap matrix. */
+  private collectCoverageBsIds(
+    z: (number | null)[][]
+  ): { maxId: number; uniqueIds: number[] } | null {
+    const seen = new Set<number>();
+    let maxId = 0;
+    for (const row of z) {
+      if (!row) continue;
+      for (const v of row) {
+        if (v == null || !Number.isFinite(v)) continue;
+        const id = Math.round(v);
+        if (id < 1) continue;
+        seen.add(id);
+        if (id > maxId) maxId = id;
+      }
+    }
+    if (maxId < 1 || seen.size === 0) return null;
+    return { maxId, uniqueIds: [...seen].sort((a, b) => a - b) };
+  }
+
+  /**
+   * Coverage heatmap from backend `coverageMap` (BS ID per cell; null/≤0 = no signal).
+   * Cell values stay as the base-station number so each station can use its own color.
    */
   private buildCoverageHeatmapFromCoverageMap(result: any): {
     z: (number | null)[][];
@@ -19036,6 +19141,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     height: number;
     min: number;
     max: number;
+    coverageBsIds: true;
   } | null {
     const rawMap = this.getBackendHeatmapSourceByMode(result, 'coverage');
     if (!rawMap) return null;
@@ -19045,8 +19151,6 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const { z: zMetric, nx, nz } = metricExtracted;
     const zOut: (number | null)[][] = [];
-    let coveredCount = 0;
-    let uncoveredCount = 0;
 
     for (let j = 0; j < nz; j++) {
       const row: (number | null)[] = [];
@@ -19054,22 +19158,14 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const v = zMetric[j]?.[i];
         if (v == null || !Number.isFinite(Number(v))) {
           row.push(0);
-          uncoveredCount++;
           continue;
         }
-        const vn = Number(v);
-        if (vn > 0) {
-          row.push(1);
-          coveredCount++;
-        } else {
-          row.push(0);
-          uncoveredCount++;
-        }
+        const id = Math.round(Number(v));
+        row.push(id >= 1 ? id : 0);
       }
       zOut.push(row);
     }
 
-    
     return {
       z: zOut,
       nx,
@@ -19080,6 +19176,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       height: metricExtracted.height,
       min: 0,
       max: 1,
+      coverageBsIds: true,
     };
   }
 
@@ -19099,6 +19196,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     height: number;
     min: number;
     max: number;
+    coverageBsIds?: boolean;
   } | null {
     const fromCoverageMap = this.buildCoverageHeatmapFromCoverageMap(result);
     if (fromCoverageMap) {
@@ -19324,7 +19422,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     const proto = this.resultProtocol;
     const engine = this.computeEngineMode;
     if (mode === 'coverage') {
-      return `v6|${proto}|${engine}|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
+      return `v7|${proto}|${engine}|${mode}|th:${this.coverageThreshold}|slice:${slice}`;
     }
     const r =
       mode === 'sinr'
@@ -19373,6 +19471,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     }
 
     this.plotlyHoverUnit = entry.unit as typeof this.plotlyHoverUnit;
+    this.coverageHoverUsesBsId = entry.mode === 'coverage' && !!entry.coverageUsesBsId;
     this.plotlyHeatmapCellSize = entry.cellSize;
     this.plotlyHeatmapSliceHeight = entry.sliceY;
 
@@ -19674,6 +19773,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         height: number;
         min: number;
         max: number;
+        coverageBsIds?: boolean;
       };
       let actualSourceLabel: string;
       let committedRange: { min: number; max: number };
@@ -19695,12 +19795,27 @@ get bsPerfWeightedAvgDlMbps(): number | null {
                 actualSourceLabel =
           'backend coverageMap (renderBackendHeatmapFromCompleteCalcResult)';
         }
-        committedRange = { min: 0, max: 1 };
+        const bsCoverage =
+          backend.coverageBsIds === true ? this.collectCoverageBsIds(backend.z) : null;
+        if (bsCoverage) {
+          committedRange = { min: -0.5, max: bsCoverage.maxId + 0.5 };
+          plotlyHeatmapExtra = {
+            colorscale: this.buildDiscreteCoverageBsColorscale(
+              bsCoverage.maxId,
+              bsCoverage.uniqueIds
+            ),
+            zsmooth: false,
+          };
+          this.coverageHoverUsesBsId = true;
+        } else {
+          committedRange = { min: 0, max: 1 };
+          plotlyHeatmapExtra = {
+            colorscale: this.HM_COLORSCALE_COVERAGE_BINARY,
+            zsmooth: false,
+          };
+          this.coverageHoverUsesBsId = backend.coverageBsIds === true;
+        }
         this.applyHeatmapExtractedRange('coverage', 0, 1);
-        plotlyHeatmapExtra = {
-          colorscale: this.HM_COLORSCALE_COVERAGE_BINARY,
-          zsmooth: false,
-        };
         this.logHeatmapModeSourceAndRange(
           'coverage',
           committedRange.min,
@@ -19710,6 +19825,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         const completeCalcResult = this.lastCompleteCalcResult;
         this.debugHeatmapMatrix('backend-coverage-before-plotly', backend.z as any);
               } else {
+        this.coverageHoverUsesBsId = false;
         let rawForMatrix: any[][] | null = null;
         let raySectionMeta: { min: number; max: number; title: string; unit: string } | null = null;
 
@@ -20225,6 +20341,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
           sliceY,
           coverageThreshold: mode === 'coverage' ? this.coverageThreshold : undefined,
           dynamicRange: dynamicRangeForCache,
+          coverageUsesBsId: mode === 'coverage' && this.coverageHoverUsesBsId,
         };
         this.heatmapRenderCache.set(cacheKey, cacheEntry);
 
