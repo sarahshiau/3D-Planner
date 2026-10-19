@@ -1,0 +1,433 @@
+openapi: 3.0.3
+info:
+  title: Local OSM API
+  version: '1.0'
+  description: |
+    local OSM Docker 的單一入口，代理到內網 Overpass（建物幾何）與 tile server（底圖 PNG）。
+
+    **HTTP Status code 規範：**
+
+    - `200` 成功（Overpass JSON / tile PNG / health ok）
+    - `400` 輸入格式錯誤（`data` 缺失、重複、空白；tile 座標非數字或超出範圍）
+    - `404` 未知路徑
+    - `405` 不支援的 method（回應附 `Allow` header）
+    - `413` `/api/interpreter` body 超過 1 MiB
+    - `415` `/api/interpreter` POST 的 Content-Type 不是 `application/x-www-form-urlencoded`
+    - `502` 上游連線失敗（本服務產生）
+    - `503` `/health` 任一 upstream 不健康
+    - `504` 上游逾時（Overpass 30 s、tile 150 s；本服務產生）
+    - **其他**：Overpass 自己回的 `400 / 429 / 500 / 503 / 504` 等會**原樣透傳**，body 可能是 HTML 或純文字，不是 JSON。
+
+    **Tile 座標：** `z` 是縮放等級不是公尺；允許 `0..TILE_MAX_ZOOM`（預設 20），`x`、`y` 在 `0..2^z-1`。
+    台灣緯度下 z16 一張 tile ≈ 555 m、z20 ≈ 35 m。
+# Intranet service, no authentication by design (see README "Network Exposure").
+security: []
+servers:
+- url: http://192.168.145.150:8080
+  description: Local OSM VM (intranet)
+- url: http://localhost:8080
+  description: Dev server
+tags:
+- name: Overpass
+  description: 建物幾何查詢（Overpass QL 透傳）
+- name: Tile
+  description: 底圖 raster tile（PNG）
+- name: Health
+  description: 維運健康檢查
+paths:
+  /api/interpreter:
+    post:
+      tags:
+      - Overpass
+      summary: 以 Overpass QL 查詢建物幾何（前端使用）
+      description: |
+        把 `data` 參數原封不動轉發到內網 Overpass，回應逐 byte 透傳。
+        前端目前的 query 形狀：
+
+        ```
+        [out:json][timeout:25];
+        ( way["building"](south,west,north,east); );
+        out body geom;
+        ```
+
+        bbox 順序為 `(south, west, north, east)`。回應只在使用 `[out:json]` 時是 JSON；用 `[out:xml]` 則回 XML。
+      operationId: interpreterPost
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InterpreterForm'
+            example:
+              data: '[out:json][timeout:25];(way["building"](24.76955,121.03998,24.77906,121.04959););out body geom;'
+      responses:
+        '200':
+          description: Overpass 回應原樣透傳（`[out:json]` 時為 JSON）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverpassResponse'
+              example:
+                version: 0.6
+                generator: Overpass API 0.7.62.11 87bfad18
+                osm3s:
+                  timestamp_osm_base: '2026-07-01T20:21:58Z'
+                  copyright: The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.
+                elements:
+                - type: way
+                  id: 144705720
+                  bounds:
+                    minlat: 24.7733629
+                    minlon: 121.0436377
+                    maxlat: 24.7742667
+                    maxlon: 121.044747
+                  nodes:
+                  - 1582331566
+                  - 4107879067
+                  - 4107879068
+                  geometry:
+                  - lat: 24.7740753
+                    lon: 121.0440125
+                  - lat: 24.7742667
+                    lon: 121.0441994
+                  - lat: 24.7740871
+                    lon: 121.044747
+                  tags:
+                    building: commercial
+                    building:levels: '12'
+                    building:material: concrete
+                    name: 51館
+                    name:en: Building 51
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '413':
+          description: body 超過 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: request_too_large
+                message: Request body exceeds 1 MiB
+        '415':
+          description: Content-Type 不是 application/x-www-form-urlencoded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: unsupported_media_type
+                message: Content-Type must be application/x-www-form-urlencoded
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+        default:
+          $ref: '#/components/responses/UpstreamPassthrough'
+  /tile/{z}/{x}/{y}.png:
+    get:
+      tags:
+      - Tile
+      summary: 取得底圖 tile（256×256 PNG）
+      description: |
+        轉發到內網 tile server。已預渲染或快取的 tile 毫秒級回應；第一次渲染的 tile 可能需要 10–30 s（市區 z16），
+        上游最多等 120 s，超過由上游回 `404`（渲染在背景完成，之後再請求即為快取）。
+        回應保留上游的 `Content-Type`、`Cache-Control`、`ETag`、`Last-Modified`。
+        前端請以 `crossOrigin="anonymous"` 載入並顯示 `© OpenStreetMap contributors`。
+      operationId: tileGet
+      parameters:
+      - name: z
+        in: path
+        required: true
+        description: 縮放等級（0 = 全球一張；每 +1 解析度 ×2）。上限由 `TILE_MAX_ZOOM` 決定（預設 20，與 tile server `renderd.conf MAXZOOM` 對齊）
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 20
+        example: 16
+      - name: x
+        in: path
+        required: true
+        description: 橫向 tile 索引，`0..2^z-1`
+        schema:
+          type: integer
+          minimum: 0
+        example: 54802
+      - name: y
+        in: path
+        required: true
+        description: 縱向 tile 索引（由北向南），`0..2^z-1`
+        schema:
+          type: integer
+          minimum: 0
+        example: 28109
+      responses:
+        '200':
+          description: 256×256 PNG
+          headers:
+            Cache-Control:
+              description: 由上游決定（mod_tile）
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: 路徑格式錯誤、座標非數字、zoom 超過上限、x/y 超出該 zoom 範圍
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: invalid_request
+                message: x and y must be 0-65535 at zoom 16
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '404':
+          description: 上游未在 120 s 內完成首次渲染（原樣透傳，非 JSON）；稍後重試即可
+          content:
+            text/html:
+              schema:
+                type: string
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+  /health:
+    get:
+      tags:
+      - Health
+      summary: 本服務與兩個 upstream 的健康狀態
+      description: |
+        同時探測 Overpass（固定 query `[out:json];out;`，需回合法 JSON 且 `elements` 為陣列、無 `remark`）
+        與 tile server（取 `z0/0/0` 世界 tile，需為 256×256 非單色 PNG）；各自 3 s timeout。
+        任一 upstream 不健康回 `503`。此探測不代表五國圖資完整。
+      operationId: health
+      responses:
+        '200':
+          description: 全部健康
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ok
+                api: healthy
+                overpass: healthy
+                tile_server: healthy
+                uptime: 2h15m0s
+        '503':
+          description: 任一 upstream 不健康
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: degraded
+                api: healthy
+                overpass: healthy
+                tile_server: unhealthy
+                uptime: 2h15m0s
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+components:
+  responses:
+    MethodNotAllowed:
+      description: 不支援的 method；回應附 `Allow` header
+      headers:
+        Allow:
+          schema:
+            type: string
+          example: GET, OPTIONS
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: method_not_allowed
+            message: Use GET
+    InvalidRequest:
+      description: 本服務輸入驗證失敗（`data` 缺失 / 重複 / 空白）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: invalid_request
+            message: Missing or empty 'data' parameter
+    BadGateway:
+      description: 本服務連不到上游
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: bad_gateway
+            message: Upstream request failed
+    GatewayTimeout:
+      description: 上游逾時（Overpass 30 s / tile 150 s）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: gateway_timeout
+            message: Upstream request timed out
+    UpstreamPassthrough:
+      description: |
+        Overpass 自己回的任何非 200（例如 `400` query 語法錯、`429` 限流、`504`），status、body、Content-Type 原樣透傳；
+        body 通常是 HTML 錯誤頁（`<p><strong>Error</strong>: runtime error: ...</p>`），**不是 JSON**。
+      content:
+        text/html:
+          schema:
+            type: string
+        text/plain:
+          schema:
+            type: string
+  schemas:
+    InterpreterForm:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: string
+          description: Overpass QL query；必須恰好一個、非空白
+          example: '[out:json][timeout:25];(way["building"](24.76955,121.03998,24.77906,121.04959););out body geom;'
+    OverpassResponse:
+      type: object
+      description: Overpass `[out:json]` 回應（原樣）
+      properties:
+        version:
+          type: number
+          example: 0.6
+        generator:
+          type: string
+          example: Overpass API 0.7.62.11 87bfad18
+        osm3s:
+          type: object
+          properties:
+            timestamp_osm_base:
+              type: string
+              format: date-time
+            copyright:
+              type: string
+        elements:
+          type: array
+          items:
+            $ref: '#/components/schemas/OverpassElement'
+        remark:
+          type: string
+          description: 僅在 Overpass 有警告 / 部分失敗時出現（例如 timeout）
+    OverpassElement:
+      type: object
+      description: 前端只處理 `type=way` 且有 `geometry` 與 `tags.building` 的元素；`nodes` 由 `out body` 帶出，前端不使用
+      required:
+      - type
+      - id
+      properties:
+        type:
+          type: string
+          enum:
+          - node
+          - way
+          - relation
+        id:
+          type: integer
+          format: int64
+          example: 144705720
+        bounds:
+          type: object
+          properties:
+            minlat:
+              type: number
+            minlon:
+              type: number
+            maxlat:
+              type: number
+            maxlon:
+              type: number
+        nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+        geometry:
+          type: array
+          description: 建物輪廓頂點（首尾相同＝封閉）；需要 `out geom`
+          items:
+            type: object
+            properties:
+              lat:
+                type: number
+                example: 24.7740753
+              lon:
+                type: number
+                example: 121.0440125
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          description: 前端用到 `building`、`height`（公尺，優先）、`building:levels`（無 height 時 ×3）、`building:material`
+          example:
+            building: commercial
+            building:levels: '12'
+            building:material: concrete
+            name: 51館
+    HealthResponse:
+      type: object
+      required:
+      - status
+      - api
+      - overpass
+      - tile_server
+      - uptime
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - degraded
+        api:
+          type: string
+          enum:
+          - healthy
+        overpass:
+          type: string
+          enum:
+          - healthy
+          - unhealthy
+        tile_server:
+          type: string
+          enum:
+          - healthy
+          - unhealthy
+        uptime:
+          type: string
+          description: Go `time.Duration` 字串，自本服務啟動起算
+          example: 2h15m0s
+    ErrorResponse:
+      type: object
+      required:
+      - error
+      - message
+      properties:
+        error:
+          type: string
+          description: 機器可讀代碼
+          enum:
+          - invalid_request
+          - request_too_large
+          - unsupported_media_type
+          - method_not_allowed
+          - bad_gateway
+          - gateway_timeout
+        message:
+          type: string

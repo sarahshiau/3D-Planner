@@ -30,8 +30,17 @@ import {
   buildRayChannelChartVm,
   buildRayCirChartOption,
   buildRayPathRows,
+  type RayChartTheme,
   type RayPathRowVm,
 } from 'src/app/utils/ray-tracing-analysis.util';
+import type {
+  ReportInfoCard,
+  ReportPanelSnapshot,
+  ReportPlotlyFigure,
+  ReportProtocolPanelData,
+  ReportRayAnalysisData,
+  ReportSettingData,
+} from 'src/app/services/report/report.model';
 import {
   buildObservationAreaCounts,
   finalizeSubfieldAnalysisVm,
@@ -238,6 +247,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   @Input() resultProtocol: ResultProtocolKey = '5G';
   @Input() computeEngineMode: ComputeEngineMode = 'pathLoss';
   @Input() rayTracingOutput: Record<string, unknown> | null = null;
+  @Input() reportGenerating = false;
+  @Input() reportProgressText = '';
+  @Output() downloadReport = new EventEmitter<void>();
   @Output() panelChange = new EventEmitter<RightPanelType>();
   // ===== [RESULT:A-FEATURE] save/export triggers =====
   @Output() saveProject = new EventEmitter<void>();
@@ -1331,6 +1343,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   private rebuildRayTracingCharts(): void {
+    const { cir, cfr } = this.buildRayChannelChartOptions('dark');
+    this.rayCirChartOption = cir;
+    this.rayCfrChartOption = cfr;
+  }
+
+  private buildRayChannelChartOptions(theme: RayChartTheme): {
+    cir: Record<string, unknown> | null;
+    cfr: Record<string, unknown> | null;
+  } {
     const rt = this.rayTracingOutputSignal();
     const channel =
       rt?.['channel'] && typeof rt['channel'] === 'object'
@@ -1350,8 +1371,201 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       'Magnitude (dB)'
     );
 
-    this.rayCirChartOption = cirVm ? buildRayCirChartOption(cirVm) : null;
-    this.rayCfrChartOption = cfrVm ? buildRayCfrChartOption(cfrVm) : null;
+    return {
+      cir: cirVm ? buildRayCirChartOption(cirVm, theme) : null,
+      cfr: cfrVm ? buildRayCfrChartOption(cfrVm, theme) : null,
+    };
+  }
+
+  onDownloadReportClick(): void {
+    if (this.reportGenerating) return;
+    this.downloadReport.emit();
+  }
+
+  // ===== [REPORT] snapshot of every result panel for the PDF report =====
+
+  /**
+   * Collects the values shown in 規劃結果 / 深入分析 / 場域物件 / 場域設定 for each protocol.
+   * Protocol-dependent VMs are computed signals, so switching the protocol signal temporarily
+   * re-evaluates them synchronously; the original protocol is restored before returning.
+   */
+  buildReportSnapshot(protocols: ResultProtocolKey[]): ReportPanelSnapshot {
+    const previous = this.resultProtocolSignal();
+    try {
+      const protocolData = protocols.map((protocol) => {
+        this.resultProtocolSignal.set(protocol);
+        return this.collectReportProtocolData(protocol);
+      });
+      this.resultProtocolSignal.set(previous);
+      return {
+        isSimulation: this.isSimulationModeEffective(),
+        setting: this.collectReportSettingData(),
+        protocols: protocolData,
+        ray: this.collectReportRayData(),
+      };
+    } finally {
+      this.resultProtocolSignal.set(previous);
+    }
+  }
+
+  private toReportCards(cards: Array<{ title: string; items: Array<{ label: string; value: string }> }>): ReportInfoCard[] {
+    return cards.map((card) => ({
+      title: card.title,
+      items: card.items.map((item) => ({ label: item.label, value: item.value })),
+    }));
+  }
+
+  private collectReportProtocolData(protocol: ResultProtocolKey): ReportProtocolPanelData {
+    const isSimulation = this.isSimulationModeEffective();
+    const planningResult = isSimulation
+      ? null
+      : this.resultPanelVm.groups.map((group) => ({
+          title: group.title,
+          cards: group.cards.map((card) => ({
+            order: card.order,
+            targetText: card.targetText,
+            statusText: card.statusText,
+            status: card.status,
+            resultText:
+              card.resultText ||
+              [card.messagePrefix, card.actualValueText, card.messageSuffix]
+                .filter((part) => part != null && String(part).trim() !== '')
+                .join(' '),
+          })),
+        }));
+
+    return {
+      protocol,
+      planningResult,
+      fieldCards: this.hasFieldAnalysisData()
+        ? this.toReportCards([...this.fieldSummaryCards(), ...this.fieldDetailCards()])
+        : [],
+      bsCards: this.toReportCards([...this.bsSummaryCards(), ...this.bsDetailCards()]),
+      ueCards: this.toReportCards(this.ueAnalysisCards()),
+      hasUe: this.hasUe(),
+      observeCards: this.toReportCards(this.subfieldObservationCards()),
+      hasObserveAreas: this.observeHasSubfields(),
+      statsFigures: this.buildReportStatsFigures(),
+      existingBsCards: this.toReportCards(
+        this.existingBsObjectRows().map((row) => this.buildBsCardVm(row))
+      ),
+      plannedBsCards: isSimulation
+        ? []
+        : this.toReportCards(this.suggestBsObjectRows().map((row) => this.buildBsCardVm(row))),
+      existingRisCards: this.toReportCards(
+        this.existingRisObjectRows().map((row) => this.buildRisCardVm(row))
+      ),
+      plannedRisCards: this.toReportCards(
+        this.suggestRisObjectRows().map((row) => this.buildRisCardVm(row))
+      ),
+    };
+  }
+
+  private collectReportSettingData(): ReportSettingData {
+    const summary = this.settingSummaryVm();
+    const pathLoss = this.settingPathLossSectionVm();
+    const bsAp = this.settingBsApVm();
+    return {
+      summary: summary.items.map((item) => ({ label: item.label, value: item.value })),
+      pathLossTitle: pathLoss.title,
+      pathLossEntries: pathLoss.entries.map((entry) => ({ ...entry })),
+      bsApTitle: bsAp.title,
+      bsApItems: bsAp.items.map((item) => ({ label: item.label, value: item.value })),
+    };
+  }
+
+  private collectReportRayData(): ReportRayAnalysisData | null {
+    if (!this.rayTracingOutputSignal()) return null;
+    const { cir, cfr } = this.buildRayChannelChartOptions('light');
+    return {
+      paths: this.rayPathRows().map((row) => ({
+        index: row.index,
+        tx: row.tx,
+        rx: row.rx,
+        reflectionCount: row.reflectionCount,
+        delayText: this.formatRayDelayNs(row.delayNs),
+      })),
+      cirOption: cir,
+      cfrOption: cfr,
+    };
+  }
+
+  private buildReportStatsFigures(): ReportPlotlyFigure[] {
+    const data = this.getActiveStatsSource();
+    if (!data) return [];
+
+    const protocol = this.resolveStatsProtocol(data);
+    const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+    const figures: ReportPlotlyFigure[] = [];
+
+    for (const metric of ['modulation', 'sinr'] as const) {
+      const fieldCfg = this.getStatsChartTextConfig(metric, 'field');
+      const field = this.buildFieldChartData(data, metric, protocol);
+      if (field.bar.rows.length > 0) {
+        const barTraces = this.buildFieldBarTraces(field.bar, colors);
+        const cdfTraces = this.buildFieldCdfTraces(field.cdf, colors);
+        figures.push({
+          title: fieldCfg.barTitle,
+          data: barTraces,
+          layout: this.buildReportStatsLayout(fieldCfg.barTitle, fieldCfg.xAxisTitle, fieldCfg.barYAxisTitle, barTraces),
+        });
+        figures.push({
+          title: fieldCfg.cdfTitle,
+          data: cdfTraces,
+          layout: this.buildReportStatsLayout(fieldCfg.cdfTitle, fieldCfg.xAxisTitle, fieldCfg.cdfYAxisTitle, cdfTraces),
+        });
+      }
+
+      if (this.hasUeStatsData(data)) {
+        const ueCfg = this.getStatsChartTextConfig(metric, 'ue');
+        const ue = this.buildUeChartData(data, metric, protocol);
+        if (ue.bar.values.length > 0) {
+          const barTraces = this.buildUeBarTraces(ue.bar);
+          const cdfTraces = this.buildUeCdfTraces(ue.cdf);
+          figures.push({
+            title: ueCfg.barTitle,
+            data: barTraces,
+            layout: this.buildReportStatsLayout(ueCfg.barTitle, ueCfg.xAxisTitle, ueCfg.barYAxisTitle, barTraces),
+          });
+          figures.push({
+            title: ueCfg.cdfTitle,
+            data: cdfTraces,
+            layout: this.buildReportStatsLayout(ueCfg.cdfTitle, ueCfg.xAxisTitle, ueCfg.cdfYAxisTitle, cdfTraces),
+          });
+        }
+      }
+    }
+    return figures;
+  }
+
+  private buildReportStatsLayout(title: string, xTitle: string, yTitle: string, traces: any[]): any {
+    const labels = Array.isArray(traces?.[0]?.x) ? traces[0].x.map((v: any) => String(v)) : [];
+    return {
+      paper_bgcolor: '#ffffff',
+      plot_bgcolor: '#ffffff',
+      font: { family: 'Noto Sans TC, Microsoft JhengHei, sans-serif', color: '#1f2937', size: 12 },
+      title: { text: title, font: { size: 15 } },
+      margin: { t: 52, r: 24, b: 88, l: 70 },
+      showlegend: true,
+      legend: { orientation: 'h', x: 0, y: -0.24, yanchor: 'top' },
+      xaxis: {
+        title: { text: xTitle },
+        type: 'category',
+        tickmode: labels.length > 0 ? 'array' : undefined,
+        tickvals: labels.length > 0 ? labels : undefined,
+        ticktext: labels.length > 0 ? labels : undefined,
+        linecolor: '#9ca3af',
+        gridcolor: '#e5e7eb',
+      },
+      yaxis: {
+        title: { text: yTitle },
+        range: [0, 112],
+        ticksuffix: '%',
+        gridcolor: '#e5e7eb',
+        zerolinecolor: '#d1d5db',
+        linecolor: '#9ca3af',
+      },
+    };
   }
 
   formatRayDelayNs(delayNs: number): string {

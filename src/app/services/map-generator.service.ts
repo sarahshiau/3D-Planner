@@ -21,6 +21,7 @@ import {
   VertexBuffer,
 } from '@babylonjs/core';
 
+import { environment } from 'src/environments/environment';
 import { MapCoordinateService } from './map-coordinate.service';
 import {
   clipPolygonToAxisAlignedRect,
@@ -44,9 +45,10 @@ export interface BBox {
 @Injectable({ providedIn: 'root' })
 export class MapGeneratorService {
     private readonly OVERPASS_URLS = [
-        'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter',
-        'https://overpass.nchc.org.tw/api/interpreter',
+      environment.localOsmInterpreterUrl,
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass.nchc.org.tw/api/interpreter',
     ];
 
 
@@ -75,7 +77,7 @@ export class MapGeneratorService {
 
         const body = `data=${encodeURIComponent(query)}`;
         const headers = new HttpHeaders({
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'Content-Type': 'application/x-www-form-urlencoded',
         });
 
         let lastErr: any = null;

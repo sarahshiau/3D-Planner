@@ -7,6 +7,7 @@ import '@babylonjs/loaders';
 import * as osmtogeojson from 'osmtogeojson';
 import earcutImport from 'earcut';
 import * as L from 'leaflet';
+import { environment } from 'src/environments/environment';
 
 const earcut: any = (earcutImport as any).default ?? (earcutImport as any);
 (window as any).earcut = earcut;
@@ -104,6 +105,7 @@ export class osmSceneComponent implements AfterViewInit {
   /** 載入 OSM 建築資料 */
   private async loadOSMData(south: number, west: number, north: number, east: number) {
     const overpassUrls = [
+      environment.localOsmInterpreterUrl,
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter',
       'https://overpass.openstreetmap.fr/api/interpreter'
@@ -111,15 +113,22 @@ export class osmSceneComponent implements AfterViewInit {
 
     let raw: any = null;
     const query = `[out:json][timeout:25];(way["building"](${south},${west},${north},${east});relation["building"](${south},${west},${north},${east}););out body;>;out skel qt;`;
+    const body = `data=${encodeURIComponent(query)}`;
 
-    for (const baseUrl of overpassUrls) {
+    for (const url of overpassUrls) {
       try {
-        const res = await fetch(`${baseUrl}?data=${encodeURIComponent(query)}`);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body,
+        });
         if (res.ok) {
           raw = await res.json();
-                    break;
+          break;
         }
-      } catch {}
+      } catch {
+        // 這個節點失敗就換下一個
+      }
     }
 
     if (!raw) throw new Error('所有 Overpass API 節點都無法連線');

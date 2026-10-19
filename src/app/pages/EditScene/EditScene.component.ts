@@ -173,11 +173,7 @@ import {
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
-import {
-  RAY_PATH_PALETTE,
-  extractRayTracingItemPaths,
-  resolveRayPathPaletteIndex,
-} from 'src/app/utils/ray-tracing-analysis.util';
+import { extractRayTracingItemPaths } from 'src/app/utils/ray-tracing-analysis.util';
 import type { DynamicRange } from './components/banner/banner.component';
 import {
   buildDefaultPathLossModelForNetwork,
@@ -201,6 +197,27 @@ import {
   resolveObstacleMaterialId,
 } from 'src/app/utils/obstacle-material.util';
 import { ObstacleMasterService } from 'src/app/services/obstacle-master.service';
+import { ReportPdfService } from 'src/app/services/report/report-pdf.service';
+import { buildReportDocument } from 'src/app/services/report/report-document.builder';
+import {
+  composeSceneHeatmapImage,
+  pixelsToCanvas,
+  type ReportSceneLabel,
+} from 'src/app/services/report/report-scene-figure.util';
+import { buildHeatmapCanvas } from 'src/app/services/report/report-colorscale.util';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
+import { Constants } from '@babylonjs/core/Engines/constants';
+import type {
+  ReportCell,
+  ReportFieldObjectsData,
+  ReportHeatmapLayer,
+  ReportHeatmapModeGroup,
+  ReportHeatmapOverlay,
+  ReportHeatmapSet,
+  ReportOverlayObstacle,
+  ReportOverlayPoint,
+  ReportPanelSnapshot,
+} from 'src/app/services/report/report.model';
 
 // 你原本的型別（此處維持）
 export type RightPanelType = 'file' | 'task' | 'field' | null;
@@ -1243,10 +1260,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         fallbackId: this.BUILDING_DEFAULT_MATERIAL_ID,
       }),
       shape: shapeId,
-      color:
-        shapeId === 4 && enriched?.isBuildingObstacle
-          ? this.OSM_BUILDING_COLOR_HEX
-          : String(enriched.color ?? '#73805c'),
+      color: this.normalizeObstacleColorHex(enriched.color),
       name: displayName || null,
     };
 
@@ -1402,7 +1416,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       materialId: Number(patch['materialId'] ?? this.BUILDING_DEFAULT_MATERIAL_ID),
       materialName: String(patch['materialName'] ?? this.BUILDING_DEFAULT_MATERIAL_NAME),
       shape: 'building',
-      color: this.OSM_BUILDING_COLOR_HEX,
+      color: this.normalizeObstacleColorHex(patch['color'], this.OSM_BUILDING_COLOR_HEX),
       isBuildingObstacle: true,
       position: { x: rowX, y: rowY, z: startHeight },
       meshId: mesh.uniqueId,
@@ -3378,7 +3392,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       length: payload.length,
       angle: payload.angle,
       shape: payload.shape || target.shape,
-      color: payload.color || target.color,
+      color: this.normalizeObstacleColorHex(payload.color || target.color),
       position: {
         x: target.x,
         y: target.y,
@@ -3410,6 +3424,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       ...target,
       ...patch,
     };
+
+    const sceneNode =
+      this.getSceneTargetByFieldRow(target) ??
+      this.findSceneNodeByFieldRowId(payload.rowId);
+    if (sceneNode) {
+      this.applyObstacleColorToScene(sceneNode, patch.color);
+    }
 
     if (closeModal) {
             this.closeObjectSettings();
@@ -5685,6 +5706,716 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return getRayTracingOutput(this.lastCompleteCalcResult ?? this.completeCalcResult);
   }
 
+  // ===== PDF report =====
+  private readonly reportPdfService = inject(ReportPdfService);
+  reportGenerating = false;
+  reportProgressText = '';
+
+  private readonly REPORT_MODE_LABELS: Record<DistributionMode, string> = {
+    sinr: '訊號品質',
+    coverage: '訊號覆蓋',
+    rsrp: '訊號強度',
+    ul_rate: '上行傳輸速率',
+    dl_rate: '下行傳輸速率',
+  };
+
+  async onDownloadReport(): Promise<void> {
+    if (this.reportGenerating) return;
+    const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    if (!result || !this.rightSidebarRef?.buildReportSnapshot) {
+      this.alertService.error('尚無運算結果，無法產生報告');
+      return;
+    }
+
+    this.reportGenerating = true;
+    this.setReportProgress(0);
+    // Let the button render its busy state before the synchronous data pass.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    try {
+      const protocols = [...this.resultProtocolOptions];
+      const includeRay = this.showRayTracingBannerOption && this.rayTracingResultAvailable;
+      const snapshot: ReportPanelSnapshot = this.rightSidebarRef.buildReportSnapshot(protocols);
+      if (!includeRay) snapshot.ray = null;
+
+      const heatmapSets = this.collectReportHeatmapSets(result, protocols, includeRay);
+      const fieldObjects = this.collectReportFieldObjects(result);
+      this.setReportProgress(0.03);
+
+      await this.captureReportSceneImages(heatmapSets, (ratio) =>
+        this.setReportProgress(0.03 + ratio * 0.47)
+      );
+
+      const doc = await buildReportDocument(
+        {
+          projectName: this.fieldSettingsState.projectName || this.sceneName || '',
+          generatedAt: new Date(),
+          snapshot,
+          heatmapSets,
+          fieldObjects,
+        },
+        this.reportPdfService,
+        (ratio) => this.setReportProgress(0.5 + ratio * 0.15)
+      );
+      await this.reportPdfService.generatePdf(doc, (ratio) =>
+        this.setReportProgress(0.65 + ratio * 0.35)
+      );
+    } catch (err) {
+      console.error('[Report] generation failed', err);
+      this.alertService.error('報告產生失敗，請稍後再試');
+    } finally {
+      this.reportGenerating = false;
+      this.reportProgressText = '';
+      this.cdr.detectChanges();
+    }
+  }
+
+  private setReportProgress(ratio: number): void {
+    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    this.reportProgressText = `產生中 ${pct}%`;
+    this.cdr.detectChanges();
+  }
+
+  private readonly REPORT_OBLIQUE_SIZE = { width: 1600, height: 1000 };
+  private readonly REPORT_TOP_WIDTH = 1600;
+  /** Oblique camera tilt from straight down; viewed from the field's south edge looking north. */
+  private readonly REPORT_OBLIQUE_TILT_RAD = (38 * Math.PI) / 180;
+  /** Report-only meshes use this bit so the user's camera (mask 0x0FFFFFFF) never sees them. */
+  private readonly REPORT_LAYER_MASK = 0x10000000;
+
+  /**
+   * Renders every heatmap layer off-screen: a report-only heatmap plane plus two capture
+   * cameras (top-down orthographic, oblique perspective) drawing into render targets.
+   * The live heatmap, camera and controls are never touched, so the screen does not flicker.
+   */
+  private async captureReportSceneImages(
+    sets: ReportHeatmapSet[],
+    onProgress: (ratio: number) => void
+  ): Promise<void> {
+    const scene = this.scene;
+    const floor = this.floorMesh;
+    if (!scene || !floor) return;
+
+    const total = sets.reduce((n, s) => n + s.groups.reduce((m, g) => m + g.layers.length, 0), 0);
+    if (total === 0) return;
+
+    floor.computeWorldMatrix(true);
+    const bb = floor.getBoundingInfo().boundingBox;
+    const min = bb.minimumWorld.clone();
+    const max = bb.maximumWorld.clone();
+    const floorW = Math.max(1, max.x - min.x);
+    const floorD = Math.max(1, max.z - min.z);
+    const center = new Vector3((min.x + max.x) / 2, min.y, (min.z + max.z) / 2);
+
+    const plane = MeshBuilder.CreateGround('reportHeatmapPlane', { width: floorW, height: floorD }, scene);
+    plane.position.set(center.x, min.y, center.z);
+    plane.layerMask = this.REPORT_LAYER_MASK;
+    plane.isPickable = false;
+    plane.setEnabled(false);
+    const mat = new StandardMaterial('reportHeatmapMat', scene);
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mat.alpha = 0.85;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.specularColor = new Color3(0, 0, 0);
+    plane.material = mat;
+
+    const top = this.buildReportTopCapture(scene, center, floorW, floorD, min.y);
+    const oblique = this.buildReportObliqueCapture(scene, center, min, max);
+    const clear = new Color4(0.95, 0.96, 0.97, 1);
+    top.rtt.clearColor = clear;
+    oblique.rtt.clearColor = clear;
+
+    let done = 0;
+    try {
+      for (const set of sets) {
+        const topLabels = this.projectReportLabels(top.camera, top.width, top.height, set.overlay);
+        const obliqueLabels = this.projectReportLabels(
+          oblique.camera,
+          this.REPORT_OBLIQUE_SIZE.width,
+          this.REPORT_OBLIQUE_SIZE.height,
+          set.overlay
+        );
+
+        for (const group of set.groups) {
+          for (const layer of group.layers) {
+            let tex: DynamicTexture | null = null;
+            try {
+              const heatCanvas = buildHeatmapCanvas(layer);
+              if (!heatCanvas) continue;
+              tex = new DynamicTexture(
+                'reportHeatmapTex',
+                heatCanvas,
+                scene,
+                false,
+                layer.smooth ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE
+              );
+              tex.update(true);
+              tex.hasAlpha = true;
+              tex.wrapU = Texture.CLAMP_ADDRESSMODE;
+              tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+              mat.diffuseTexture = tex;
+              mat.emissiveTexture = tex;
+              plane.position.y = layer.sliceHeight + 0.03;
+
+              const topCanvas = await this.renderReportTarget(top.rtt, plane, top.width, top.height);
+              const obliqueCanvas = await this.renderReportTarget(
+                oblique.rtt,
+                plane,
+                this.REPORT_OBLIQUE_SIZE.width,
+                this.REPORT_OBLIQUE_SIZE.height
+              );
+              if (topCanvas && obliqueCanvas) {
+                const composed = composeSceneHeatmapImage(
+                  [
+                    { title: '俯瞰圖', canvas: topCanvas, labels: topLabels },
+                    { title: '斜視圖', canvas: obliqueCanvas, labels: obliqueLabels },
+                  ],
+                  layer
+                );
+                layer.sceneImageDataUrl = composed.dataUrl;
+                layer.sceneImageAspect = composed.aspect;
+              }
+            } catch (err) {
+              console.warn('[Report] off-screen render failed, falling back to 2D figure', err);
+            } finally {
+              mat.diffuseTexture = null;
+              mat.emissiveTexture = null;
+              tex?.dispose();
+            }
+            done += 1;
+            onProgress(done / total);
+            // Yield so the page stays responsive between layers.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+      }
+    } finally {
+      top.rtt.dispose();
+      oblique.rtt.dispose();
+      top.camera.dispose();
+      oblique.camera.dispose();
+      plane.dispose(false, true);
+    }
+  }
+
+  private buildReportTopCapture(
+    scene: Scene,
+    center: Vector3,
+    floorW: number,
+    floorD: number,
+    groundY: number
+  ): { camera: ArcRotateCamera; rtt: RenderTargetTexture; width: number; height: number } {
+    const width = this.REPORT_TOP_WIDTH;
+    const height = Math.round(Math.max(500, Math.min(1100, (width * floorD) / floorW)));
+    let halfW = (floorW / 2) * 1.04;
+    let halfD = (floorD / 2) * 1.04;
+    if (height / width > halfD / halfW) halfD = (halfW * height) / width;
+    else halfW = (halfD * width) / height;
+
+    const radius = Math.max(floorW, floorD) + 200;
+    // beta ≈ 0 looks straight down; alpha = -π/2 keeps field north at the top of the image.
+    const camera = new ArcRotateCamera('reportTopCam', -Math.PI / 2, 0.002, radius, center.clone(), scene);
+    camera.lowerBetaLimit = null;
+    camera.layerMask = 0xffffffff;
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.minZ = 1;
+    camera.maxZ = radius + Math.max(200, groundY + 50);
+    camera.freezeProjectionMatrix(
+      Matrix.OrthoOffCenterLH(-halfW, halfW, -halfD, halfD, camera.minZ, camera.maxZ)
+    );
+
+    const rtt = this.createReportRenderTarget(scene, 'reportTopRtt', width, height, camera);
+    return { camera, rtt, width, height };
+  }
+
+  private buildReportObliqueCapture(
+    scene: Scene,
+    center: Vector3,
+    min: Vector3,
+    max: Vector3
+  ): { camera: ArcRotateCamera; rtt: RenderTargetTexture } {
+    const { width: W, height: H } = this.REPORT_OBLIQUE_SIZE;
+    const fov = 0.75;
+    const tilt = this.REPORT_OBLIQUE_TILT_RAD;
+
+    const obstacleTops = (this.fieldDomainStore.snapshot?.obstacles ?? []).map(
+      (r) => (Number(r.startHeight) || 0) + (Number(r.height) || 0)
+    );
+    const topY = Math.min(
+      max.y + Math.max(3, ...obstacleTops),
+      max.y + Math.max(max.x - min.x, max.z - min.z)
+    );
+
+    // Closed-form fit: every corner of the field box must fall inside the frustum.
+    const forward = new Vector3(0, -Math.cos(tilt), Math.sin(tilt));
+    const up = new Vector3(0, Math.sin(tilt), Math.cos(tilt));
+    const right = new Vector3(1, 0, 0);
+    const tanV = Math.tan(fov / 2);
+    const tanH = tanV * (W / H);
+    let dist = 1;
+    for (const x of [min.x, max.x]) {
+      for (const z of [min.z, max.z]) {
+        for (const y of [min.y, topY]) {
+          const d = new Vector3(x, y, z).subtract(center);
+          const along = Vector3.Dot(d, forward);
+          dist = Math.max(
+            dist,
+            Math.abs(Vector3.Dot(d, right)) / tanH - along,
+            Math.abs(Vector3.Dot(d, up)) / tanV - along
+          );
+        }
+      }
+    }
+    dist *= 1.06;
+
+    const camera = new ArcRotateCamera('reportObliqueCam', -Math.PI / 2, tilt, dist, center.clone(), scene);
+    camera.lowerBetaLimit = null;
+    camera.layerMask = 0xffffffff;
+    camera.fov = fov;
+    // Tight depth range keeps the depth buffer precise (avoids z-fighting between map and plane).
+    camera.minZ = Math.max(0.1, dist * 0.05);
+    camera.maxZ = dist * 4;
+    camera.freezeProjectionMatrix(Matrix.PerspectiveFovLH(fov, W / H, camera.minZ, camera.maxZ));
+
+    const rtt = this.createReportRenderTarget(scene, 'reportObliqueRtt', W, H, camera);
+    return { camera, rtt };
+  }
+
+  private createReportRenderTarget(
+    scene: Scene,
+    name: string,
+    width: number,
+    height: number,
+    camera: Camera
+  ): RenderTargetTexture {
+    const rtt = new RenderTargetTexture(
+      name,
+      { width, height },
+      scene,
+      false,
+      true,
+      Constants.TEXTURETYPE_UNSIGNED_BYTE,
+      false,
+      Texture.BILINEAR_SAMPLINGMODE,
+      true,
+      false,
+      false,
+      Constants.TEXTUREFORMAT_RGBA,
+      false,
+      4
+    );
+    rtt.activeCamera = camera;
+    rtt.renderParticles = false;
+    rtt.renderSprites = false;
+    return rtt;
+  }
+
+  /**
+   * Visibility changes and the render happen in one synchronous block, so no frame
+   * with the altered state ever reaches the screen.
+   */
+  private async renderReportTarget(
+    rtt: RenderTargetTexture,
+    plane: Mesh,
+    width: number,
+    height: number
+  ): Promise<HTMLCanvasElement | null> {
+    const scene = this.scene;
+    if (!scene) return null;
+    const excluded = this.collectLiveOnlyMeshes();
+
+    let rendered = false;
+    for (let attempt = 0; attempt < 60 && !rendered; attempt++) {
+      const restore = this.forceReportObjectsVisible();
+      plane.setEnabled(true);
+      try {
+        rtt.renderList = scene.meshes.filter((m) => !excluded.has(m));
+        if (rtt.isReadyForRendering() || attempt === 59) {
+          scene.incrementRenderId();
+          scene.resetCachedMaterial();
+          rtt.render();
+          rendered = true;
+        }
+      } finally {
+        plane.setEnabled(false);
+        restore();
+      }
+      if (!rendered) await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
+    const pixels = await rtt.readPixels();
+    rtt.renderList = [];
+    if (!pixels) return null;
+    return pixelsToCanvas(pixels, width, height);
+  }
+
+  /** Live heatmap / ray / debug meshes the report renders must not include. */
+  private collectLiveOnlyMeshes(): Set<AbstractMesh> {
+    const out = new Set<AbstractMesh>();
+    if (this.heatmapPlane) out.add(this.heatmapPlane);
+    for (const entry of this.coverageOverlayMap.values()) {
+      if (entry?.mesh) out.add(entry.mesh);
+    }
+    for (const mesh of this.__rayTracingLineMeshes) {
+      if (mesh) out.add(mesh as AbstractMesh);
+    }
+    for (const mesh of this.scene?.meshes ?? []) {
+      if (mesh.name === 'reportHeatmapPlane') continue;
+      if (mesh.metadata?.type === 'heatmap' || /^heatmap/i.test(mesh.name)) out.add(mesh);
+    }
+    return out;
+  }
+
+  /** Shows terminals / obstacles / antennas regardless of the user's view filters; returns a restore fn. */
+  private forceReportObjectsVisible(): () => void {
+    const prev = { ...this.viewFilters };
+    this.setUeVisible(true);
+    this.setObstaclesVisible(true);
+    this.setExistingBsVisible(true);
+    return () => {
+      this.setUeVisible(prev.showTerminals);
+      this.setObstaclesVisible(prev.showObstacles);
+      this.setExistingBsVisible(prev.showAntennas);
+    };
+  }
+
+  private projectReportLabels(
+    camera: Camera,
+    width: number,
+    height: number,
+    overlay: ReportHeatmapOverlay
+  ): ReportSceneLabel[] {
+    const transform = camera.getViewMatrix(true).multiply(camera.getProjectionMatrix());
+    const viewport = new Viewport(0, 0, width, height);
+    const project = (points: ReportOverlayPoint[], kind: ReportSceneLabel['kind']): ReportSceneLabel[] =>
+      points
+        .map((p) => {
+          const world = this.toSceneVector3FromMath({ x: p.x, y: p.y, z: Number(p.z) || 0 });
+          const s = Vector3.Project(world, Matrix.Identity(), transform, viewport);
+          return { x: s.x, y: s.y, z: s.z, text: p.label, kind };
+        })
+        .filter((s) => s.z > 0 && s.z < 1)
+        .map(({ x, y, text, kind: k }) => ({ x, y, text, kind: k }));
+
+    return [
+      ...(overlay.ue.length <= 40 ? project(overlay.ue, 'ue') : []),
+      ...project(overlay.ris, 'ris'),
+      ...project(overlay.existingBs, 'existingBs'),
+      ...project(overlay.suggestedBs, 'suggestedBs'),
+    ];
+  }
+
+  /**
+   * Heatmap extraction reads resultProtocol / computeEngineMode / heatmapSliceHeight,
+   * so they are swapped synchronously here and restored before any re-render can happen.
+   */
+  private collectReportHeatmapSets(
+    result: any,
+    protocols: ResultProtocolKey[],
+    includeRay: boolean
+  ): ReportHeatmapSet[] {
+    const saved = {
+      protocol: this.resultProtocol,
+      engine: this.computeEngineMode,
+      slice: this.heatmapSliceHeight,
+    };
+    const sets: ReportHeatmapSet[] = [];
+    try {
+      for (const protocol of protocols) {
+        this.resultProtocol = protocol;
+        this.computeEngineMode = 'pathLoss';
+        const set = this.buildReportHeatmapSet(result, protocol, 'pathLoss');
+        if (set) sets.push(set);
+      }
+      if (includeRay && protocols.length > 0) {
+        const rayProtocol: ResultProtocolKey = protocols.includes('5G') ? '5G' : protocols[0];
+        this.resultProtocol = rayProtocol;
+        this.computeEngineMode = 'rayTracing';
+        const set = this.buildReportHeatmapSet(result, rayProtocol, 'rayTracing');
+        if (set) sets.push(set);
+      }
+    } catch (err) {
+      console.error('[Report] heatmap collection failed', err);
+    } finally {
+      this.resultProtocol = saved.protocol;
+      this.computeEngineMode = saved.engine;
+      this.heatmapSliceHeight = saved.slice;
+    }
+    return sets;
+  }
+
+  private buildReportHeatmapSet(
+    result: any,
+    protocol: ResultProtocolKey,
+    engine: ComputeEngineMode
+  ): ReportHeatmapSet | null {
+    const parsedSlices = this.parseSliceHeightOptionsFromCompleteCalcResult(result);
+    const slices = parsedSlices.length > 0 ? parsedSlices : [this.sliceHeight];
+    const modes: DistributionMode[] =
+      engine === 'rayTracing'
+        ? ['sinr', 'rsrp']
+        : ['sinr', 'coverage', 'rsrp', 'ul_rate', 'dl_rate'];
+    const overlay = this.buildReportHeatmapOverlay(result, protocol);
+    const dims = { width: 0, height: 0 };
+
+    const groups: ReportHeatmapModeGroup[] = modes.map((mode) => {
+      const layers: ReportHeatmapLayer[] = [];
+      for (const slice of slices) {
+        this.heatmapSliceHeight = slice;
+        layers.push(...this.buildReportHeatmapLayers(result, protocol, engine, mode, slice, overlay.bsLabel, dims));
+      }
+      return { mode, label: this.REPORT_MODE_LABELS[mode], layers };
+    });
+
+    if (groups.every((g) => g.layers.length === 0)) return null;
+
+    const input = result?.input ?? {};
+    return {
+      protocol,
+      engine,
+      fieldWidth: dims.width || Number(input.width) || this.fieldSettingsState.length || 1,
+      fieldHeight: dims.height || Number(input.height) || this.fieldSettingsState.width || 1,
+      overlay,
+      groups,
+    };
+  }
+
+  private buildReportHeatmapLayers(
+    result: any,
+    protocol: ResultProtocolKey,
+    engine: ComputeEngineMode,
+    mode: DistributionMode,
+    sliceHeight: number,
+    bsLabel: string,
+    dims: { width: number; height: number }
+  ): ReportHeatmapLayer[] {
+    const isWifi = protocol === 'Wi-Fi';
+    const trackDims = (m: { width: number; height: number }) => {
+      if (!dims.width && m.width > 0) dims.width = m.width;
+      if (!dims.height && m.height > 0) dims.height = m.height;
+    };
+    const display = (z: (number | null)[][]) =>
+      this.downsampleHeatmapMatrixForDisplay(z, this.MAX_PLOTLY_HEATMAP_CELLS).displayMatrix;
+
+    if (mode === 'coverage') {
+      const fromMap = this.buildCoverageHeatmapFromCoverageMap(result);
+      if (fromMap) {
+        trackDims(fromMap);
+        const bsIds = this.collectCoverageBsIds(fromMap.z);
+        if (bsIds) {
+          return [
+            {
+              sliceHeight,
+              z: display(fromMap.z),
+              zmin: -0.5,
+              zmax: bsIds.maxId + 0.5,
+              colorscale: this.buildDiscreteCoverageBsColorscale(bsIds.maxId, bsIds.uniqueIds),
+              smooth: false,
+              colorbarTitle: '覆蓋來源',
+              discreteTicks: {
+                values: [0, ...bsIds.uniqueIds],
+                labels: ['無訊號', ...bsIds.uniqueIds.map((id) => `${bsLabel} ${id}`)],
+              },
+            },
+          ];
+        }
+        return [this.buildReportBinaryCoverageLayer(display(fromMap.z), sliceHeight)];
+      }
+
+      const thresholds: Array<[CoverageFilter, string]> = [
+        ['rsrp_minus_120', isWifi ? 'RSSI ≥ -120 dBm' : 'RSRP ≥ -120 dBm'],
+        ['rsrp_minus_90', isWifi ? 'RSSI ≥ -90 dBm' : 'RSRP ≥ -90 dBm'],
+        ['sinr_15', isWifi ? 'SNR ≥ 15 dB' : 'SINR ≥ 15 dB'],
+      ];
+      const layers: ReportHeatmapLayer[] = [];
+      for (const [threshold, label] of thresholds) {
+        const cov = this.buildCoverageHeatmapMatrix(result, threshold);
+        if (!cov) continue;
+        trackDims(cov);
+        layers.push({
+          ...this.buildReportBinaryCoverageLayer(display(cov.z), sliceHeight),
+          variantLabel: `覆蓋門檻 ${label}`,
+          coverageThreshold: threshold,
+        });
+      }
+      return layers;
+    }
+
+    const metricMode = mode as 'sinr' | 'rsrp' | 'ul_rate' | 'dl_rate';
+    let raw: any[][] | null = null;
+    let colorbarTitle: string = this.DIST_MODE_META[metricMode].title;
+    if (isWifi && metricMode === 'sinr') colorbarTitle = 'SNR (dB)';
+    if (isWifi && metricMode === 'rsrp') colorbarTitle = 'RSSI (dBm)';
+
+    if (engine === 'rayTracing') {
+      const section = resolveRayTracingHeatmapLegacyRaw(
+        result,
+        metricMode,
+        resolveRayTracingSliceIndex(result, sliceHeight)
+      );
+      raw = section?.raw ?? null;
+      if (section?.title) {
+        colorbarTitle = section.unit ? `${section.title} (${section.unit})` : section.title;
+      }
+    } else {
+      raw = this.getBackendHeatmapSourceByMode(result, metricMode, protocol);
+      if (metricMode === 'sinr' && !(Array.isArray(raw) && raw.length > 0)) {
+        raw = this.pickLegacySinrRawMapFromResult(result);
+      }
+    }
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+
+    const extracted = this.extractBackendHeatmapMatrix(raw, result, engine === 'rayTracing');
+    if (!extracted) return [];
+    trackDims(extracted);
+    const range = this.FIXED_RANGE_BY_MODE[metricMode];
+    return [
+      {
+        sliceHeight,
+        z: display(extracted.z),
+        zmin: range.min,
+        zmax: range.max,
+        colorscale: this.DIST_MODE_META[metricMode].colorscale,
+        smooth: true,
+        colorbarTitle,
+      },
+    ];
+  }
+
+  private buildReportBinaryCoverageLayer(
+    z: (number | null)[][],
+    sliceHeight: number
+  ): ReportHeatmapLayer {
+    return {
+      sliceHeight,
+      z,
+      zmin: 0,
+      zmax: 1,
+      colorscale: this.HM_COLORSCALE_COVERAGE_BINARY,
+      smooth: false,
+      colorbarTitle: '覆蓋狀態',
+      discreteTicks: { values: [0, 1], labels: ['未覆蓋', '覆蓋'] },
+    };
+  }
+
+  /** Expects resultProtocol to already be set to `protocol`. */
+  private buildReportHeatmapOverlay(result: any, protocol: ResultProtocolKey): ReportHeatmapOverlay {
+    const isWifi = protocol === 'Wi-Fi';
+    const input = result?.input ?? {};
+    const out = this.getActiveProtocolOutput(result) ?? {};
+    const bsPrefix = isWifi ? 'AP' : 'BS';
+    const chosen = isWifi ? out?.chosenApList ?? out?.chosenBsList : out?.chosenBsList;
+    const chosenDefault: any[] = (isWifi ? chosen?.defaultAp ?? chosen?.defaultBs : chosen?.defaultBs) ?? [];
+    const chosenCandidate: any[] =
+      (isWifi ? chosen?.candidateAp ?? chosen?.candidateBs : chosen?.candidateBs) ?? [];
+    const inputDefault: any[] = (isWifi ? input?.apList?.defaultAp : input?.bsList?.defaultBs) ?? [];
+
+    const toPoints = (rows: any[], prefix: string): ReportOverlayPoint[] =>
+      (Array.isArray(rows) ? rows : [])
+        .map((row, idx) => this.reportPointFromRow(row, prefix, idx))
+        .filter((p): p is ReportOverlayPoint => !!p);
+
+    const risRows = [
+      ...(input?.risList?.defaultRis ?? []),
+      ...(out?.chosenRisList?.candidateRis ?? []),
+    ];
+
+    return {
+      obstacles: this.collectReportOverlayObstacles(),
+      existingBs: toPoints(chosenDefault.length > 0 ? chosenDefault : inputDefault, bsPrefix),
+      suggestedBs: toPoints(chosenCandidate, bsPrefix),
+      ris: toPoints(risRows, 'RIS'),
+      ue: toPoints(input?.ueList ?? [], 'UE'),
+      bsLabel: isWifi ? 'AP' : '基站',
+    };
+  }
+
+  private reportPointFromRow(row: any, prefix: string, idx: number): ReportOverlayPoint | null {
+    const coord = (v: any): any[] | null =>
+      Array.isArray(v) ? v : v && Array.isArray(v.coordinate) ? v.coordinate : null;
+    const pos =
+      coord(row?.position) ??
+      coord(row?.coordinate) ??
+      coord(row?.antenna?.[0]?.position) ??
+      (row && row.x != null ? [row.x, row.y] : null);
+    const x = Number(pos?.[0]);
+    const y = Number(pos?.[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const z = Number(pos?.[2]);
+    const id = row?.ID ?? row?.id ?? row?.bsID ?? row?.risID ?? idx + 1;
+    return { x, y, z: Number.isFinite(z) ? z : 0, label: `${prefix}${id}` };
+  }
+
+  private reportObstacleEntities(): Array<{ row: any; entity: Record<string, any> }> {
+    const rows = this.fieldDomainStore.snapshot?.obstacles ?? [];
+    const out: Array<{ row: any; entity: Record<string, any> }> = [];
+    for (const row of rows) {
+      try {
+        const entity = this.buildStoreTaskObstacleEntityFromRow(row);
+        if (entity) out.push({ row, entity });
+      } catch (err) {
+        console.warn('[Report] skip obstacle', row?.id, err);
+      }
+    }
+    return out;
+  }
+
+  private collectReportOverlayObstacles(): ReportOverlayObstacle[] {
+    const shapes: ReportOverlayObstacle[] = [];
+    for (const { row, entity } of this.reportObstacleEntities()) {
+      const [cx, cy] = (entity['position'] as number[]) ?? [Number(row.x), Number(row.y)];
+      const sx = Number(row.length) || 0;
+      const sy = Number(row.width) || 0;
+      const shapeId = Number(entity['shape']);
+      const footprint = entity['footprintPoints'] as Array<{ x: number; z: number }> | undefined;
+      if (shapeId === 4 && Array.isArray(footprint) && footprint.length >= 3) {
+        shapes.push({ kind: 'polygon', points: footprint.map((p) => [Number(p.x), Number(p.z)]) });
+      } else if (shapeId === 1 || shapeId === 2) {
+        shapes.push({ kind: 'circle', cx, cy, r: Math.max(sx, sy) / 2 });
+      } else if (sx > 0 && sy > 0 && Number.isFinite(cx) && Number.isFinite(cy)) {
+        shapes.push({ kind: 'rect', cx, cy, sx, sy, angleDeg: Number(row.angle) || 0 });
+      }
+    }
+    return shapes;
+  }
+
+  private collectReportFieldObjects(result: any): ReportFieldObjectsData {
+    const fmt = (v: unknown): string => {
+      const n = Number(v);
+      return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : '—';
+    };
+    const shapeLabel: Record<number, string> = { 0: '方塊', 1: '球體', 2: '圓柱', 4: '建物' };
+
+    const obstacleRows: ReportCell[][] = this.reportObstacleEntities().map(({ row, entity }, idx) => {
+      const [x, y] = (entity['position'] as number[]) ?? [row.x, row.y];
+      return [
+        String(row.seq ?? idx + 1),
+        shapeLabel[Number(entity['shape'])] ?? String(row.shape ?? '—'),
+        fmt(x),
+        fmt(y),
+        fmt(row.startHeight),
+        fmt(row.height),
+        fmt(row.length),
+        fmt(row.width),
+        fmt(row.angle),
+        String(row.materialName || row.material || '—'),
+      ];
+    });
+
+    const ueList: any[] = Array.isArray(result?.input?.ueList) ? result.input.ueList : [];
+    const ueRows: ReportCell[][] = ueList.map((ue, idx) => {
+      const pos = Array.isArray(ue?.position)
+        ? ue.position
+        : Array.isArray(ue?.position?.coordinate)
+          ? ue.position.coordinate
+          : [ue?.x, ue?.y, ue?.z];
+      return [String(ue?.ID ?? ue?.id ?? idx + 1), fmt(pos[0]), fmt(pos[1]), fmt(pos[2])];
+    });
+
+    return { obstacleRows, ueRows };
+  }
+
   /**
    * 控制「熱力圖抽取到的 backend.min/backend.max」是否要同步回上方欄位
    * （committedRangeByMode / bannerDynamicRange）。
@@ -5948,6 +6679,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const items = Array.isArray(pathObj['items']) ? pathObj['items'] : [];
     if (items.length === 0) return;
 
+    const rayColor = new Color3(0.2, 0.75, 1);
     let renderedCount = 0;
     items.forEach((raw, itemIdx) => {
       if (!raw || typeof raw !== 'object') return;
@@ -5961,9 +6693,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         .filter((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z));
       if (scenePoints.length < 2) return;
 
-      const colorIdx = resolveRayPathPaletteIndex(item, itemIdx);
-      const rgb = RAY_PATH_PALETTE[colorIdx % RAY_PATH_PALETTE.length];
-      const color = new Color3(rgb[0], rgb[1], rgb[2]);
       const pathIndex = Number(item['pathIndex'] ?? itemIdx);
 
       try {
@@ -5975,7 +6704,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         const grlMat = (line as any).greasedLineMaterial;
         if (grlMat) {
           grlMat.width = 0.35;
-          grlMat.setColor(color);
+          grlMat.setColor(rayColor);
         }
         this.__rayTracingLineMeshes.push(line);
         renderedCount++;
@@ -8448,6 +9177,7 @@ private __antennaPlaceableSeq = 0;
           this.extrudedObstacleGeometryDirtyIds.delete(row.id);
           this.applyExtrudedBuildingRowToScene(row, buildingTarget);
         }
+        this.applyObstacleColorToScene(buildingTarget, row.color);
       }
       return;
     }
@@ -13573,6 +14303,7 @@ private spawnObstaclePrimitiveAt(kind: string, point: any, placedOn: 'ground' | 
   });
   this.attachFieldRowMetadata(mesh, obstacleRow.id);
   this.registerSceneObjectForFieldRow(obstacleRow.id, 'obstacle', mesh, mesh, k);
+  this.applyObstacleColorToScene(mesh, color);
         this.debugFieldStore('Obstacle');
 
   }
@@ -20739,27 +21470,73 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     };
   }
 
+  private normalizeObstacleColorHex(color: unknown, fallback = '#73805c'): string {
+    let raw = String(color ?? '').trim().replace(/^['"]+|['"]+$/g, '');
+    if (!raw) return fallback;
+    if (!raw.startsWith('#')) raw = `#${raw}`;
+    const short = raw.match(/^#([0-9a-fA-F]{3})$/);
+    if (short) {
+      const [r, g, b] = short[1].split('');
+      raw = `#${r}${r}${g}${g}${b}${b}`;
+    }
+    const long = raw.match(/^#([0-9a-fA-F]{6})/);
+    return long ? `#${long[1].toLowerCase()}` : fallback;
+  }
+
   private color3FromRegionColor(color: unknown, fallback = '#8c8c8c'): Color3 {
-    const raw = String(color ?? '').trim();
-    const hex = /^#[0-9a-f]{6}$/i.test(raw) ? raw : fallback;
+    const hex = this.normalizeObstacleColorHex(color, fallback);
     try {
       return Color3.FromHexString(hex);
     } catch {
-      return Color3.FromHexString(fallback);
+      return Color3.FromHexString(this.normalizeObstacleColorHex(fallback, '#8c8c8c'));
     }
   }
 
+  private isMaterialShared(mesh: AbstractMesh, material: Material): boolean {
+    if (!this.scene) return false;
+    for (const other of this.scene.meshes) {
+      if (other !== mesh && other.material === material) return true;
+    }
+    return false;
+  }
+
+  private ensurePaintableStandardMaterial(mesh: AbstractMesh): StandardMaterial | null {
+    if (!this.scene) return null;
+    const current = mesh.material;
+    if (current instanceof StandardMaterial && current !== this.scene.defaultMaterial) {
+      if (!this.isMaterialShared(mesh, current)) return current;
+      const cloned = current.clone(`obstacle_color_${mesh.uniqueId}`);
+      if (cloned) {
+        mesh.material = cloned;
+        return cloned;
+      }
+      return null;
+    }
+    // GLB / PBR / MultiMaterial 維持原材質，避免把景觀模型塗成純色。
+    if (current && current !== this.scene.defaultMaterial) return null;
+
+    const created = new StandardMaterial(`obstacle_color_${mesh.uniqueId}`, this.scene);
+    created.specularColor = Color3.Black();
+    created.backFaceCulling = false;
+    mesh.material = created;
+    return created;
+  }
+
+  private paintMeshObstacleColor(mesh: AbstractMesh, nextColor: Color3): void {
+    const mat = this.ensurePaintableStandardMaterial(mesh);
+    if (!mat) return;
+    mat.diffuseColor = nextColor.clone();
+    mat.emissiveColor = nextColor.scale(0.18);
+    mat.specularColor = Color3.Black();
+  }
+
   private applyObstacleColorToScene(target: any, color: unknown): void {
-    const hex = String(color ?? '').trim();
-    if (!hex) return;
+    if (!this.scene) return;
+    const nextColor = this.color3FromRegionColor(color, '#73805c');
 
     const applyToMesh = (mesh: AbstractMesh | null | undefined) => {
-      if (!mesh || !mesh.isVisible) return;
-      const mat = mesh.material;
-      if (!(mat instanceof StandardMaterial)) return;
-      const nextColor = this.color3FromRegionColor(hex, '#73805c');
-      mat.diffuseColor = nextColor;
-      mat.emissiveColor = nextColor.scale(0.15);
+      if (!mesh || (mesh as any).isDisposed?.() || !mesh.isVisible) return;
+      this.paintMeshObstacleColor(mesh, nextColor);
     };
 
     if (target instanceof AbstractMesh) {
@@ -21050,7 +21827,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         materialId,
         material: materialName,
         materialName,
-        color: String(obstacle?.color ?? '#73805c'),
+        color: this.normalizeObstacleColorHex(obstacle?.color),
       } as any;
 
       const existingRowId = this.resolveHistoryObstacleRowId(obstacle);

@@ -198,6 +198,20 @@
   border-color: var(--rs-border-active);
 }
 
+.rs--result-rail .rs-report-btn.is-busy {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.rs--result-rail .rs-report-btn.is-busy img {
+  animation: rs-report-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rs-report-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 .rs--result-rail .rs-icon-label {
   font-size: 11px;
   line-height: 1.1;

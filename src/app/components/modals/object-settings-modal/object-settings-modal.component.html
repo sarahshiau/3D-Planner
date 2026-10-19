@@ -82,7 +82,15 @@
         <div class="form-row">
           <div class="label-cell">顏色</div>
           <div class="field-cell">
-            <input class="text-input" type="text" formControlName="color" />
+            <label class="color-trigger">
+              <input
+                class="color-input"
+                type="color"
+                formControlName="color"
+                aria-label="顏色"
+              />
+              <span class="color-hex">{{ colorPreview }}</span>
+            </label>
           </div>
         </div>
 

@@ -1,8 +1,18 @@
-{
-  "/api": {
+[
+  {
+    "context": ["/api/interpreter"],
+    "target": "http://192.168.145.150:8080",
+    "secure": false,
+    "changeOrigin": true,
+    "timeout": 60000,
+    "proxyTimeout": 60000,
+    "logLevel": "debug"
+  },
+  {
+    "context": ["/api"],
     "target": "http://211.20.94.215:3000",
     "secure": false,
     "changeOrigin": true,
     "logLevel": "debug"
   }
-}
+]

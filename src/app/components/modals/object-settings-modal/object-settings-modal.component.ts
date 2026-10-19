@@ -113,6 +113,10 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     return isLandscape ? '景觀物件參數設定' : '基礎物件參數設定';
   }
 
+  get colorPreview(): string {
+    return this.normalizeColorHex(this.form.get('color')?.value);
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['visible'] && !this.visible) {
       this.unbindFormListeners();
@@ -163,7 +167,7 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
         length: row.length ?? 1,
         angle: patchedAngleY,
         shape: row.shape ?? '',
-        color: row.color ?? '#73805c',
+        color: this.normalizeColorHex(row.color),
         materialId: materialFields.materialId,
       },
       { emitEvent: false }
@@ -245,7 +249,7 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
         length: Number(this.row.length ?? 0),
         angle: Number(this.row.angle ?? 0),
         shape: String(this.row.shape ?? 'building'),
-        color: String(this.row.color ?? '#73805c'),
+        color: this.normalizeColorHex(raw.color ?? this.row.color),
         materialId: materialFields.materialId,
         materialName: materialFields.materialName,
         materialDecay: materialFields.materialDecay,
@@ -267,7 +271,7 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
       length: Number(raw.length),
       angle: Number(raw.angle),
       shape: String(raw.shape ?? ''),
-      color: String(raw.color ?? '#73805c'),
+      color: this.normalizeColorHex(raw.color),
       materialId: materialFields.materialId,
       materialName: materialFields.materialName,
       materialDecay: materialFields.materialDecay,
@@ -302,6 +306,19 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     this.materialIdSub?.unsubscribe();
     this.formSub = undefined;
     this.materialIdSub = undefined;
+  }
+
+  private normalizeColorHex(value: unknown, fallback = '#73805c'): string {
+    let raw = String(value ?? '').trim().replace(/^['"]+|['"]+$/g, '');
+    if (!raw) return fallback;
+    if (!raw.startsWith('#')) raw = `#${raw}`;
+    const short = raw.match(/^#([0-9a-fA-F]{3})$/);
+    if (short) {
+      const [r, g, b] = short[1].split('');
+      raw = `#${r}${r}${g}${g}${b}${b}`;
+    }
+    const long = raw.match(/^#([0-9a-fA-F]{6})/);
+    return long ? `#${long[1].toLowerCase()}` : fallback;
   }
 
   private isBuildingObstacle(row: ObjectSettingsRowLike): boolean {

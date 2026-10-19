@@ -588,6 +588,20 @@
           <img [src]="btn.icon" [alt]="btn.title" />
           <span class="rs-icon-label planner-rail__label">{{ btn.title }}</span>
         </button>
+
+        <button
+          class="rs-icon-btn planner-rail__btn rs-report-btn"
+          type="button"
+          [class.is-busy]="reportGenerating"
+          [disabled]="reportGenerating"
+          (click)="onDownloadReportClick()"
+          [title]="reportGenerating ? '報告產生中，請稍候' : '下載 PDF 報告'"
+        >
+          <img src="assets/icons/report-download.svg" alt="下載報告" />
+          <span class="rs-icon-label planner-rail__label">
+            {{ reportGenerating ? (reportProgressText || '產生中') : '下載報告' }}
+          </span>
+        </button>
       </div>
     </div>
   </div>

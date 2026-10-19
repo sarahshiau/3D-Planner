@@ -305,11 +305,33 @@ export function buildRayChannelChartVm(
   return null;
 }
 
-const RAY_CHART_AXIS_STYLE = {
-  nameTextStyle: { color: '#aaa' },
-  axisLabel: { color: '#ccc', fontSize: 10 },
-  axisLine: { lineStyle: { color: 'rgba(255,255,255,0.25)' } },
-};
+export type RayChartTheme = 'dark' | 'light';
+
+const RAY_CHART_PALETTE = {
+  dark: {
+    title: '#fff',
+    axisName: '#aaa',
+    axisLabel: '#ccc',
+    axisLine: 'rgba(255,255,255,0.25)',
+    splitLine: 'rgba(255,255,255,0.12)',
+  },
+  light: {
+    title: '#111827',
+    axisName: '#4b5563',
+    axisLabel: '#374151',
+    axisLine: '#9ca3af',
+    splitLine: '#e5e7eb',
+  },
+} as const;
+
+function rayChartAxisStyle(theme: RayChartTheme) {
+  const p = RAY_CHART_PALETTE[theme];
+  return {
+    nameTextStyle: { color: p.axisName },
+    axisLabel: { color: p.axisLabel, fontSize: 10 },
+    axisLine: { lineStyle: { color: p.axisLine } },
+  };
+}
 
 const RAY_CHART_X_AXIS_NAME = {
   nameLocation: 'middle',
@@ -324,10 +346,12 @@ const RAY_CHART_Y_AXIS_NAME = {
 
 const RAY_CHART_GRID = { left: 56, right: 16, top: 48, bottom: 44 };
 
-const RAY_CHART_Y_AXIS_LABEL = {
-  ...RAY_CHART_AXIS_STYLE.axisLabel,
-  formatter: (value: number) => Number(value).toFixed(4),
-};
+function rayChartYAxisLabel(theme: RayChartTheme) {
+  return {
+    ...rayChartAxisStyle(theme).axisLabel,
+    formatter: (value: number) => Number(value).toFixed(4),
+  };
+}
 
 const RAY_CHART_LINE_COLOR = '#4da3ff';
 
@@ -362,7 +386,12 @@ function buildAdaptiveTickInterval(min: number, max: number, maxTickCount = 6): 
 }
 
 /** CIR stem chart: vertical stems per delay with markers; x-axis ticks every 100 ns. */
-export function buildRayCirChartOption(vm: RayChannelChartVm): Record<string, unknown> {
+export function buildRayCirChartOption(
+  vm: RayChannelChartVm,
+  theme: RayChartTheme = 'dark'
+): Record<string, unknown> {
+  const palette = RAY_CHART_PALETTE[theme];
+  const axisStyle = rayChartAxisStyle(theme);
   const points = rayChartPoints(vm);
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
@@ -379,7 +408,7 @@ export function buildRayCirChartOption(vm: RayChannelChartVm): Record<string, un
     title: {
       text: vm.title,
       left: 'center',
-      textStyle: { color: '#fff', fontSize: 13 },
+      textStyle: { color: palette.title, fontSize: 13 },
     },
     grid: RAY_CHART_GRID,
     tooltip: {
@@ -397,7 +426,7 @@ export function buildRayCirChartOption(vm: RayChannelChartVm): Record<string, un
       interval: xInterval,
       name: vm.xLabel,
       ...RAY_CHART_X_AXIS_NAME,
-      ...RAY_CHART_AXIS_STYLE,
+      ...axisStyle,
       splitLine: { show: false },
       minorSplitLine: { show: false },
       axisTick: { show: false },
@@ -408,9 +437,9 @@ export function buildRayCirChartOption(vm: RayChannelChartVm): Record<string, un
       max: yMax + yPad,
       name: vm.yLabel,
       ...RAY_CHART_Y_AXIS_NAME,
-      ...RAY_CHART_AXIS_STYLE,
-      axisLabel: RAY_CHART_Y_AXIS_LABEL,
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
+      ...axisStyle,
+      axisLabel: rayChartYAxisLabel(theme),
+      splitLine: { lineStyle: { color: palette.splitLine } },
     },
     series: [
       {
@@ -455,7 +484,12 @@ export function buildRayCirChartOption(vm: RayChannelChartVm): Record<string, un
 }
 
 /** CFR line chart: y-axis zoomed to data range; x-axis integer ticks from first to last value. */
-export function buildRayCfrChartOption(vm: RayChannelChartVm): Record<string, unknown> {
+export function buildRayCfrChartOption(
+  vm: RayChannelChartVm,
+  theme: RayChartTheme = 'dark'
+): Record<string, unknown> {
+  const palette = RAY_CHART_PALETTE[theme];
+  const axisStyle = rayChartAxisStyle(theme);
   const points = rayChartPoints(vm);
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
@@ -469,7 +503,7 @@ export function buildRayCfrChartOption(vm: RayChannelChartVm): Record<string, un
     title: {
       text: vm.title,
       left: 'center',
-      textStyle: { color: '#fff', fontSize: 13 },
+      textStyle: { color: palette.title, fontSize: 13 },
     },
     grid: RAY_CHART_GRID,
     tooltip: {
@@ -488,7 +522,7 @@ export function buildRayCfrChartOption(vm: RayChannelChartVm): Record<string, un
       interval: xInterval,
       name: vm.xLabel,
       ...RAY_CHART_X_AXIS_NAME,
-      ...RAY_CHART_AXIS_STYLE,
+      ...axisStyle,
       splitLine: { show: false },
       minorSplitLine: { show: false },
       axisTick: { show: false },
@@ -500,9 +534,9 @@ export function buildRayCfrChartOption(vm: RayChannelChartVm): Record<string, un
       scale: true,
       name: vm.yLabel,
       ...RAY_CHART_Y_AXIS_NAME,
-      ...RAY_CHART_AXIS_STYLE,
-      axisLabel: RAY_CHART_Y_AXIS_LABEL,
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
+      ...axisStyle,
+      axisLabel: rayChartYAxisLabel(theme),
+      splitLine: { lineStyle: { color: palette.splitLine } },
     },
     series: [
       {
