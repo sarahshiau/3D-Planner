@@ -1490,8 +1490,8 @@ app-right-sidebar,
     background: rgba(20, 24, 36, 0.98);
     border-radius: 8px;
     overflow: hidden;
-    min-width: 280px;
-    max-height: 500px;
+    min-width: 320px;
+    max-height: 680px;
 
     .panel-header {
       display: flex;
@@ -1537,7 +1537,7 @@ app-right-sidebar,
       padding: 12px;
       gap: 10px;
       overflow-y: auto;
-      max-height: calc(500px - 48px);
+      max-height: calc(680px - 48px);
 
       .property-group {
         display: flex;

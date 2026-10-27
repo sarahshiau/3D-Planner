@@ -69,6 +69,7 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
+import { anchorFromFieldCenter, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
 import {
   clipPolygonToAxisAlignedRect,
   polygonXZAreaAbs,
@@ -302,6 +303,10 @@ export type EditSceneFieldSettingsState = {
   rsrpThreshold: number;
   sinrThreshold: number;
   solverConfig: PublicSolverConfig;
+  /** 相對座標 0,0,0 對應的 GPS。地圖場域由框選範圍帶入西南角。 */
+  gpsOriginLat: number | null;
+  gpsOriginLon: number | null;
+  gpsOriginAlt: number;
 };
 
 export type CommittedMapMeta = {
@@ -3825,11 +3830,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const el = this.floatingMenuRef?.nativeElement;
     const menuW = Math.max(
       el?.offsetWidth || 0,
-      this.isPropertiesMode ? 340 : 220
+      this.isPropertiesMode ? 420 : 220
     );
     const menuH = Math.max(
       el?.offsetHeight || 0,
-      this.isPropertiesMode ? 480 : 260
+      this.isPropertiesMode ? 680 : 260
     );
     const pad = 12;
     const insets = this.getUiOverlayHorizontalInsets();
@@ -4301,11 +4306,165 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return Math.round(targetMesh.scaling.x * 100) / 100;
   }
 
-  /** 屬性面板：高度（owner 世界 Y） */
-  getPropertiesPositionY(): number {
-    if (!this.selectedMesh) return 0;
-    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
-    return Math.round(targetMesh.position.y * 100) / 100;
+  /** 屬性面板：目前物件的相對座標（與場域設定同一組 x / y / z） */
+  get propertiesCoordX(): number {
+    return this.readPropertiesRelative().x;
+  }
+
+  get propertiesCoordY(): number {
+    return this.readPropertiesRelative().y;
+  }
+
+  get propertiesCoordZ(): number {
+    return this.readPropertiesRelative().z;
+  }
+
+  get propertiesCoordShowZ(): boolean {
+    return this.readPropertiesRelative().showZ;
+  }
+
+  get propertiesCoordZLabel(): string {
+    return this.readPropertiesRelative().zLabel;
+  }
+
+  get propertiesCoordKey(): string {
+    return this.readPropertiesRelative().key;
+  }
+
+  onPropertiesCoordinateChange(pos: RelativeMeters): void {
+    if (!this.guardEditWrite('onPropertiesCoordinateChange')) return;
+    const located = this.locatePropertiesFieldRow();
+    const x = Number(pos.x);
+    const y = Number(pos.y);
+    const z = Number(pos.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+
+    if (!located) {
+      this.applyPropertiesPositionWithoutRow({ x, y, z });
+      return;
+    }
+
+    const row = located.row;
+    switch (row.category) {
+      case 'obstacle':
+        this.onObstacleGeometryEdit(row.id);
+        this.fieldDomainStore.updateObstacle(row.id, { x, y, startHeight: z });
+        break;
+      case 'existingBs':
+        this.fieldDomainStore.updateExistingBs(row.id, { x, y, z });
+        break;
+      case 'candidateBs':
+        this.fieldDomainStore.updateCandidateBs(row.id, { x, y, z });
+        break;
+      case 'intelligentPanel':
+        this.fieldDomainStore.updateIntelligentPanel(row.id, {
+          x,
+          y,
+          z,
+          position: { x, y, z },
+        });
+        break;
+      case 'candidateRis':
+        this.fieldDomainStore.updateCandidateRis(row.id, { x, y, z });
+        break;
+      case 'ue':
+        this.fieldDomainStore.updateUe(row.id, { x, y, z });
+        break;
+      case 'zone':
+        this.fieldDomainStore.updateZone(row.id, { x, y });
+        break;
+      case 'observe':
+        this.fieldDomainStore.updateObserve(row.id, { x, y });
+        break;
+      default:
+        break;
+    }
+  }
+
+  private locatePropertiesFieldRow(): { row: ObstacleFieldRow | ZoneFieldRow | ObserveFieldRow | ExistingBsFieldRow | IntelligentPanelFieldRow | CandidateBsFieldRow | CandidateRisFieldRow | UeFieldRow } | null {
+    const resolved = this.resolveContextMenuTarget();
+    const rowId = resolved.row?.id ?? resolved.rowId;
+    if (typeof rowId !== 'string' || !rowId) return null;
+    const snap = this.fieldDomainStore.snapshot;
+    const lists = [
+      snap.obstacles,
+      snap.existingBs,
+      snap.intelligentPanels,
+      snap.candidateBs,
+      snap.candidateRis,
+      snap.ueList,
+      snap.zones,
+      snap.observes,
+    ];
+    for (const list of lists) {
+      const row = list.find((item) => item.id === rowId);
+      if (row) return { row };
+    }
+    return null;
+  }
+
+  private readPropertiesRelative(): {
+    x: number;
+    y: number;
+    z: number;
+    showZ: boolean;
+    zLabel: string;
+    key: string;
+  } {
+    const located = this.locatePropertiesFieldRow();
+    if (located) {
+      const row = located.row as {
+        id: string;
+        category: string;
+        x?: number;
+        y?: number;
+        z?: number;
+        startHeight?: number;
+      };
+      const isPlanar = row.category === 'zone' || row.category === 'observe';
+      const z = row.category === 'obstacle' ? Number(row.startHeight ?? 0) : Number(row.z ?? 0);
+      return {
+        x: Number(row.x ?? 0),
+        y: Number(row.y ?? 0),
+        z: Number.isFinite(z) ? z : 0,
+        showZ: !isPlanar,
+        zLabel: row.category === 'obstacle' ? '起始高度' : 'Z',
+        key: row.id,
+      };
+    }
+
+    const local = this.readSelectedMeshFloorLocal();
+    return {
+      ...local,
+      showZ: true,
+      zLabel: 'Z',
+      key: String(this.selectedMesh?.uniqueId ?? 'none'),
+    };
+  }
+
+  private readSelectedMeshFloorLocal(): { x: number; y: number; z: number } {
+    if (!this.selectedMesh) return { x: 0, y: 0, z: 0 };
+    const target = this.getTransformTargetMesh(this.selectedMesh);
+    const abs = target.getAbsolutePosition ? target.getAbsolutePosition() : target.position;
+    const floor = this.getFloorBoundsForFieldRows();
+    if (!floor) {
+      return { x: abs.x, y: abs.z, z: abs.y };
+    }
+    return {
+      x: abs.x - floor.floorMin.x,
+      y: abs.z - floor.floorMin.z,
+      z: abs.y,
+    };
+  }
+
+  private applyPropertiesPositionWithoutRow(pos: RelativeMeters): void {
+    if (!this.selectedMesh) return;
+    const target = this.getTransformTargetMesh(this.selectedMesh);
+    const scenePos = this.floorRowToSceneWorld(pos.x, pos.y, pos.z);
+    target.position.x = scenePos.x;
+    target.position.y = scenePos.y;
+    target.position.z = scenePos.z;
+    this.syncSelectedSceneObjectToFieldStore('position');
   }
 
   // ===== [PROPERTIES:OWNER_RESOLUTION] =====
@@ -7985,7 +8144,13 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     rsrpThreshold: SIMULATION_SEED_FALLBACK.rsrpThreshold,
     sinrThreshold: SIMULATION_SEED_FALLBACK.sinrThreshold,
     solverConfig: createDefaultPublicSolverConfig(),
+    gpsOriginLat: null,
+    gpsOriginLon: null,
+    gpsOriginAlt: 0,
   };
+
+  /** 使用者手動改過座標原點緯經度後，不再被地圖框選覆寫。 */
+  private gpsOriginCustomized = false;
 
   /** 已確認的網路種類（切換需確認清除基站時可還原） */
   private committedNetworkType: ProjectNetworkType = '5G';
@@ -21288,6 +21453,34 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       this.fieldSettingsState.length = roundedWidthM;
       this.fieldSettingsState.width = roundedHeightM;
     }
+
+    this.syncGpsOriginFromCommittedMap();
+  }
+
+  onGpsOriginLatLonEdited(): void {
+    this.gpsOriginCustomized = true;
+  }
+
+  /** 地圖場域：相對座標原點對齊框選範圍西南角。手動改過緯經度後保留使用者的值。 */
+  private syncGpsOriginFromCommittedMap(): void {
+    if (this.gpsOriginCustomized) return;
+    const meta = this.committedMapMeta;
+    if (!meta) return;
+    const anchor = anchorFromFieldCenter({
+      centerLat: meta.centerLatitude,
+      centerLon: meta.centerLongitude,
+      lengthMeters: meta.widthMeters,
+      widthMeters: meta.heightMeters,
+      originAlt: this.fieldSettingsState.gpsOriginAlt,
+    });
+    this.fieldSettingsState.gpsOriginLat = this.roundCoord(anchor.originLat, 7);
+    this.fieldSettingsState.gpsOriginLon = this.roundCoord(anchor.originLon, 7);
+  }
+
+  private roundCoord(value: number, digits: number): number {
+    if (!Number.isFinite(value)) return 0;
+    const scale = 10 ** digits;
+    return Math.round(value * scale) / scale;
   }
 
   private buildDraftFromHistoryDetail(detail: any): { meta: any | null; committed: CommittedMapData | null } {

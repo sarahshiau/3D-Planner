@@ -66,6 +66,7 @@ import { LoginComponent } from './pages/Login/login.component';
 import { EditFilePanelComponent } from './pages/EditScene/components/panels/edit-file-panel/edit-file-panel.component';
 import { EditTaskPanelComponent } from './pages/EditScene/components/panels/edit-task-panel/edit-task-panel.component';
 import { EditFieldPanelComponent } from './pages/EditScene/components/panels/edit-field-panel/edit-field-panel.component';
+import { CoordInputComponent } from './components/coord-input/coord-input.component';
 
 // i18n
 import { TranslateModule } from '@ngx-translate/core';
@@ -131,6 +132,7 @@ import { NgxEchartsModule } from 'ngx-echarts';
     EditFilePanelComponent,
     EditTaskPanelComponent,
     EditFieldPanelComponent,
+    CoordInputComponent,
   ],
   imports: [
     BrowserModule,

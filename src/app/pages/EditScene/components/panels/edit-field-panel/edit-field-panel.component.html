@@ -118,6 +118,37 @@
               </div>
             </ng-template>
 
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">座標原點緯度</span>
+                <input
+                  type="number"
+                  step="0.000001"
+                  [(ngModel)]="fieldSettingsState.gpsOriginLat"
+                  (ngModelChange)="gpsOriginLatLonEdit.emit()" />
+            </div>
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">座標原點經度</span>
+                <input
+                  type="number"
+                  step="0.000001"
+                  [(ngModel)]="fieldSettingsState.gpsOriginLon"
+                  (ngModelChange)="gpsOriginLatLonEdit.emit()" />
+            </div>
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">座標原點海拔</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  [(ngModel)]="fieldSettingsState.gpsOriginAlt" />
+                <span class="unit">公尺</span>
+            </div>
+            <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">
+                  相對座標 (0, 0, 0) 對應的 GPS。地圖場域會帶入框選範圍西南角；GLB 場域請手動填寫後，物件才能改用 GPS 輸入。
+                </span>
+            </div>
+
             <div class="field-line">
                 <span class="field-label">網路種類</span>
                 <select
@@ -248,36 +279,18 @@
                 </div>
                 </div>
 
-                <!-- 位置 -->
-                <div class="field-line">
-                <span class="field-label">位置</span>
-                <span>X</span>
-                <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.x"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'x', $event)" />
-                <span>Y</span>
-                <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.y"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'y', $event)" />
-                </div>
-
-                <!-- 起始高度 / 障礙物高度 -->
-                <div class="field-line">
-                <span class="field-label">起始高度</span>
-                <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.startHeight"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'startHeight', $event)" />
-                <span class="unit">公尺</span>
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="obs.id"
+                  [x]="obs.x"
+                  [y]="obs.y"
+                  [z]="obs.startHeight"
+                  zLabel="起始高度"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onObstaclePositionChange(obs, $event)">
+                </app-coord-input>
 
                 <div class="field-line">
                 <span class="field-label">障礙物高度</span>
@@ -372,14 +385,17 @@
                 </div>
                 </div>
 
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onExistingBsFieldChange(item, 'x', $event)" />
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onExistingBsFieldChange(item, 'y', $event)" />
-                <span>Z</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.z" (ngModelChange)="onExistingBsFieldChange(item, 'z', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onExistingBsPositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             
@@ -404,14 +420,17 @@
                 </div>
                 </div>
 
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onCandidateBsFieldChange(item, 'x', $event)" />
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onCandidateBsFieldChange(item, 'y', $event)" />
-                <span>Z</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.z" (ngModelChange)="onCandidateBsFieldChange(item, 'z', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onCandidateBsPositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             
@@ -444,14 +463,17 @@
                 </div>
                 </div>
 
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onRisFieldChange(item, 'x', $event)" />
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onRisFieldChange(item, 'y', $event)" />
-                <span>Z</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.z" (ngModelChange)="onRisFieldChange(item, 'z', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onRisPositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             
@@ -476,14 +498,17 @@
                 </div>
                 </div>
 
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onCandidateRisFieldChange(item, 'x', $event)" />
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onCandidateRisFieldChange(item, 'y', $event)" />
-                <span>Z</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.z" (ngModelChange)="onCandidateRisFieldChange(item, 'z', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onCandidateRisPositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             
@@ -515,14 +540,17 @@
                 </div>
                 </div>
 
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onUeFieldChange(item, 'x', $event)" />
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onUeFieldChange(item, 'y', $event)" />
-                <span>Z</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.z" (ngModelChange)="onUeFieldChange(item, 'z', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onUePositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             
@@ -555,14 +583,17 @@
                 </div>
                 </div>
 
-                <!-- 位置 -->
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onZoneFieldChange(item, 'x', $event)" />
-
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onZoneFieldChange(item, 'y', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [showZ]="false"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onZonePositionChange(item, $event)">
+                </app-coord-input>
 
                 <!-- 尺寸 -->
                 <div class="field-line">
@@ -599,14 +630,17 @@
                 </div>
                 </div>
 
-                <!-- 位置 -->
-                <div class="field-line">
-                <span class="field-label">X</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.x" (ngModelChange)="onObserveFieldChange(item, 'x', $event)" />
-
-                <span>Y</span>
-                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [(ngModel)]="item.y" (ngModelChange)="onObserveFieldChange(item, 'y', $event)" />
-                </div>
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [showZ]="false"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  (relativeChange)="onObservePositionChange(item, $event)">
+                </app-coord-input>
             </div>
             </ng-container>
             

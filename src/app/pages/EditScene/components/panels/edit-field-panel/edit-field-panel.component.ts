@@ -48,6 +48,7 @@ import {
   normalizePublicSolverConfig,
   PublicSolverConfig,
 } from 'src/app/utils/solver-config.util';
+import { RelativeMeters } from 'src/app/utils/gps-coordinate.util';
 
 /** 與 EditScene.fieldSettingsState 對齊；場域尺寸只讀，由父層 bbox / meta 寫入 */
 export type EditFieldPanelFieldSettingsState = {
@@ -65,6 +66,10 @@ export type EditFieldPanelFieldSettingsState = {
   cutHeights: [string, string, string];
   heatmapGrid: string;
   solverConfig: PublicSolverConfig;
+  /** 相對座標 0,0,0 對應的 GPS。未設定時物件無法改用 GPS 輸入。 */
+  gpsOriginLat: number | null;
+  gpsOriginLon: number | null;
+  gpsOriginAlt: number;
 };
 
 export type FieldCardSelectPayload = {
@@ -102,6 +107,8 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() networkTypeChange = new EventEmitter<ProjectNetworkType>();
   /** 使用者於面板修改幾何欄位（位置/尺寸/角度/高度）時通知父層套用至場景 */
   @Output() obstacleGeometryEdit = new EventEmitter<string>();
+  /** 使用者改過座標原點緯經度後，父層不再用地圖框選覆寫。 */
+  @Output() gpsOriginLatLonEdit = new EventEmitter<void>();
 
   emitFieldCardSelect(kind: FieldCardSelectPayload['kind'], rowId: string, sectionId: string): void {
     if (!rowId) return;
@@ -564,6 +571,21 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   private logObstacleFormApplied(row: ObstacleFieldRow): void {
       }
 
+  onObstaclePositionChange(row: ObstacleFieldRow, pos: RelativeMeters): void {
+    this.obstacleGeometryEdit.emit(row.id);
+    this.fieldDomainStore.updateObstacle(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+      startHeight: Number(pos.z),
+    });
+    this.logObstacleFormApplied({
+      ...row,
+      x: Number(pos.x),
+      y: Number(pos.y),
+      startHeight: Number(pos.z),
+    });
+  }
+
   onObstacleFieldChange(
     row: ObstacleFieldRow,
     key: keyof Pick<ObstacleFieldRow, 'x' | 'y' | 'startHeight' | 'height' | 'length' | 'width' | 'angle'>,
@@ -772,6 +794,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.closeUeSettings();
   }
 
+  onExistingBsPositionChange(row: ExistingBsFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateExistingBs(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+      z: Number(pos.z),
+    });
+  }
+
   onExistingBsFieldChange(
     row: ExistingBsFieldRow,
     key: 'x' | 'y' | 'z',
@@ -785,6 +815,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   // Available BS
   onClearAvailableBs(item: CandidateBsFieldRow): void {
     this.fieldDomainStore.removeCandidateBs(item.id);
+  }
+
+  onCandidateBsPositionChange(row: CandidateBsFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateCandidateBs(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+      z: Number(pos.z),
+    });
   }
 
   onCandidateBsFieldChange(
@@ -807,6 +845,18 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.intelligentPanelSettingsOpen = true;
   }
 
+  onRisPositionChange(row: IntelligentPanelFieldRow, pos: RelativeMeters): void {
+    const x = Number(pos.x);
+    const y = Number(pos.y);
+    const z = Number(pos.z);
+    this.fieldDomainStore.updateIntelligentPanel(row.id, {
+      x,
+      y,
+      z,
+      position: { x, y, z },
+    });
+  }
+
   onRisFieldChange(
     row: IntelligentPanelFieldRow,
     key: 'x' | 'y' | 'z',
@@ -820,6 +870,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   // Available Panel
   onClearAvailablePanel(item: CandidateRisFieldRow): void {
     this.fieldDomainStore.removeCandidateRis(item.id);
+  }
+
+  onCandidateRisPositionChange(row: CandidateRisFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateCandidateRis(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+      z: Number(pos.z),
+    });
   }
 
   onCandidateRisFieldChange(
@@ -842,6 +900,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.ueSettingsOpen = true;
   }
 
+  onUePositionChange(row: UeFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateUe(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+      z: Number(pos.z),
+    });
+  }
+
   onUeFieldChange(
     row: UeFieldRow,
     key: 'x' | 'y' | 'z',
@@ -855,6 +921,13 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   // Zone
   onClearZone(item: ZoneFieldRow): void {
     this.fieldDomainStore.removeZone(item.id);
+  }
+
+  onZonePositionChange(row: ZoneFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateZone(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+    });
   }
 
   onZoneFieldChange(
@@ -874,6 +947,13 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   // Observe
   onClearObserve(item: ObserveFieldRow): void {
     this.fieldDomainStore.removeObserve(item.id);
+  }
+
+  onObservePositionChange(row: ObserveFieldRow, pos: RelativeMeters): void {
+    this.fieldDomainStore.updateObserve(row.id, {
+      x: Number(pos.x),
+      y: Number(pos.y),
+    });
   }
 
   onObserveFieldChange(

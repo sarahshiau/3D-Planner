@@ -959,6 +959,7 @@
                 (zonePathLossClick)="openZonePathLoss($event)"
                 (fieldCardSelect)="onFieldCardSelect($event)"
                 (obstacleGeometryEdit)="onObstacleGeometryEdit($event)"
+                (gpsOriginLatLonEdit)="onGpsOriginLatLonEdited()"
                 (sectionCollapsed)="onSectionCollapsed($event)"
                 (networkTypeChange)="onFieldNetworkTypeChange($event)">
               </app-edit-field-panel>
@@ -1070,16 +1071,21 @@
         </div>
       </div>
       
-      <!-- 高度 (Position Y) -->
       <div class="property-group">
-        <label>高度 (Y)</label>
-        <input 
-          type="number" 
-          [value]="getPropertiesPositionY()"
-          step="0.5"
-          min="0"
-          (input)="updateMeshTransform('height', toNum($event.target.value), undefined, undefined)"
-          class="property-input">
+        <app-coord-input
+          variant="menu"
+          label="座標"
+          [objectKey]="propertiesCoordKey"
+          [x]="propertiesCoordX"
+          [y]="propertiesCoordY"
+          [z]="propertiesCoordZ"
+          [showZ]="propertiesCoordShowZ"
+          [zLabel]="propertiesCoordZLabel"
+          [originLat]="fieldSettingsState.gpsOriginLat"
+          [originLon]="fieldSettingsState.gpsOriginLon"
+          [originAlt]="fieldSettingsState.gpsOriginAlt"
+          (relativeChange)="onPropertiesCoordinateChange($event)">
+        </app-coord-input>
       </div>
       
       <!-- 旋轉 (三軸橫排) -->

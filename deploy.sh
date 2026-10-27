@@ -24,6 +24,7 @@ fi
 echo "===== Run new container ====="
 sudo docker run -d \
   --name $CONTAINER_NAME \
+  --restart unless-stopped \
   -p $PORT:80 \
   $IMAGE_NAME
 
