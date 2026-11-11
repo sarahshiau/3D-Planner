@@ -71,7 +71,7 @@
 
           <div class="antenna-label-title">{{ vm.title }}</div>
           <div class="antenna-label-divider"></div>
-          <div class="antenna-label-sub">基站編號：{{ vm.antennaNo }}</div>
+          <div class="antenna-label-sub" *ngIf="vm.positionText">{{ vm.positionText }}</div>
         </div>
       </ng-container>
     </div>

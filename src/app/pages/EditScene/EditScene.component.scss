@@ -1049,14 +1049,15 @@ app-right-sidebar,
   position: fixed;
   pointer-events: none;
   z-index: 9999;
-  width: 260px;
-  padding: 18px 18px;
-  border-radius: 18px;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 10px;
   background: rgba(24, 26, 34, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 10px 30px rgba(114, 105, 105, 0.45);
+  box-shadow: 0 8px 18px rgba(114, 105, 105, 0.35);
   text-align: center;
-  transform: translate(-50%, calc(-100% - 10px));
+  transform: translate(-50%, calc(-100% + 20px));
   transform-origin: center bottom;
 }
 
@@ -1065,15 +1066,15 @@ app-right-sidebar,
 }
 
 .antenna-label-title {
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.1;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
   color: #fff;
 }
 
 .antenna-label-divider {
   height: 1px;
-  margin: 12px 0 14px;
+  margin: 4px 0;
   background: rgba(255, 255, 255, 0.22);
 }
 
@@ -1095,10 +1096,11 @@ app-right-sidebar,
 
 .antenna-label-sub {
   display: block;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   color: rgba(255, 255, 255, 0.85);
   text-align: center;
+  white-space: nowrap;
 }
 
 /* Stage A：Leaflet + UI 在 3D 上面，讓你仍是「左地圖右3D」 */

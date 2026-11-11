@@ -20,17 +20,26 @@ export type RayChannelChartVm = {
 };
 
 function coordKey(pt: unknown): string | null {
-  if (!Array.isArray(pt) || pt.length < 3) return null;
-  const nums = pt.map((v) => Number(v));
+  const nums = Array.isArray(pt) ? pt.map((value) => Number(value)) : parseApiPoint(pt);
+  if (!nums || nums.length < 3) return null;
   if (!nums.every((n) => Number.isFinite(n))) return null;
   return nums.map((n) => n.toFixed(4)).join(',');
 }
 
+/** RT 路徑點：舊陣列，或 `{xM,yM,zM}` / GPS `{latitude,longitude,zM}`。 */
 function parseApiPoint(raw: unknown): number[] | null {
-  if (!Array.isArray(raw) || raw.length < 3) return null;
-  const x = Number(raw[0]);
-  const y = Number(raw[1]);
-  const z = Number(raw[2]);
+  if (Array.isArray(raw) && raw.length >= 3) {
+    const x = Number(raw[0]);
+    const y = Number(raw[1]);
+    const z = Number(raw[2]);
+    if (![x, y, z].every((n) => Number.isFinite(n))) return null;
+    return [x, y, z];
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const point = raw as Record<string, unknown>;
+  const x = Number(point['xM'] ?? point['latitude']);
+  const y = Number(point['yM'] ?? point['longitude']);
+  const z = Number(point['zM'] ?? point['heightM']);
   if (![x, y, z].every((n) => Number.isFinite(n))) return null;
   return [x, y, z];
 }

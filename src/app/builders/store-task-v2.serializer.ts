@@ -18,9 +18,14 @@ import type {
   TaskInputPayload,
   TaskInputRegionalDivision,
   TaskInputRisItem,
-  TaskInputShape,
   TaskInputSubfield,
 } from '../models/store-task-v2.model';
+import {
+  applyPublicCoordinates,
+  ApiCoordinateContext,
+  buildPublicMapRecord,
+  resolveApiCoordinateContext,
+} from '../utils/api-coordinate.util';
 
 export type { SimulationRequestOptions, StoreTaskAction, StoreTaskRequestOptions, TaskInputPayload };
 
@@ -75,6 +80,27 @@ function parseZValue(raw: unknown): number[] {
   return [];
 }
 
+/** 內部仍用公尺三元組。接受陣列、`{coordinate}`、`{x,y,z}` 與 `{xM,yM,heightM}`。 */
+function readLegacyPosition(raw: unknown): [number, number, number] {
+  if (Array.isArray(raw)) {
+    return [Number(raw[0] ?? 0), Number(raw[1] ?? 0), Number(raw[2] ?? 0)];
+  }
+  if (!raw || typeof raw !== 'object') return [0, 0, 0];
+  const obj = raw as Record<string, unknown>;
+  if (Array.isArray(obj['coordinate'])) return readLegacyPosition(obj['coordinate']);
+
+  const num = (value: unknown): number | null => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
+  const x = num(obj['xM'] ?? obj['x']);
+  if (x == null) return [0, 0, 0];
+  if (obj['yM'] != null || obj['y'] != null) {
+    return [x, num(obj['yM'] ?? obj['y']) ?? 0, num(obj['heightM'] ?? obj['z']) ?? 0];
+  }
+  return [x, num(obj['z']) ?? 0, num(obj['heightM']) ?? 0];
+}
+
 function parseNumericArrayString(value: unknown): number[] {
   if (Array.isArray(value)) return value.map((v) => Number(v)).filter((v) => Number.isFinite(v));
   if (typeof value !== 'string') return [];
@@ -87,7 +113,15 @@ function parseNumericArrayString(value: unknown): number[] {
   return [];
 }
 
-function normalizeShape(raw: unknown): TaskInputShape {
+type LegacyShape = {
+  id: number;
+  vertices: [number, number][];
+  radius: number;
+  rotateAngle: number;
+  rotateCenter: [number, number];
+};
+
+function normalizeShape(raw: unknown): LegacyShape {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const idRaw = source['id'] ?? source['ID'];
   const id = Number(idRaw);
@@ -156,20 +190,7 @@ export function normalizeRisItem(raw: unknown): TaskInputRisItem | null {
   }
 
   const loc = item['location'];
-  let x = 0;
-  let y = 0;
-  let z = 0;
-  if (loc && typeof loc === 'object') {
-    const l = loc as Record<string, unknown>;
-    x = Number(l['x'] ?? 0);
-    y = Number(l['y'] ?? 0);
-    z = Number(l['z'] ?? 0);
-  } else if (Array.isArray(item['position']) && (item['position'] as unknown[]).length >= 3) {
-    const pos = item['position'] as number[];
-    x = Number(pos[0] ?? 0);
-    y = Number(pos[1] ?? 0);
-    z = Number(pos[2] ?? 0);
-  }
+  const [x, y, z] = readLegacyPosition(loc ?? item['position']);
 
   const floorId = Number(item['floorId'] ?? 1);
   return {
@@ -299,17 +320,11 @@ function buildFieldSection(payload: Record<string, unknown>): TaskInputPayload['
   return field;
 }
 
-/** 確保 `map.protocol` 為 storeTask API 字串（5G / Wi-Fi / 5G + Wi-Fi）。 */
-function normalizeStoreTaskMapSection(map: unknown): Record<string, unknown> | undefined {
-  if (!map || typeof map !== 'object') return undefined;
-  const src = map as Record<string, unknown>;
-  return {
-    ...src,
-    protocol: toStoreTaskMapProtocol(src['protocol'] ?? '5G'),
-  };
-}
-
-function buildMapSection(payload: Record<string, unknown>, taskName: string): Record<string, unknown> {
+function buildMapSection(
+  payload: Record<string, unknown>,
+  taskName: string,
+  ctx: ApiCoordinateContext = resolveApiCoordinateContext(payload)
+): Record<string, unknown> {
   const mapSrc =
     payload['map'] && typeof payload['map'] === 'object'
       ? (payload['map'] as Record<string, unknown>)
@@ -321,40 +336,28 @@ function buildMapSection(payload: Record<string, unknown>, taskName: string): Re
       mapSrc['floorInfo']?.[0]?.['floorHeight']
   );
   const floorHeight = Number.isFinite(floorHeightRaw) && floorHeightRaw > 0 ? floorHeightRaw : 0;
-  const mapLength = Number(payload['width'] ?? mapSrc['length'] ?? 0);
-  const mapWidth = Number(payload['height'] ?? mapSrc['width'] ?? 0);
   const zValues = parseZValue(payload['zValue'] ?? mapSrc['height']);
 
-  const map: Record<string, unknown> = {
-    mapName: String(payload['mapName'] ?? mapSrc['mapName'] ?? taskName ?? 'Untitled'),
-    protocol: toStoreTaskMapProtocol(payload['mapProtocol'] ?? mapSrc['protocol'] ?? '5G'),
-    lteBand: String(payload['lteBand'] ?? mapSrc['lteBand'] ?? ''),
-    wifiBand: String(payload['wifiBand'] ?? mapSrc['wifiBand'] ?? ''),
-    length: Number.isFinite(mapLength) ? mapLength : 0,
-    width: Number.isFinite(mapWidth) ? mapWidth : 0,
+  const floorInfo =
+    floorHeight > 0
+      ? [
+          {
+            floorId: 1,
+            floorName: 'F1',
+            floorHeight,
+            ceilingMaterialId: 2,
+            floorMaterialId: 2,
+          },
+        ]
+      : [];
+  const height = zValues.length > 0 ? [{ floorId: 1, sliceHeight: zValues }] : [];
+
+  return buildPublicMapRecord(payload, taskName, ctx, {
+    floorInfo,
+    height,
     resolution: Number(payload['resolution'] ?? mapSrc['resolution'] ?? 1),
-    geographicalNorth: Number(payload['geographicalNorth'] ?? mapSrc['geographicalNorth'] ?? 0),
-    floorInfo:
-      floorHeight > 0
-        ? [
-            {
-              floorId: 1,
-              floorName: 'F1',
-              floorHeight,
-              ceilingMaterialId: 2,
-              floorMaterialId: 2,
-            },
-          ]
-        : [],
-    height: zValues.length > 0 ? [{ floorId: 1, sliceHeight: zValues }] : [],
-  };
-
-  const mapSource = payload['mapSource'] ?? mapSrc['mapSource'];
-  if (mapSource && typeof mapSource === 'object') {
-    map['mapSource'] = mapSource;
-  }
-
-  return map;
+    protocol: toStoreTaskMapProtocol(payload['mapProtocol'] ?? mapSrc['protocol'] ?? '5G'),
+  });
 }
 
 function parseUeList(payload: Record<string, unknown>): TaskInputPayload['ueList'] {
@@ -364,16 +367,11 @@ function parseUeList(payload: Record<string, unknown>): TaskInputPayload['ueList
       .map((row, idx) => {
         if (!row || typeof row !== 'object') return null;
         const r = row as Record<string, unknown>;
-        const pos = Array.isArray(r['position']) ? r['position'] : [];
         const id = Number(r['id'] ?? idx + 1);
         return {
           id: Number.isFinite(id) ? id : idx + 1,
           floorId: Number(r['floorId'] ?? 1),
-          position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)] as [
-            number,
-            number,
-            number,
-          ],
+          position: readLegacyPosition(r['position']),
           rxGain: Number(r['rxGain'] ?? 0),
         };
       })
@@ -395,11 +393,7 @@ function parseUeList(payload: Record<string, unknown>): TaskInputPayload['ueList
         return {
           id: idx + 1,
           floorId: 1,
-          position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)] as [
-            number,
-            number,
-            number,
-          ],
+          position: readLegacyPosition(pos),
           rxGain: Number(gains[idx] ?? 0),
         };
       } catch {
@@ -544,25 +538,30 @@ export function buildStoreTaskV2Payload(
 ): TaskInputPayload {
   if (isTaskInputPayload(payload) && !options) {
     const p = payload as TaskInputPayload;
-    const map = normalizeStoreTaskMapSection(p.map);
-    return {
-      ...p,
-      ...(map ? { map } : {}),
-      field: p.field
-        ? {
-            ...p.field,
-            regionalDivision: normalizeRegionalDivisionList(p.field.regionalDivision),
-            subfieldList: normalizeSubfieldList(p.field.subfieldList),
-            threshold: ensureFieldThresholdOpt(p.field.threshold),
-          }
-        : p.field,
-      risList: p.risList ? normalizeRisList(p.risList) : p.risList,
-      bsList: p.bsList ? normalizeStoreTaskBsList(p.bsList, { planningMode: true }) : p.bsList,
-      apList: p.apList ? normalizeStoreTaskApList(p.apList, { planningMode: true }) : p.apList,
-      obstacleList: normalizeObstacleList(p.obstacleList),
-      algorithm: normalizeStoreTaskAlgorithm(p.algorithm, p as unknown as Record<string, unknown>),
-      solverConfig: normalizePublicSolverConfig(p.solverConfig),
-    };
+    const src = p as unknown as Record<string, unknown>;
+    const ctx = resolveApiCoordinateContext(src);
+    const map = buildMapSection(src, p.taskName, ctx);
+    return applyPublicCoordinates(
+      {
+        ...p,
+        map,
+        field: p.field
+          ? {
+              ...p.field,
+              regionalDivision: normalizeRegionalDivisionList(p.field.regionalDivision),
+              subfieldList: normalizeSubfieldList(p.field.subfieldList),
+              threshold: ensureFieldThresholdOpt(p.field.threshold),
+            }
+          : p.field,
+        risList: p.risList ? normalizeRisList(p.risList) : p.risList,
+        bsList: p.bsList ? normalizeStoreTaskBsList(p.bsList, { planningMode: true }) : p.bsList,
+        apList: p.apList ? normalizeStoreTaskApList(p.apList, { planningMode: true }) : p.apList,
+        obstacleList: normalizeObstacleList(p.obstacleList),
+        algorithm: normalizeStoreTaskAlgorithm(p.algorithm, src),
+        solverConfig: normalizePublicSolverConfig(p.solverConfig),
+      },
+      ctx
+    );
   }
 
   const src =
@@ -580,14 +579,15 @@ export function buildStoreTaskV2Payload(
       ? String(options.taskName)
       : String(src['taskName'] ?? src['task_meta']?.['taskName'] ?? '');
   const action: StoreTaskAction = options?.action ?? (taskId ? 'update' : 'create');
+  const ctx = resolveApiCoordinateContext(src);
 
-  return {
+  return applyPublicCoordinates({
     action,
     sessionId,
     taskId,
     taskName,
     createTime: String(src['createTime'] ?? ''),
-    map: buildMapSection(src, taskName),
+    map: buildMapSection(src, taskName, ctx),
     field: buildFieldSection(src),
     bsList: normalizeStoreTaskBsList(src['bsList'], {
       planningMode: !src['isSimulation'],
@@ -601,7 +601,7 @@ export function buildStoreTaskV2Payload(
     slice: normalizeStoreTaskSlice(src['slice']),
     algorithm: buildAlgorithmSection(src),
     solverConfig: resolveSolverConfig(src),
-  };
+  }, ctx);
 }
 
 /**
@@ -632,11 +632,12 @@ export function buildSimulationV2Payload(
       ? String(options.taskName)
       : String(src['taskName'] ?? src['task_meta']?.['taskName'] ?? '');
 
+  const ctx = resolveApiCoordinateContext(src);
   const body: Record<string, unknown> = {
     sessionId,
     taskName,
     createTime: String(src['createTime'] ?? ''),
-    map: buildMapSection(src, taskName),
+    map: buildMapSection(src, taskName, ctx),
     field: buildFieldSection(src),
     bsList: normalizeStoreTaskBsList(src['bsList'], { planningMode: false }),
     apList: normalizeStoreTaskApList(src['apList'], { planningMode: false }),
@@ -655,5 +656,5 @@ export function buildSimulationV2Payload(
     body['taskId'] = taskId;
   }
 
-  return body;
+  return applyPublicCoordinates(body, ctx);
 }

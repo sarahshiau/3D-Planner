@@ -14,6 +14,11 @@ import { FieldSizeMeters, GlbBoundsService } from 'src/app/services/glb-bounds.s
 import { environment } from 'src/environments/environment';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 import { normalizeCompleteCalcResultResponse, resolveTaskOutputMetadata } from 'src/app/utils/result-payload.util';
+import {
+  fieldSizeFromGpsBounds,
+  readHistoryGeoBBox,
+  readHistoryMapKind,
+} from 'src/app/utils/api-coordinate.util';
 
 type ProjectSourceType = 'gis' | 'glb';
 type HistoryTaskItem = {
@@ -256,17 +261,10 @@ export class NewProjectComponent implements OnInit {
           const detailMeta = resolveTaskOutputMetadata(normalizedDetail);
           const input = normalizedDetail?.input ?? {};
           const map = input?.map ?? {};
-          const mapSource = map?.mapSource ?? {};
-          const bbox = mapSource?.gis?.bbox ?? {};
-          const minLat = Number(bbox?.minLat);
-          const minLon = Number(bbox?.minLon);
-          const maxLat = Number(bbox?.maxLat);
-          const maxLon = Number(bbox?.maxLon);
-          const hasValidBbox =
-            Number.isFinite(minLat) &&
-            Number.isFinite(minLon) &&
-            Number.isFinite(maxLat) &&
-            Number.isFinite(maxLon);
+          const mapKind = readHistoryMapKind(map);
+          const geoBBox = readHistoryGeoBBox(map);
+          const hasValidBbox = !!geoBBox;
+          const boundsSize = fieldSizeFromGpsBounds(map?.gpsBounds);
 
           if (!hasValidBbox) {
             this.alertService.error('編輯失敗：此專案缺少 GIS 範圍資料，無法重建場域。');
@@ -291,13 +289,13 @@ export class NewProjectComponent implements OnInit {
           this.draft.setProjectName(projectName);
           this.draft.setProjectMeta({
             projectName,
-            fieldMapSource: mapSource?.type === 'glb' ? 'glb' : 'gis',
+            fieldMapSource: mapKind === 'glb' ? 'glb' : 'gis',
             networkType,
             band: this.resolveHistoryBand(input, networkType),
             wifiBand: this.resolveHistoryWifiBand(input, networkType),
             fieldSize: {
-              length: Number(map?.length ?? 0) || 0,
-              width: Number(map?.width ?? 0) || 0,
+              length: Number(map?.length ?? boundsSize?.length ?? 0) || 0,
+              width: Number(map?.width ?? boundsSize?.width ?? 0) || 0,
               height,
             },
             heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
@@ -312,12 +310,7 @@ export class NewProjectComponent implements OnInit {
             provider: 'osm',
             zoom: 17,
             committedAtISO: new Date().toISOString(),
-            bbox: {
-              south: minLat,
-              west: minLon,
-              north: maxLat,
-              east: maxLon,
-            },
+            bbox: geoBBox!,
           });
 
           this.resultData.resetToEdit();

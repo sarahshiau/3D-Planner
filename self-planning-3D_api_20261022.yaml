@@ -31,13 +31,13 @@ info:
 
     **座標系規則:**
 
-    - `map.coordinateSystem`(`gps` / `cartesian`)只決定**後端產生的座標格式**:chosen / planned 結果、RT path、非實體的 422 違規位置;task 建立後不可切換
+    - `map.coordinateSystem`(`gps` / `cartesian`)只決定**後端產生的座標格式**:chosen / planned 結果、RT path、非實體的 422 違規位置;`/storeTask update` 可以換(舊的計算結果隨 update 清除),`/simulation`、`/calculate` 必須送 task 目前的值
 
     - 每個物件的 position 自選格式,以 key 判別:GPS `{latitude, longitude, heightM}`、Cartesian `{xM, yM, heightM}`;同一 request 內不同物件可混用(例:OSM 匯入的障礙物用 GPS、手放的 BS 用 Cartesian)
 
     - 同一物件內不可混用:一個 obstacle 的 position 與 footprintPoints、一個 shape 的 vertices 與 rotateCenter、一台 BS / AP 與它底下所有 antenna 的 position 必須同格式,否則 422
 
-    - `mapSource.local` 場域沒有 GPS 範圍,只接受 Cartesian 物件;GPS 物件回 422
+    - `mapSource.type = local` 場域沒有 GPS 範圍,只接受 Cartesian 物件;GPS 物件回 422
 
     - readback(`response.input`)每個物件依原始輸入格式回傳;實體的 `violations[].position` 回該實體的原始格式
 
@@ -272,8 +272,11 @@ paths:
         Planning first release supports 5G only. Wi-Fi and 5G + Wi-Fi return
         422 before engine dispatch. taskId is required: call storeTask first,
         then resend the complete payload using the task's saved coordinateSystem
-        (a different coordinateSystem returns 422). At least one evaluation condition must be active and have a non-empty
-        ratio list. When count optimization is disabled, plannedCount must not
+        (a different coordinateSystem returns 422). Exactly one evaluation
+        class (field, ue or subfield) must be active; none or more than one
+        returns 422. The active field or ue class needs at least one metric with
+        activate=true and a non-empty ratio; ue needs ueList and subfield needs
+        subfieldList. When count optimization is disabled, plannedCount must not
         exceed the corresponding candidate pool size.
       operationId: calculate
       requestBody:
@@ -289,11 +292,14 @@ paths:
                 $ref: '#/components/examples/TaskCalculation5GCartesian'
       responses:
         '200':
-          description: 計算啟動,回傳 taskId;結果由 completeCalcResult / historyDetail 取得
+          description: 規劃請求驗證通過，回傳 taskId；目前不啟動規劃運算，不寫入 DB 與計算快取
           content:
             application/json:
               schema:
                 type: object
+                additionalProperties: false
+                required:
+                - taskId
                 properties:
                   taskId:
                     type: string
@@ -343,7 +349,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ComputeTaskPayload'
+              $ref: '#/components/schemas/SimulationTaskPayload'
             examples:
               5g_gps:
                 $ref: '#/components/examples/TaskSimulation5GGps'
@@ -3220,8 +3226,8 @@ components:
             sliceHeight:
             - 1
           mapSource: &id001
-            gis:
-              provider: openstreetmap
+            type: gis
+            provider: openstreetmap
         field: &Task5GGpsField
           defaultPathLossModel:
             5g: 1
@@ -3360,9 +3366,10 @@ components:
           - id: 101
             modelId: 1
             floorId: 1
-            latitude: 24.7812456
-            longitude: 121.0203659
-            heightM: 1
+            position:
+              latitude: 24.7812456
+              longitude: 121.0203659
+              heightM: 1
             profileId: 2
             insHorizontal: 0
             insVertical: 0
@@ -3627,8 +3634,8 @@ components:
             sliceHeight:
             - 1.5
           mapSource:
-            gis:
-              provider: openstreetmap
+            type: gis
+            provider: openstreetmap
         field:
           defaultPathLossModel:
             5g: 1
@@ -4129,9 +4136,10 @@ components:
           - id: 101
             modelId: 1
             floorId: 1
-            latitude: 24.7816319
-            longitude: 121.0211866
-            heightM: 1
+            position:
+              latitude: 24.7816319
+              longitude: 121.0211866
+              heightM: 1
             profileId: 2
             insHorizontal: 0
             insVertical: 0
@@ -4269,8 +4277,8 @@ components:
           - floorId: 1
             sliceHeight: [1]
           mapSource:
-            gis:
-              provider: openstreetmap
+            type: gis
+            provider: openstreetmap
         field: &Task5GCartesianField
           defaultPathLossModel:
             5g: 1
@@ -4298,7 +4306,7 @@ components:
             rssi: -70
             opt: {sinr: 0, rsrp: -105}
         bsList: &Task5GCartesianBsList
-          defaultBs:
+          defaultBs: &Task5GCartesianDefaultBs
           - id: 1
             floorId: 1
             protocol: 5G
@@ -4343,9 +4351,10 @@ components:
           - id: 201
             modelId: 1
             floorId: 1
-            xM: 180
-            yM: 130
-            heightM: 1
+            position:
+              xM: 180
+              yM: 130
+              heightM: 1
             profileId: 2
             insHorizontal: 0
             insVertical: 0
@@ -4418,7 +4427,7 @@ components:
           height:
           - {floorId: 1, sliceHeight: [1]}
           mapSource:
-            local: {}
+            type: local
         field: &TaskWiFiCartesianField
           defaultPathLossModel: {5g: -1, wifi: 1}
           regionalDivision: []
@@ -4433,7 +4442,7 @@ components:
           defaultBs: []
           candidateBs: {position: []}
         apList: &TaskWiFiCartesianApList
-          defaultAp:
+          defaultAp: &TaskWiFiCartesianDefaultAp
           - id: 1
             floorId: 1
             protocol: Wi-Fi
@@ -4505,9 +4514,9 @@ components:
           height:
           - {floorId: 1, sliceHeight: [1]}
           mapSource:
-            glb:
-              assetId: asset_multi_001
-              url: https://cdn.example.com/models/multi.glb
+            type: glb
+            assetId: asset_multi_001
+            url: https://cdn.example.com/models/multi.glb
         field: &TaskMultiCartesianField
           defaultPathLossModel: {5g: 1, wifi: 1}
           regionalDivision: []
@@ -5721,9 +5730,11 @@ components:
         createTime: '2026-10-21 10:05:00'
         map: *Task5GCartesianMap
         field: *Task5GCartesianField
-        bsList: *Task5GCartesianBsList
+        bsList:
+          defaultBs: *Task5GCartesianDefaultBs
+          candidateBs: {position: []}
         apList: *EmptyApList
-        risList: *Task5GCartesianRisList
+        risList: *EmptyRisList
         ueList: *Task5GCartesianUeList
         obstacleList: *Task5GCartesianObstacleList
         slice: *EmptySlice
@@ -5739,7 +5750,9 @@ components:
         map: *TaskWiFiCartesianMap
         field: *TaskWiFiCartesianField
         bsList: *EmptyBsList
-        apList: *TaskWiFiCartesianApList
+        apList:
+          defaultAp: *TaskWiFiCartesianDefaultAp
+          candidateAp: {position: []}
         risList: *EmptyRisList
         ueList: *TaskWiFiCartesianUeList
         obstacleList: *TaskWiFiCartesianObstacleList
@@ -6038,7 +6051,47 @@ components:
             setting: *id005
           ris:
             plannedCount: 0
-          evaluationFunc: *id004
+          evaluationFunc: &CalculationEvaluationFieldOnly
+            field:
+              sinr:
+                activate: true
+                ratio:
+                - areaRatio: 0.95
+                  compliance: moreThan
+                  value: 15
+              rsrp:
+                activate: true
+                ratio:
+                - areaRatio: 0.95
+                  compliance: moreThan
+                  value: -110
+              throughput:
+                activate: false
+                ratio: []
+              coverage:
+                activate: false
+                ratio: 0.95
+            ue:
+              sinr:
+                activate: false
+                ratio: []
+              throughput:
+                activate: false
+                ratio: []
+              throughputByRsrp:
+                activate: false
+                ratio: []
+              coverage:
+                activate: false
+                ratio: 0.95
+              throughputByDistance:
+                activate: false
+                ratio: []
+              latency:
+                activate: false
+                ratio: 0.95
+                expectedDelay: 1.0e-05
+            subfield: []
           optInfo: {}
     TaskCalculationWiFiGpsRejected:
       summary: Planning rejection — Wi-Fi / GPS (422)
@@ -6201,7 +6254,7 @@ components:
             setting: *id005
           ris:
             plannedCount: 0
-          evaluationFunc: *id004
+          evaluationFunc: *CalculationEvaluationFieldOnly
           optInfo: {}
     TaskCalculationMultiProtocolGpsRejected:
       summary: Planning rejection — 5G + Wi-Fi / GPS (422)
@@ -6432,7 +6485,7 @@ components:
             setting: *id005
           ris:
             plannedCount: 0
-          evaluationFunc: *id004
+          evaluationFunc: *CalculationEvaluationFieldOnly
           optInfo: {}
     TaskOutput5GGps:
       summary: Result — 5G / GPS (simulation)
@@ -8501,56 +8554,57 @@ components:
       type: object
       description: GIS source; the server fetches building geometry from a provider.
       required:
-      - gis
+      - type
       additionalProperties: false
       properties:
-        gis:
-          type: object
-          additionalProperties: false
-          properties:
-            provider:
-              type: string
-              example: openstreetmap
+        type:
+          type: string
+          enum: [gis]
+        provider:
+          type: string
+          example: openstreetmap
     GlbMapSource:
       type: object
       description: GLB source; a pre-built 3D model asset.
       required:
-      - glb
+      - type
       additionalProperties: false
       properties:
-        glb:
-          type: object
-          additionalProperties: false
-          properties:
-            assetId:
-              type: string
-              nullable: true
-              example: asset_abc123
-            url:
-              type: string
-              nullable: true
-              example: https://cdn.example.com/models/scene.glb
+        type:
+          type: string
+          enum: [glb]
+        assetId:
+          type: string
+          nullable: true
+          example: asset_abc123
+        url:
+          type: string
+          nullable: true
+          example: https://cdn.example.com/models/scene.glb
     LocalMapSource:
       type: object
       description: Local Cartesian field without WGS84 georeferencing.
       required:
-      - local
+      - type
       additionalProperties: false
       properties:
-        local:
-          type: object
-          additionalProperties: false
-          example: {}
+        type:
+          type: string
+          enum: [local]
     GeoreferencedMapSource:
       oneOf:
       - $ref: '#/components/schemas/GisMapSource'
       - $ref: '#/components/schemas/GlbMapSource'
+      discriminator:
+        propertyName: type
     MapSource:
-      description: Exactly one of gis, glb or local.
+      description: Discriminated by type (gis, glb or local).
       oneOf:
       - $ref: '#/components/schemas/GisMapSource'
       - $ref: '#/components/schemas/GlbMapSource'
       - $ref: '#/components/schemas/LocalMapSource'
+      discriminator:
+        propertyName: type
     MapInfo:
       type: object
       additionalProperties: false
@@ -8584,9 +8638,11 @@ components:
             chosen / planned results, RT path points and non-entity 422
             violation positions. Input objects choose their own format per
             object (GPS or Cartesian keys) and are read back as sent. local
-            map sources require cartesian. Existing tasks cannot switch:
-            updateTask, simulation and calculate reject a request whose
-            coordinateSystem differs from the task's saved value with 422.
+            map sources require cartesian. storeTask update / storeAsNew may
+            change it: the task row takes the new value and the previous
+            compute result is discarded with the rest of the replaced input.
+            simulation and calculate reject a request whose coordinateSystem
+            differs from the task's saved value with 422.
         protocol:
           type: string
           enum:
@@ -8834,7 +8890,6 @@ components:
       type: object
       additionalProperties: false
       required:
-      - id
       - latitude
       - longitude
       properties:
@@ -8871,7 +8926,6 @@ components:
       type: object
       additionalProperties: false
       required:
-      - id
       - xM
       - yM
       properties:
@@ -8912,15 +8966,17 @@ components:
       - $ref: '#/components/schemas/GpsCandidatePositionDraft'
       - type: object
         required:
+        - id
         - heightM
     CartesianCandidatePosition:
       allOf:
       - $ref: '#/components/schemas/CartesianCandidatePositionDraft'
       - type: object
         required:
+        - id
         - heightM
     CandidatePosition:
-      description: Complete candidate position required by compute endpoints.
+      description: Complete candidate position required by /calculate (id and heightM).
       oneOf:
       - $ref: '#/components/schemas/GpsCandidatePosition'
       - $ref: '#/components/schemas/CartesianCandidatePosition'
@@ -8940,6 +8996,27 @@ components:
           type: number
           description: Carrier frequency in MHz.
           example: 4850
+    CandidateAntennaEmpty:
+      type: object
+      description: >-
+        Empty-candidate marker. Only legal next to position: []; both keys
+        must be empty arrays. Nothing is persisted; readback returns the
+        candidate block without antenna.
+      additionalProperties: false
+      required:
+      - modelId
+      - frequency
+      properties:
+        modelId:
+          type: array
+          maxItems: 0
+          items: {}
+          example: []
+        frequency:
+          type: array
+          maxItems: 0
+          items: {}
+          example: []
     BsList:
       type: object
       description: 行動網路基站(5G / LTE)。**Wi-Fi AP 拆到 `apList`**。每台 BS 與其 antenna 的 position 必須同一座標族(TransmitterCoordinateFamily)。
@@ -8965,6 +9042,8 @@ components:
                   example: 5G
                 color:
                   type: array
+                  nullable: true
+                  description: null means no color was set.
                   items:
                     type: string
                   example:
@@ -8996,12 +9075,15 @@ components:
             is a flat GPS or Cartesian point with a stable id, optional
             heightM, installation and floorId; no coordinate wrapper.
             additionalProperties: false on each item rejects unknown keys.
-            Legal empty = { position: [] } with antenna omitted. To skip
+            Legal empty = { position: [] } with antenna omitted or set to
+            the empty marker { modelId: [], frequency: [] }. To skip
             candidates entirely, omit the candidateBs key. Bidirectional
-            constraint: antenna must not be present when position is
-            empty; when position is non-empty, /simulation and /calculate
-            require antenna with scalar modelId/frequency and each item must
-            have complete coordinates + heightM.
+            constraint: a scalar antenna must not be present when position
+            is empty, and the empty marker must not be present when
+            position is non-empty. Only /calculate accepts a non-empty
+            pool: it requires antenna with scalar modelId/frequency and
+            each item must have id, complete coordinates and heightM.
+            /simulation accepts empty pools only (non-empty returns 422).
           properties:
             position:
               type: array
@@ -9009,25 +9091,30 @@ components:
                 $ref: '#/components/schemas/CandidatePositionDraft'
             antenna:
               description: >-
-                Shared antenna model for all candidate positions. Must be omitted when position is
-                empty (forbidden, returns 422); when position is
-                non-empty, required for /simulation and /calculate.
-              allOf:
+                Shared antenna model for all candidate positions. When
+                position is empty: omit it or send the empty marker
+                { modelId: [], frequency: [] } (a scalar antenna with no
+                positions returns 422). When position is non-empty: scalar
+                modelId/frequency, required by /calculate (/simulation accepts
+                empty pools only).
+              oneOf:
               - $ref: '#/components/schemas/CandidateAntenna'
+              - $ref: '#/components/schemas/CandidateAntennaEmpty'
           oneOf:
           - description: >-
-              Empty candidate — no positions, antenna forbidden.
+              Empty candidate — no positions; antenna omitted or the empty
+              marker.
             properties:
               position:
                 type: array
                 maxItems: 0
-            not:
-              required:
-              - antenna
+              antenna:
+                $ref: '#/components/schemas/CandidateAntennaEmpty'
           - description: >-
-              Non-empty candidate — each position item needs id plus the
-              selected horizontal coordinate pair; store does not require heightM or
-              antenna (compute adds those via ComputeBsList).
+              Non-empty candidate — each position item needs the selected
+              horizontal coordinate pair; store does not require id, heightM
+              or antenna (/calculate adds those via PlanCandidatePool;
+              /simulation accepts empty pools only).
             properties:
               position:
                 type: array
@@ -9115,6 +9202,8 @@ components:
                   example: Wi-Fi
                 color:
                   type: array
+                  nullable: true
+                  description: null means no color was set.
                   items:
                     type: string
                   example:
@@ -9146,11 +9235,13 @@ components:
             as candidateBs: each position item uses a stable id and the
             selected coordinate fields directly (no coordinate wrapper).
             additionalProperties: false on each item rejects unknown keys.
-            Legal empty = { position: [] } with antenna omitted.
-            Bidirectional constraint: antenna must not be present when
-            position is empty; when position is non-empty, /simulation
-            and /calculate require antenna with scalar modelId/frequency and
-            each item must have complete coordinates + heightM.
+            Legal empty = { position: [] } with antenna omitted or set to
+            the empty marker { modelId: [], frequency: [] }.
+            Bidirectional constraint: a scalar antenna must not be present
+            when position is empty. Only /calculate accepts a non-empty
+            pool: it requires antenna with scalar modelId/frequency and
+            each item must have id, complete coordinates and heightM.
+            /simulation accepts empty pools only (non-empty returns 422).
           properties:
             position:
               type: array
@@ -9158,25 +9249,30 @@ components:
                 $ref: '#/components/schemas/CandidatePositionDraft'
             antenna:
               description: >-
-                Shared antenna model for all candidate positions. Must be omitted when position is
-                empty (forbidden, returns 422); when position is
-                non-empty, required for /simulation and /calculate.
-              allOf:
+                Shared antenna model for all candidate positions. When
+                position is empty: omit it or send the empty marker
+                { modelId: [], frequency: [] } (a scalar antenna with no
+                positions returns 422). When position is non-empty: scalar
+                modelId/frequency, required by /calculate (/simulation accepts
+                empty pools only).
+              oneOf:
               - $ref: '#/components/schemas/CandidateAntenna'
+              - $ref: '#/components/schemas/CandidateAntennaEmpty'
           oneOf:
           - description: >-
-              Empty candidate — no positions, antenna forbidden.
+              Empty candidate — no positions; antenna omitted or the empty
+              marker.
             properties:
               position:
                 type: array
                 maxItems: 0
-            not:
-              required:
-              - antenna
+              antenna:
+                $ref: '#/components/schemas/CandidateAntennaEmpty'
           - description: >-
-              Non-empty candidate — each position item needs id plus the
-              selected horizontal coordinate pair; store does not require heightM or
-              antenna (compute adds those via ComputeApList).
+              Non-empty candidate — each position item needs the selected
+              horizontal coordinate pair; store does not require id, heightM
+              or antenna (/calculate adds those via PlanCandidatePool;
+              /simulation accepts empty pools only).
             properties:
               position:
                 type: array
@@ -9261,13 +9357,12 @@ components:
         - bandwidth
     ComputeApList:
       description: >-
-        Run-contract apList: every default AP must have position (with
-        heightM inside) and floorId (required until multi-floor rework),
-        must carry params (ComputeApParams:
-        band/channel/bandwidth required), and each antenna must have
-        position (with heightM) and floorId. Candidate: empty position
-        forbids antenna; non-empty requires a complete GPS or Cartesian
-        candidate position and antenna (scalar modelId + frequency).
+        Run-contract apList for default APs: every default AP must have
+        position (with heightM inside) and floorId (required until
+        multi-floor rework), must carry params (ComputeApParams:
+        band/channel/bandwidth required), and each antenna must have id,
+        modelId, position (with heightM) and floorId. candidateAp rules
+        differ per route: SimulationTaskPayload and CalculateTaskPayload.
       allOf:
       - $ref: '#/components/schemas/ApList'
       - type: object
@@ -9292,6 +9387,8 @@ components:
                   items:
                     type: object
                     required:
+                    - id
+                    - modelId
                     - position
                     - floorId
                     properties:
@@ -9299,46 +9396,13 @@ components:
                         description: Required until multi-floor rework.
                       position:
                         $ref: '#/components/schemas/EntityPosition'
-          candidateAp:
-            type: object
-            required:
-            - position
-            oneOf:
-            - description: >-
-                Empty candidate — no positions, antenna forbidden.
-              properties:
-                position:
-                  type: array
-                  maxItems: 0
-              not:
-                required:
-                - antenna
-            - description: >-
-                Non-empty candidate — each position item needs a complete
-                coordinate and heightM; antenna (scalar modelId +
-                frequency) is required.
-              required:
-              - position
-              - antenna
-              properties:
-                position:
-                  type: array
-                  minItems: 1
-                  items:
-                    $ref: '#/components/schemas/CandidatePosition'
-                antenna:
-                  type: object
-                  required:
-                  - modelId
-                  - frequency
     ComputeBsList:
       description: >-
-        Run-contract bsList: every default BS must have position (with
-        heightM inside) and floorId (required until multi-floor rework),
-        and each antenna must have position (with heightM)
-        and floorId. Candidate uses oneOf: empty position forbids antenna;
-        non-empty position requires a GPS or Cartesian horizontal pair plus
-        heightM per item and antenna (scalar modelId + frequency).
+        Run-contract bsList for default BSs: every default BS must have
+        position (with heightM inside) and floorId (required until
+        multi-floor rework), and each antenna must have id, modelId,
+        position (with heightM) and floorId. candidateBs rules differ per
+        route: SimulationTaskPayload and CalculateTaskPayload.
       allOf:
       - $ref: '#/components/schemas/BsList'
       - type: object
@@ -9360,6 +9424,8 @@ components:
                   items:
                     type: object
                     required:
+                    - id
+                    - modelId
                     - position
                     - floorId
                     properties:
@@ -9367,53 +9433,21 @@ components:
                         description: Required until multi-floor rework.
                       position:
                         $ref: '#/components/schemas/EntityPosition'
-          candidateBs:
-            type: object
-            required:
-            - position
-            oneOf:
-            - description: >-
-                Empty candidate — no positions, antenna forbidden.
-              properties:
-                position:
-                  type: array
-                  maxItems: 0
-              not:
-                required:
-                - antenna
-            - description: >-
-                Non-empty candidate — each position item needs a complete
-                coordinate and heightM; antenna (scalar modelId +
-                frequency) is required.
-              required:
-              - position
-              - antenna
-              properties:
-                position:
-                  type: array
-                  minItems: 1
-                  items:
-                    $ref: '#/components/schemas/CandidatePosition'
-                antenna:
-                  type: object
-                  required:
-                  - modelId
-                  - frequency
     ComputeTaskPayload:
       description: >-
-        Run contract for /simulation and /calculate. Extends the draft
-        TaskInputPayload with the stricter run requirements: an existing taskId
+        Run rules shared by /simulation (SimulationTaskPayload) and
+        /calculate (CalculateTaskPayload); neither route uses this schema
+        directly. Candidate BS/AP/RIS rules live in those two schemas.
+        Extends the draft TaskInputPayload with the stricter run
+        requirements for default entities: an existing taskId
         is required (store the task first), Wi-Fi APs must be computable
         (ComputeApList), every default BS must have position with heightM
         (ComputeBsList), and every participating entity must have heightM.
-        UE, default RIS and obstacles keep heightM inside position; candidate
-        RIS uses flat coordinates with heightM at the candidate item root.
+        UE, default RIS and obstacles keep heightM inside position.
         floorId is required for
         BS/antenna/RIS (required until multi-floor rework);
         UE/obstacle floorId remains optional (outdoor compute does not
-        use it). Candidate constraints (empty vs non-empty position,
-        bidirectional antenna rule) are expressed via oneOf in
-        ComputeBsList / ComputeApList. solverConfig is required as a complete
+        use it). solverConfig is required as a complete
         non-null PublicSolverConfig (null, an omitted key, a partial object or a
         legacy ten-key object is 422).
       allOf:
@@ -9453,6 +9487,9 @@ components:
                   - $ref: '#/components/schemas/RisItem'
                   - type: object
                     required:
+                    - id
+                    - modelId
+                    - profileId
                     - position
                     - floorId
                     properties:
@@ -9460,6 +9497,102 @@ components:
                         description: Required until multi-floor rework.
                       position:
                         $ref: '#/components/schemas/EntityPosition'
+          obstacleList:
+            type: array
+            items:
+              $ref: '#/components/schemas/ComputeObstacleEntity'
+    EmptyCandidatePool:
+      type: object
+      description: >-
+        An empty candidate BS/AP pool: position is an empty array and antenna
+        is omitted or the empty marker.
+      required:
+      - position
+      properties:
+        position:
+          type: array
+          maxItems: 0
+        antenna:
+          $ref: '#/components/schemas/CandidateAntennaEmpty'
+    PlanCandidatePool:
+      type: object
+      description: >-
+        A /calculate candidate BS/AP pool. Empty: no positions, antenna
+        omitted or the empty marker. Non-empty: each position needs a
+        complete GPS or Cartesian coordinate, id (unique in the pool) and
+        heightM; antenna (scalar modelId + frequency) is required.
+      required:
+      - position
+      oneOf:
+      - $ref: '#/components/schemas/EmptyCandidatePool'
+      - required:
+        - position
+        - antenna
+        properties:
+          position:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/CandidatePosition'
+          antenna:
+            $ref: '#/components/schemas/CandidateAntenna'
+    SimulationTaskPayload:
+      description: >-
+        Simulation request contract. Candidates are planning-only: every
+        candidate pool (bsList.candidateBs, apList.candidateAp,
+        risList.candidateRis) must be omitted or empty. A non-empty pool
+        returns 422, even when its items are complete; send them to
+        /calculate instead.
+      allOf:
+      - $ref: '#/components/schemas/ComputeTaskPayload'
+      - type: object
+        properties:
+          bsList:
+            type: object
+            properties:
+              candidateBs:
+                $ref: '#/components/schemas/EmptyCandidatePool'
+          apList:
+            type: object
+            properties:
+              candidateAp:
+                $ref: '#/components/schemas/EmptyCandidatePool'
+          risList:
+            type: object
+            properties:
+              candidateRis:
+                type: array
+                maxItems: 0
+    CalculateTaskPayload:
+      description: >-
+        Planning request contract. The first release accepts 5G only; Wi-Fi and
+        5G + Wi-Fi are rejected with 422. Exactly one evaluation class (field,
+        ue or subfield) must be active; none or more than one returns 422. The
+        active field or ue class needs at least one metric with activate=true
+        and a non-empty ratio. txPowerRange is required.
+        When a count-optimization flag is false, the corresponding plannedCount
+        is required and cannot exceed its candidate pool size. Cost and energy
+        values, when present, must be finite and non-negative metadata; they are
+        not part of the MCTS reward. Candidate BS/AP pools follow
+        PlanCandidatePool (each position needs id and heightM); each candidate
+        RIS needs id, modelId, profileId, heightM and floorId.
+      allOf:
+      - $ref: '#/components/schemas/ComputeTaskPayload'
+      - type: object
+        properties:
+          bsList:
+            type: object
+            properties:
+              candidateBs:
+                $ref: '#/components/schemas/PlanCandidatePool'
+          apList:
+            type: object
+            properties:
+              candidateAp:
+                $ref: '#/components/schemas/PlanCandidatePool'
+          risList:
+            type: object
+            properties:
               candidateRis:
                 type: array
                 items:
@@ -9471,21 +9604,6 @@ components:
                     properties:
                       floorId:
                         description: Required until multi-floor rework.
-          obstacleList:
-            type: array
-            items:
-              $ref: '#/components/schemas/ComputeObstacleEntity'
-    CalculateTaskPayload:
-      description: >-
-        Planning request contract. The first release accepts 5G only; Wi-Fi and
-        5G + Wi-Fi are rejected with 422. At least one evaluation metric must
-        have activate=true and a non-empty ratio list. txPowerRange is required.
-        When a count-optimization flag is false, the corresponding plannedCount
-        is required and cannot exceed its candidate pool size. Cost and energy
-        values, when present, must be finite and non-negative metadata; they are
-        not part of the MCTS reward.
-      allOf:
-      - $ref: '#/components/schemas/ComputeTaskPayload'
       - type: object
         required:
         - map
@@ -9553,16 +9671,17 @@ components:
         Antenna within a BS or AP. id identifies this antenna entity; modelId
         identifies the antenna library model. Each antenna has its own position;
         DAS antennas may be at different locations.
-      required:
-      - id
-      - modelId
+        id and modelId are optional when storing a draft (storeTask) and
+        required by /simulation and /calculate.
       properties:
         id:
           type: integer
+          minimum: 1
           example: 1
           description: Antenna entity ID within its transmitter.
         modelId:
           type: integer
+          minimum: 1
           example: 1
           description: Antenna library model ID (maps to lib_antenna_id).
         floorId:
@@ -9613,10 +9732,10 @@ components:
     RisItem:
       type: object
       additionalProperties: false
-      description: Deployed/default RIS entity with a nested position object.
-      required:
-      - id
-      - modelId
+      description: >-
+        Deployed/default RIS entity with a nested position object. id,
+        modelId and profileId are optional when storing a draft (storeTask)
+        and required by /simulation and /calculate.
       properties:
         id:
           type: integer
@@ -9625,6 +9744,7 @@ components:
           description: Stable deployed/default RIS entity ID supplied by the client.
         modelId:
           type: integer
+          minimum: 1
           example: 2
           description: RIS library model ID (maps to lib_ris_id).
         floorId:
@@ -9634,6 +9754,7 @@ components:
           $ref: '#/components/schemas/EntityPositionDraft'
         profileId:
           type: integer
+          minimum: 1
           example: 2
           description: lib_ris_profile ID
         insHorizontal:
@@ -9644,122 +9765,54 @@ components:
           type: number
           example: 0
           description: 安裝垂直角 (度)
-    GpsCandidateRisItemDraft:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - modelId
-      - latitude
-      - longitude
-      properties:
-        id:
-          type: integer
-          minimum: 1
-          example: 101
-          description: Stable client candidate ID; unique within candidateRis.
-        modelId:
-          type: integer
-          minimum: 1
-          example: 1
-          description: RIS library model ID (maps to lib_ris_id).
-        latitude:
-          type: number
-          minimum: -90
-          maximum: 90
-          example: 24.7816319
-        longitude:
-          type: number
-          minimum: -180
-          maximum: 180
-          example: 121.0211866
-        heightM:
-          type: number
-          example: 1
-          description: Entity height above ground level (AGL) in metres.
-        floorId:
-          type: integer
-          example: 1
-        profileId:
-          type: integer
-          example: 2
-          description: lib_ris_profile ID.
-        insHorizontal:
-          type: number
-          example: 0
-          description: Installation horizontal angle in degrees.
-        insVertical:
-          type: number
-          example: 0
-          description: Installation vertical angle in degrees.
-    CartesianCandidateRisItemDraft:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - modelId
-      - xM
-      - yM
-      properties:
-        id:
-          type: integer
-          minimum: 1
-          example: 101
-          description: Stable client candidate ID; unique within candidateRis.
-        modelId:
-          type: integer
-          minimum: 1
-          example: 1
-          description: RIS library model ID (maps to lib_ris_id).
-        xM:
-          type: number
-          example: 180
-        yM:
-          type: number
-          example: 130
-        heightM:
-          type: number
-          example: 1
-          description: Entity height above ground level (AGL) in metres.
-        floorId:
-          type: integer
-          example: 1
-        profileId:
-          type: integer
-          example: 2
-          description: lib_ris_profile ID.
-        insHorizontal:
-          type: number
-          example: 0
-          description: Installation horizontal angle in degrees.
-        insVertical:
-          type: number
-          example: 0
-          description: Installation vertical angle in degrees.
     CandidateRisItemDraft:
+      type: object
+      additionalProperties: false
       description: >-
-        Flat candidate RIS, GPS or Cartesian by key per item. Store drafts may
-        omit heightM and floorId; no nested position wrapper is used.
-      oneOf:
-      - $ref: '#/components/schemas/GpsCandidateRisItemDraft'
-      - $ref: '#/components/schemas/CartesianCandidateRisItemDraft'
-    GpsCandidateRisItem:
-      allOf:
-      - $ref: '#/components/schemas/GpsCandidateRisItemDraft'
-      - type: object
-        required:
-        - heightM
-    CartesianCandidateRisItem:
-      allOf:
-      - $ref: '#/components/schemas/CartesianCandidateRisItemDraft'
-      - type: object
-        required:
-        - heightM
+        Candidate RIS entity with a nested position object. Store drafts may
+        omit id, modelId, profileId, position and floorId.
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+          description: Stable client candidate ID; unique within candidateRis.
+        modelId:
+          type: integer
+          minimum: 1
+          example: 1
+          description: RIS library model ID (maps to lib_ris_id).
+        position:
+          $ref: '#/components/schemas/EntityPositionDraft'
+        floorId:
+          type: integer
+          example: 1
+        profileId:
+          type: integer
+          minimum: 1
+          example: 2
+          description: lib_ris_profile ID.
+        insHorizontal:
+          type: number
+          example: 0
+          description: Installation horizontal angle in degrees.
+        insVertical:
+          type: number
+          example: 0
+          description: Installation vertical angle in degrees.
     CandidateRisItem:
-      description: Complete flat candidate RIS required by compute endpoints.
-      oneOf:
-      - $ref: '#/components/schemas/GpsCandidateRisItem'
-      - $ref: '#/components/schemas/CartesianCandidateRisItem'
+      description: Complete candidate RIS required by /calculate.
+      allOf:
+      - $ref: '#/components/schemas/CandidateRisItemDraft'
+      - type: object
+        required:
+        - id
+        - modelId
+        - profileId
+        - position
+        properties:
+          position:
+            $ref: '#/components/schemas/EntityPosition'
     ChosenRisItem:
       type: object
       additionalProperties: false
@@ -10151,6 +10204,10 @@ components:
                     type: number
                   minItems: 2
                   maxItems: 2
+                  description: >-
+                    Transmit power range [min, max] for new BSs, in powerUnit.
+                    min must not exceed max (equal means a fixed power); a
+                    reversed pair returns 422.
                   example:
                   - 0
                   - 10

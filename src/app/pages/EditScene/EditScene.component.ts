@@ -69,7 +69,14 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
-import { anchorFromFieldCenter, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
+import { anchorFromFieldCenter, GpsAnchor, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
+import {
+  fieldSizeFromGpsBounds,
+  readHistoryGeoBBox,
+  readHistoryMapKind,
+  readRelativeMeters,
+  readRelativePoint2D,
+} from 'src/app/utils/api-coordinate.util';
 import {
   clipPolygonToAxisAlignedRect,
   polygonXZAreaAbs,
@@ -174,7 +181,6 @@ import {
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
-import { extractRayTracingItemPaths } from 'src/app/utils/ray-tracing-analysis.util';
 import type { DynamicRange } from './components/banner/banner.component';
 import {
   buildDefaultPathLossModelForNetwork,
@@ -714,6 +720,7 @@ type AntennaLabelVM = {
   ownerUniqueId: number;
   antennaNo: number;
   title: string;
+  positionText: string;
   worldOffsetY: number;
   anchorWorldX: number;
   anchorWorldY: number;
@@ -1361,17 +1368,29 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  private fieldFootprintFromApiPoints(raw: unknown[]): Array<{ x: number; z: number }> {
+    const anchor = this.currentGpsAnchor();
+    return (Array.isArray(raw) ? raw : [])
+      .map((point) => {
+        const rel = readRelativePoint2D(point, anchor);
+        if (!rel) return null;
+        return { x: rel.x, z: rel.y };
+      })
+      .filter((point): point is { x: number; z: number } => !!point);
+  }
+
   private spawnPolygonObstacleFromHistory(
-    footprintPoints: Array<{ x: number; z: number }>,
+    footprintPoints: Array<{ x?: number; z?: number } | Record<string, unknown>>,
     patch: Record<string, unknown>,
     apiName: string
   ): void {
     if (!this.scene || !this.guardEditWrite('spawnPolygonObstacleFromHistory')) return;
-    if (!Array.isArray(footprintPoints) || footprintPoints.length < 3) return;
+    const fieldFootprint = this.fieldFootprintFromApiPoints(footprintPoints);
+    if (fieldFootprint.length < 3) return;
 
     const startHeight = Number(patch['startHeight'] ?? 0);
     const height = Math.max(0.1, Number(patch['height'] ?? 1));
-    const sceneVerts = this.resolveFootprintSceneVertices(footprintPoints);
+    const sceneVerts = this.resolveFootprintSceneVertices(fieldFootprint);
 
     if (sceneVerts.length < 3) return;
 
@@ -1398,8 +1417,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       footprintSpace: 'scene-world',
     };
 
-    const fieldXs = footprintPoints.map((p) => Number(p.x)).filter((n) => Number.isFinite(n));
-    const fieldZs = footprintPoints.map((p) => Number(p.z)).filter((n) => Number.isFinite(n));
+    const fieldXs = fieldFootprint.map((p) => Number(p.x)).filter((n) => Number.isFinite(n));
+    const fieldZs = fieldFootprint.map((p) => Number(p.z)).filter((n) => Number.isFinite(n));
     const rowX =
       fieldXs.length > 0
         ? this.roundFieldNum((Math.min(...fieldXs) + Math.max(...fieldXs)) / 2)
@@ -1427,7 +1446,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       meshId: mesh.uniqueId,
       ownerMeshId: mesh.uniqueId,
       metadata: {
-        footprintVertices: sceneFootprint.length >= 3 ? sceneFootprint : footprintPoints,
+        footprintVertices: sceneFootprint.length >= 3 ? sceneFootprint : fieldFootprint,
         footprintSpace: 'scene-world',
       },
       objectName: 'building',
@@ -1877,9 +1896,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
               return;
             }
             const taskName = result.taskName.trim();
-            const action: StoreTaskAction =
-              taskName !== this.lastSavedTaskName ? 'storeAsNew' : 'update';
-            void this.saveCurrentTask(action, taskName);
+            void this.saveCurrentTask(this.resolveSaveAction(taskName), taskName);
           });
         return;
       }
@@ -1892,8 +1909,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           return;
         }
         const currentName = this.resolveCurrentTaskName();
-        const action: StoreTaskAction =
-          currentName !== this.lastSavedTaskName ? 'storeAsNew' : 'update';
+        const action = this.resolveSaveAction(currentName);
         if (
           action === 'storeAsNew' &&
           this.isTaskNameTaken(currentName, existingTaskNames)
@@ -2034,6 +2050,17 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.storedTaskId || null;
   }
 
+  /**
+   * create：新建，taskId 必須是空字串。
+   * storeAsNew：把已存在的 task 存成新名稱，必須帶原 taskId。
+   * update：名稱沒變，更新同一筆。
+   */
+  private resolveSaveAction(taskName: string): StoreTaskAction {
+    const existingId = String(this.storedTaskId ?? '').trim();
+    if (!existingId) return 'create';
+    return taskName !== this.lastSavedTaskName ? 'storeAsNew' : 'update';
+  }
+
   async saveCurrentTask(action: StoreTaskAction, taskNameOverride?: string): Promise<void> {
     if (this.isSavingTask) return;
     this.isSavingTask = true;
@@ -2169,27 +2196,74 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const fs = this.fieldSettingsState;
     const mapMeta = this.committedMapMeta;
     if (fs.fieldMapSource === 'gis' && mapMeta?.bbox) {
-      return {
-        type: 'gis',
-        gis: {
-          bbox: {
-            minLat: mapMeta.bbox.south,
-            minLon: mapMeta.bbox.west,
-            maxLat: mapMeta.bbox.north,
-            maxLon: mapMeta.bbox.east,
-          },
-          referencePoint: {
-            lat: mapMeta.centerLatitude,
-            lon: mapMeta.centerLongitude,
-          },
-          provider: 'openstreetmap',
-        },
-      };
+      return { type: 'gis', provider: 'openstreetmap' };
     }
     if (fs.fieldMapSource === 'glb') {
-      return { type: 'glb', glb: { assetId: null, url: null } };
+      return { type: 'glb', assetId: null, url: null };
     }
     return null;
+  }
+
+  /** 畫面上的自訂分區存在 zones，組 payload 時寫進 field.regionalDivision。 */
+  private regionalDivisionFromZones(
+    zoneList: ZoneFieldRow[],
+    pathLossModelId: number
+  ): Array<Record<string, unknown>> {
+    return zoneList.map((zone, idx) => {
+      const x = Number(zone?.x ?? 0) || 0;
+      const y = Number(zone?.y ?? 0) || 0;
+      const length = Number(zone?.length ?? 0) || 0;
+      const width = Number(zone?.width ?? 0) || 0;
+      const rotateAngle = Number(zone?.angle ?? 0) || 0;
+      const zonePathLoss = Number(zone?.pathLossModelId);
+      const modelId =
+        Number.isFinite(zonePathLoss) && zonePathLoss > 0 ? zonePathLoss : pathLossModelId;
+      return {
+        regionId: zone?.seq ?? idx + 1,
+        floorId: 1,
+        color: (zone as { color?: string }).color ?? 'hsl(110, 98%, 21%)',
+        pathLossModel: { id: modelId },
+        shape: {
+          id: 0,
+          radius: 0,
+          rotateAngle,
+          rotateCenter: [x, y],
+          vertices: this.buildRectangleVertices(x, y, length, width, rotateAngle),
+        },
+      };
+    });
+  }
+
+  /** 觀測區域存在 observes，組 payload 時寫進 field.subfieldList。 */
+  private subfieldListFromObserves(rows: ObserveFieldRow[]): Array<Record<string, unknown>> {
+    return rows.map((row, idx) => {
+      const mesh = this.resolveObstacleMeshFromRow(row);
+      let x = Number(row?.x ?? 0) || 0;
+      let y = Number(row?.y ?? 0) || 0;
+      let sizeX = 50;
+      let sizeZ = 50;
+      let rotateAngle = 0;
+      if (mesh) {
+        const bounds = this.getWorldBoundsInfo(mesh);
+        const local = this.sceneWorldToFloorLocalRow(bounds.centerX, bounds.centerZ);
+        x = local.x;
+        y = local.y;
+        sizeX = bounds.sizeX;
+        sizeZ = bounds.sizeZ;
+        rotateAngle = this.degFromRad(mesh.rotation?.y ?? 0);
+      }
+      return {
+        subfieldId: idx + 1,
+        floorId: 1,
+        shape: {
+          id: 0,
+          vertices: this.buildRectangleVertices(x, y, sizeX, sizeZ, rotateAngle),
+          radius: 0,
+          rotateAngle,
+          rotateCenter: [x, y],
+        },
+      };
+    });
   }
 
   /** 組裝 /api/storeTask 用 payload：不帶 mock 假資料，空元件維持空陣列。 */
@@ -2280,18 +2354,24 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const fs = this.fieldSettingsState;
     const regionalRows = snapshot?.regionalDivisions ?? [];
     const subfieldRows = snapshot?.subfields ?? [];
+    const zoneRows = snapshot?.zones ?? [];
+    const observeRows = snapshot?.observes ?? [];
     const regionalDivision =
       regionalRows.length > 0
         ? serializeRegionalDivisionPayloadRows(regionalRows, { fallbackPathLossModelId: pathLossModelId })
-        : Array.isArray(payload.field?.regionalDivision)
-          ? payload.field.regionalDivision
-          : [];
+        : zoneRows.length > 0
+          ? this.regionalDivisionFromZones(zoneRows, pathLossModelId)
+          : Array.isArray(payload.field?.regionalDivision)
+            ? payload.field.regionalDivision
+            : [];
     const subfieldList =
       subfieldRows.length > 0
         ? serializeSubfieldPayloadRows(subfieldRows)
-        : Array.isArray(payload.field?.subfieldList)
-          ? payload.field.subfieldList
-          : [];
+        : observeRows.length > 0
+          ? this.subfieldListFromObserves(observeRows)
+          : Array.isArray(payload.field?.subfieldList)
+            ? payload.field.subfieldList
+            : [];
 
     payload.field = {
       ...(payload.field && typeof payload.field === 'object' ? payload.field : {}),
@@ -2314,8 +2394,46 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (mapSource) {
       payload.mapSource = mapSource;
     }
+    this.attachApiCoordinateContext(payload);
 
     return payload;
+  }
+
+  /** 讓 serializer 用與座標輸入框相同的原點，把相對公尺換成公開 API 座標。 */
+  private attachApiCoordinateContext(payload: any): void {
+    const fs = this.fieldSettingsState;
+    const originLat = Number(fs.gpsOriginLat);
+    const originLon = Number(fs.gpsOriginLon);
+    if (Number.isFinite(originLat) && Number.isFinite(originLon)) {
+      const originAlt = Number(fs.gpsOriginAlt);
+      payload.gpsAnchor = {
+        originLat,
+        originLon,
+        originAlt: Number.isFinite(originAlt) ? originAlt : 0,
+      };
+    }
+    payload.fieldMapSource = fs.fieldMapSource;
+    const bbox = this.committedMapMeta?.bbox;
+    if (fs.fieldMapSource === 'gis' && bbox) {
+      payload.gpsBounds = {
+        latitudeMin: bbox.south,
+        latitudeMax: bbox.north,
+        longitudeMin: bbox.west,
+        longitudeMax: bbox.east,
+      };
+    }
+  }
+
+  private currentGpsAnchor(): GpsAnchor | null {
+    const originLat = Number(this.fieldSettingsState.gpsOriginLat);
+    const originLon = Number(this.fieldSettingsState.gpsOriginLon);
+    if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) return null;
+    const originAlt = Number(this.fieldSettingsState.gpsOriginAlt);
+    return {
+      originLat,
+      originLon,
+      originAlt: Number.isFinite(originAlt) ? originAlt : 0,
+    };
   }
 
   async buildStoreTaskPayloadForSave(): Promise<any> {
@@ -3105,8 +3223,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const isCandidate = sourceType === 'candidate';
     const list = isCandidate
       ? [
-          ...(Array.isArray(input?.bsList?.candidateBs) ? input.bsList.candidateBs : []),
-          ...(Array.isArray(input?.apList?.candidateAp) ? input.apList.candidateAp : []),
+          ...this.candidatePoolRows(input?.bsList?.candidateBs),
+          ...this.candidatePoolRows(input?.apList?.candidateAp),
         ]
       : [
           ...(Array.isArray(input?.bsList?.defaultBs) ? input.bsList.defaultBs : []),
@@ -3114,9 +3232,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         ];
 
     const hit = list.find((r: any) => Number(r?.id ?? r?.ID) === Number(apiId));
-    if (!hit?.position) return null;
+    const rawPos = hit?.position ?? (isCandidate ? hit : null);
+    if (!rawPos) return null;
 
-    const pos = this.historyPositionToFloorRow(hit.position);
+    const pos = this.historyPositionToFloorRow(rawPos);
     const storeKey = isCandidate ? 'candidateBs' : 'existingBs';
     const snap = this.fieldDomainStore.snapshot[storeKey] ?? [];
     const tol = 0.6;
@@ -3149,11 +3268,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const hit = list.find(
       (r: any) =>
-        Number(r?.risId ?? r?.risID ?? r?.id ?? r?.ID) === Number(apiId)
+        Number(r?.risId ?? r?.risID ?? r?.modelId ?? r?.id ?? r?.ID) === Number(apiId)
     );
-    if (!hit?.position) return null;
+    const rawPos = hit?.position ?? (isCandidate ? hit : null);
+    if (!rawPos) return null;
 
-    const pos = this.historyPositionToFloorRow(hit.position);
+    const pos = this.historyPositionToFloorRow(rawPos);
     const storeKey = isCandidate ? 'candidateRis' : 'intelligentPanels';
     const snap = this.fieldDomainStore.snapshot[storeKey] ?? [];
     const tol = 0.6;
@@ -5744,6 +5864,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // =================================
   private __sigRayLineMeshes: Mesh[] = [];
   private __rayTracingLineMeshes: Mesh[] = [];
+  /** 熱力圖之後才畫，但保留建築物深度，射線不會被半透明熱力圖染色。 */
+  private readonly RAY_TRACING_RENDERING_GROUP = 1;
+  /** 射線在螢幕上約維持 2×RAY_TUBE_RADIUS_PX 像素寬，遠看最粗不超過原本的 0.55 m。 */
+  private readonly RAY_TUBE_RADIUS_PX = 1.5;
+  private readonly RAY_TUBE_MIN_RADIUS_M = 0.02;
+  private readonly RAY_TUBE_MAX_RADIUS_M = 0.55;
+  private readonly RAY_TUBE_SEGMENT_M = 8;
+  private rayTubeWidthCameraState: { position: Vector3; screenH: number } | null = null;
 
   // ===== [RIGHT_CLICK_MENU:STATE] =====
   // Purpose: Manage context menu visibility and position
@@ -6466,8 +6594,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const bsPrefix = isWifi ? 'AP' : 'BS';
     const chosen = isWifi ? out?.chosenApList ?? out?.chosenBsList : out?.chosenBsList;
     const chosenDefault: any[] = (isWifi ? chosen?.defaultAp ?? chosen?.defaultBs : chosen?.defaultBs) ?? [];
-    const chosenCandidate: any[] =
-      (isWifi ? chosen?.candidateAp ?? chosen?.candidateBs : chosen?.candidateBs) ?? [];
+    const chosenCandidateRaw = isWifi
+      ? chosen?.candidateAp ?? chosen?.candidateBs
+      : chosen?.candidateBs;
+    const chosenCandidate: any[] = Array.isArray(chosenCandidateRaw)
+      ? chosenCandidateRaw
+      : this.candidatePoolRows(chosenCandidateRaw);
     const inputDefault: any[] = (isWifi ? input?.apList?.defaultAp : input?.bsList?.defaultBs) ?? [];
 
     const toPoints = (rows: any[], prefix: string): ReportOverlayPoint[] =>
@@ -6490,19 +6622,28 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     };
   }
 
+  /** candidateBs / candidateAp 是 `{ position: [] }`，不是基站陣列。 */
+  private candidatePoolRows(pool: unknown): any[] {
+    if (Array.isArray(pool)) return pool;
+    if (pool && typeof pool === 'object' && Array.isArray((pool as { position?: unknown }).position)) {
+      return (pool as { position: any[] }).position;
+    }
+    return [];
+  }
+
   private reportPointFromRow(row: any, prefix: string, idx: number): ReportOverlayPoint | null {
-    const coord = (v: any): any[] | null =>
-      Array.isArray(v) ? v : v && Array.isArray(v.coordinate) ? v.coordinate : null;
-    const pos =
-      coord(row?.position) ??
-      coord(row?.coordinate) ??
-      coord(row?.antenna?.[0]?.position) ??
-      (row && row.x != null ? [row.x, row.y] : null);
-    const x = Number(pos?.[0]);
-    const y = Number(pos?.[1]);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const z = Number(pos?.[2]);
-    const id = row?.ID ?? row?.id ?? row?.bsID ?? row?.risID ?? idx + 1;
+    const anchor = this.currentGpsAnchor();
+    const sources = [row?.position, row?.coordinate, row?.antenna?.[0]?.position, row];
+    let rel: { x: number; y: number; z: number } | null = null;
+    for (const source of sources) {
+      rel = readRelativeMeters(source, anchor);
+      if (rel) break;
+    }
+    if (!rel || !Number.isFinite(rel.x) || !Number.isFinite(rel.y)) return null;
+    const x = rel.x;
+    const y = rel.y;
+    const z = Number(rel?.z);
+    const id = row?.id ?? row?.ID ?? row?.bsID ?? row?.risID ?? idx + 1;
     return { x, y, z: Number.isFinite(z) ? z : 0, label: `${prefix}${id}` };
   }
 
@@ -6523,13 +6664,22 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private collectReportOverlayObstacles(): ReportOverlayObstacle[] {
     const shapes: ReportOverlayObstacle[] = [];
     for (const { row, entity } of this.reportObstacleEntities()) {
-      const [cx, cy] = (entity['position'] as number[]) ?? [Number(row.x), Number(row.y)];
+      const anchor = this.currentGpsAnchor();
+      const rel = readRelativeMeters(entity['position'], anchor);
+      const cx = rel?.x ?? Number(row.x);
+      const cy = rel?.y ?? Number(row.y);
       const sx = Number(row.length) || 0;
       const sy = Number(row.width) || 0;
       const shapeId = Number(entity['shape']);
-      const footprint = entity['footprintPoints'] as Array<{ x: number; z: number }> | undefined;
-      if (shapeId === 4 && Array.isArray(footprint) && footprint.length >= 3) {
-        shapes.push({ kind: 'polygon', points: footprint.map((p) => [Number(p.x), Number(p.z)]) });
+      const footprint = Array.isArray(entity['footprintPoints']) ? entity['footprintPoints'] : [];
+      if (shapeId === 4 && footprint.length >= 3) {
+        shapes.push({
+          kind: 'polygon',
+          points: footprint
+            .map((point) => readRelativePoint2D(point, anchor))
+            .filter((point): point is { x: number; y: number } => !!point)
+            .map((point) => [point.x, point.y] as [number, number]),
+        });
       } else if (shapeId === 1 || shapeId === 2) {
         shapes.push({ kind: 'circle', cx, cy, r: Math.max(sx, sy) / 2 });
       } else if (sx > 0 && sy > 0 && Number.isFinite(cx) && Number.isFinite(cy)) {
@@ -6547,7 +6697,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const shapeLabel: Record<number, string> = { 0: '方塊', 1: '球體', 2: '圓柱', 4: '建物' };
 
     const obstacleRows: ReportCell[][] = this.reportObstacleEntities().map(({ row, entity }, idx) => {
-      const [x, y] = (entity['position'] as number[]) ?? [row.x, row.y];
+      const rel = readRelativeMeters(entity['position'], this.currentGpsAnchor());
+      const x = rel?.x ?? row.x;
+      const y = rel?.y ?? row.y;
       return [
         String(row.seq ?? idx + 1),
         shapeLabel[Number(entity['shape'])] ?? String(row.shape ?? '—'),
@@ -6564,12 +6716,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const ueList: any[] = Array.isArray(result?.input?.ueList) ? result.input.ueList : [];
     const ueRows: ReportCell[][] = ueList.map((ue, idx) => {
-      const pos = Array.isArray(ue?.position)
-        ? ue.position
-        : Array.isArray(ue?.position?.coordinate)
-          ? ue.position.coordinate
-          : [ue?.x, ue?.y, ue?.z];
-      return [String(ue?.ID ?? ue?.id ?? idx + 1), fmt(pos[0]), fmt(pos[1]), fmt(pos[2])];
+      const pos = readRelativeMeters(ue?.position, this.currentGpsAnchor());
+      return [
+        String(ue?.id ?? ue?.ID ?? idx + 1),
+        fmt(pos?.x),
+        fmt(pos?.y),
+        fmt(pos?.z),
+      ];
     });
 
     return { obstacleRows, ueRows };
@@ -6822,6 +6975,310 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       } catch {}
     }
     this.__rayTracingLineMeshes = [];
+    this.rayTubeWidthCameraState = null;
+  }
+
+  /** 射線用的 GPS 原點：場域設定優先，否則用地圖框西南角。 */
+  private resolveRayGpsAnchor(): GpsAnchor | null {
+    const current = this.currentGpsAnchor();
+    if (current) return current;
+
+    const alt = Number(this.fieldSettingsState.gpsOriginAlt);
+    const originAlt = Number.isFinite(alt) ? alt : 0;
+    const bbox = this.committedMapMeta?.bbox;
+    if (bbox && Number.isFinite(bbox.south) && Number.isFinite(bbox.west)) {
+      return { originLat: bbox.south, originLon: bbox.west, originAlt };
+    }
+
+    const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+    const bounds = result?.input?.map?.gpsBounds;
+    const originLat = Number(bounds?.latitudeMin);
+    const originLon = Number(bounds?.longitudeMin);
+    if (Number.isFinite(originLat) && Number.isFinite(originLon)) {
+      return { originLat, originLon, originAlt };
+    }
+    return null;
+  }
+
+  private anchorFromCommittedBBox(): GpsAnchor | null {
+    const bbox = this.committedMapMeta?.bbox;
+    if (!bbox || !Number.isFinite(bbox.south) || !Number.isFinite(bbox.west)) return null;
+    const alt = Number(this.fieldSettingsState.gpsOriginAlt);
+    return {
+      originLat: bbox.south,
+      originLon: bbox.west,
+      originAlt: Number.isFinite(alt) ? alt : 0,
+    };
+  }
+
+  private looksLikeGpsPair(lat: number, lon: number, anchor: GpsAnchor | null): boolean {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+    if (anchor) {
+      return Math.abs(lat - anchor.originLat) < 1.5 && Math.abs(lon - anchor.originLon) < 1.5;
+    }
+    return Math.abs(lon) > 90;
+  }
+
+  private unwrapRtPoint(raw: unknown): unknown {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const obj = raw as Record<string, unknown>;
+    if (
+      obj['latitude'] != null || obj['lat'] != null ||
+      obj['xM'] != null || obj['x'] != null
+    ) {
+      return raw;
+    }
+    if (obj['position'] != null) return this.unwrapRtPoint(obj['position']);
+    if (obj['coordinate'] != null) return obj['coordinate'];
+    return raw;
+  }
+
+  /** 陣列若是經緯度，改成 RtPoint，避免被當成場域公尺畫到地圖外面。 */
+  private normalizeRtPoint(raw: unknown, anchor: GpsAnchor | null): unknown {
+    const point = this.unwrapRtPoint(raw);
+    if (Array.isArray(point)) {
+      const x = Number(point[0]);
+      const y = Number(point[1]);
+      const z = Number(point[2] ?? 0);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return point;
+      const direct = this.looksLikeGpsPair(x, y, anchor);
+      const swapped = !direct && this.looksLikeGpsPair(y, x, anchor);
+      if (direct || swapped) {
+        return {
+          latitude: swapped ? y : x,
+          longitude: swapped ? x : y,
+          zM: Number.isFinite(z) ? z : 0,
+        };
+      }
+      return point;
+    }
+
+    if (!point || typeof point !== 'object') return point;
+    const obj = point as Record<string, unknown>;
+    const latitude = obj['latitude'] ?? obj['lat'];
+    const longitude = obj['longitude'] ?? obj['lon'] ?? obj['lng'];
+    if (latitude == null || longitude == null) return point;
+    return {
+      ...obj,
+      latitude,
+      longitude,
+      zM: obj['zM'] ?? obj['heightM'] ?? obj['z'] ?? obj['alt'] ?? 0,
+    };
+  }
+
+  private rayWorldInFloor(world: { x: number; y: number; z: number }): boolean {
+    const bounds = this.getFloorBoundsForFieldRows();
+    if (!bounds) return true;
+    const slack = Math.max(80, bounds.floorW, bounds.floorD);
+    return (
+      world.x >= bounds.floorMin.x - slack &&
+      world.x <= bounds.floorMax.x + slack &&
+      world.z >= bounds.floorMin.z - slack &&
+      world.z <= bounds.floorMax.z + slack
+    );
+  }
+
+  private rayPointToWorld(raw: unknown, anchor: GpsAnchor | null): { x: number; y: number; z: number } | null {
+    const rel = readRelativeMeters(this.normalizeRtPoint(raw, anchor), anchor);
+    if (!rel) return null;
+    const world = this.floorRowToSceneWorld(rel.x, rel.y, rel.z);
+    if (![world.x, world.y, world.z].every((n) => Number.isFinite(n))) return null;
+    return world;
+  }
+
+  private rtPointsToScene(rawPoints: unknown[], anchor: GpsAnchor | null): Vector3[] {
+    const primary = rawPoints.map((pt) => this.rayPointToWorld(pt, anchor));
+    const fallbackAnchor = this.anchorFromCommittedBBox();
+    const useFallback =
+      !!fallbackAnchor &&
+      (anchor == null ||
+        Math.abs(fallbackAnchor.originLat - anchor.originLat) > 1e-6 ||
+        Math.abs(fallbackAnchor.originLon - anchor.originLon) > 1e-6) &&
+      primary.some((world) => world != null && !this.rayWorldInFloor(world));
+    const chosen = useFallback
+      ? rawPoints.map((pt, index) => {
+          const world = primary[index];
+          if (world && this.rayWorldInFloor(world)) return world;
+          return this.rayPointToWorld(pt, fallbackAnchor) ?? world;
+        })
+      : primary;
+
+    const scenePoints: Vector3[] = [];
+    for (const world of chosen) {
+      if (!world) continue;
+      const next = new Vector3(world.x, world.y + 0.35, world.z);
+      const prev = scenePoints[scenePoints.length - 1];
+      if (prev && Vector3.Distance(prev, next) < 0.05) continue;
+      scenePoints.push(next);
+    }
+    return scenePoints.length >= 2 ? scenePoints : [];
+  }
+
+  private parseRaySegmentColor(raw: unknown, fallback: Color3): Color3 {
+    if (typeof raw !== 'string' || !/^#([0-9a-fA-F]{6})$/.test(raw.trim())) return fallback;
+    return Color3.FromHexString(raw.trim());
+  }
+
+  private looksLikeRtPoint(raw: unknown): boolean {
+    if (Array.isArray(raw)) {
+      return raw.length >= 2 && raw.slice(0, 3).every((n) => Number.isFinite(Number(n)));
+    }
+    if (!raw || typeof raw !== 'object') return false;
+    const obj = raw as Record<string, unknown>;
+    const hasGps = (obj['latitude'] ?? obj['lat']) != null && (obj['longitude'] ?? obj['lon'] ?? obj['lng']) != null;
+    const hasMeters = (obj['xM'] ?? obj['x']) != null && (obj['yM'] ?? obj['y'] ?? obj['z']) != null;
+    return hasGps || hasMeters;
+  }
+
+  /** 在 rayTracing 結果裡找出折線，不限定一定在 paths.items[].points。 */
+  private collectRayPolylines(root: unknown): unknown[][] {
+    const found: unknown[][] = [];
+    const visit = (node: unknown, depth: number): void => {
+      if (depth > 7 || node == null) return;
+      if (Array.isArray(node)) {
+        if (node.length >= 2 && node.every((pt) => this.looksLikeRtPoint(pt))) {
+          found.push(node);
+          return;
+        }
+        node.forEach((child) => visit(child, depth + 1));
+        return;
+      }
+      if (typeof node !== 'object') return;
+      const obj = node as Record<string, unknown>;
+      const start = obj['start'] ?? obj['from'];
+      const end = obj['end'] ?? obj['to'];
+      if (this.looksLikeRtPoint(start) && this.looksLikeRtPoint(end)) {
+        found.push([start, end]);
+      }
+      Object.values(obj).forEach((child) => visit(child, depth + 1));
+    };
+    visit(root, 0);
+    return found;
+  }
+
+  private sceneRadioEndpointPositions(kind: 'antenna' | 'terminal'): Vector3[] {
+    if (!this.scene) return [];
+    const out: Vector3[] = [];
+    for (const mesh of this.scene.meshes) {
+      const meta = (mesh.metadata ?? {}) as { type?: string; ownerMeshUniqueId?: number };
+      if (meta.type !== kind || meta.ownerMeshUniqueId != null) continue;
+      mesh.computeWorldMatrix(true);
+      const pos = mesh.getAbsolutePosition();
+      if (![pos.x, pos.y, pos.z].every((n) => Number.isFinite(n))) continue;
+      out.push(pos.clone());
+    }
+    return out;
+  }
+
+  /** 整條路徑都落在地圖外時，平移到最近的基站，避免射線畫在視野外面。 */
+  private snapRayPathToAntenna(points: Vector3[]): Vector3[] {
+    const antennas = this.sceneRadioEndpointPositions('antenna');
+    if (antennas.length === 0 || points.length < 2) return points;
+    const onField = points.some((pt) => this.rayWorldInFloor(pt));
+    if (onField) return points;
+    const start = points[0];
+    let nearest = antennas[0];
+    let best = Number.POSITIVE_INFINITY;
+    for (const antenna of antennas) {
+      const horizontal = Math.hypot(antenna.x - start.x, antenna.z - start.z);
+      if (horizontal < best) {
+        best = horizontal;
+        nearest = antenna;
+      }
+    }
+    const delta = nearest.subtract(start);
+    return points.map((pt) => pt.add(delta));
+  }
+
+  /** 長線段切成多點，粗細才能沿線隨鏡頭距離漸變。 */
+  private densifyRayPath(points: Vector3[]): Vector3[] {
+    const out: Vector3[] = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1];
+      const to = points[i];
+      const steps = Math.max(1, Math.ceil(Vector3.Distance(from, to) / this.RAY_TUBE_SEGMENT_M));
+      for (let s = 1; s <= steps; s++) {
+        out.push(Vector3.Lerp(from, to, s / steps));
+      }
+    }
+    return out;
+  }
+
+  private rayTubeRadiusFunction(path: Vector3[]): (index: number) => number {
+    const camera = this.scene?.activeCamera;
+    const screenH = Math.max(1, this.engine?.getRenderHeight() ?? 1);
+    const tanHalf = Math.tan((Number((camera as any)?.fov) || 0.8) / 2);
+    const camPos = camera?.globalPosition ?? null;
+    return (index: number) => {
+      if (!camPos) return this.RAY_TUBE_MAX_RADIUS_M;
+      const dist = Vector3.Distance(camPos, path[index] ?? path[0]);
+      const worldPerPx = (2 * dist * tanHalf) / screenH;
+      return Math.min(
+        this.RAY_TUBE_MAX_RADIUS_M,
+        Math.max(this.RAY_TUBE_MIN_RADIUS_M, worldPerPx * this.RAY_TUBE_RADIUS_PX)
+      );
+    };
+  }
+
+  private updateRayTubeWidths(): void {
+    if (this.__rayTracingLineMeshes.length === 0) return;
+    const camera = this.scene?.activeCamera;
+    if (!camera || !this.engine) return;
+    const camPos = camera.globalPosition;
+    const screenH = this.engine.getRenderHeight();
+    const last = this.rayTubeWidthCameraState;
+    if (
+      last &&
+      last.screenH === screenH &&
+      Vector3.Distance(last.position, camPos) < 0.3
+    ) {
+      return;
+    }
+    this.rayTubeWidthCameraState = { position: camPos.clone(), screenH };
+
+    for (const tube of this.__rayTracingLineMeshes) {
+      const path = (tube.metadata as { rayPath?: Vector3[] } | null)?.rayPath;
+      if (!path || tube.isDisposed()) continue;
+      MeshBuilder.CreateTube(tube.name, {
+        path,
+        radiusFunction: this.rayTubeRadiusFunction(path),
+        tessellation: 6,
+        cap: Mesh.CAP_ALL,
+        instance: tube,
+      });
+    }
+  }
+
+  private addRayTracingPolyline(name: string, points: Vector3[], color: Color3): void {
+    const scene = this.scene;
+    if (!scene || points.length < 2) return;
+    const path = this.densifyRayPath(this.snapRayPathToAntenna(points));
+    try {
+      const tube = MeshBuilder.CreateTube(
+        name,
+        {
+          path,
+          radiusFunction: this.rayTubeRadiusFunction(path),
+          tessellation: 6,
+          cap: Mesh.CAP_ALL,
+          updatable: true,
+        },
+        scene
+      );
+      tube.metadata = { ...(tube.metadata ?? {}), rayPath: path };
+      const mat = new StandardMaterial(`${name}_mat`, scene);
+      mat.emissiveColor = color;
+      mat.diffuseColor = color;
+      mat.disableLighting = true;
+      tube.material = mat;
+      tube.isPickable = false;
+      tube.renderingGroupId = this.RAY_TRACING_RENDERING_GROUP;
+      scene.setRenderingAutoClearDepthStencil(this.RAY_TRACING_RENDERING_GROUP, false, false, false);
+      this.__rayTracingLineMeshes.push(tube);
+    } catch (err) {
+      console.warn('[RayTracing][render path failed]', { name, err });
+    }
   }
 
   private renderRayTracingPathsFromResult(): void {
@@ -6831,56 +7288,67 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.clearRayTracingPathMeshes();
 
     const rt = getRayTracingOutput(this.lastCompleteCalcResult ?? this.completeCalcResult);
-    const paths = rt?.['paths'];
-    if (!paths || typeof paths !== 'object') return;
-
-    const pathObj = paths as Record<string, unknown>;
-    const items = Array.isArray(pathObj['items']) ? pathObj['items'] : [];
-    if (items.length === 0) return;
-
-    const rayColor = new Color3(0.2, 0.75, 1);
-    let renderedCount = 0;
-    items.forEach((raw, itemIdx) => {
-      if (!raw || typeof raw !== 'object') return;
-      const item = raw as Record<string, unknown>;
-      const polylines = extractRayTracingItemPaths([item]);
-      const apiPoints = polylines[0];
-      if (!apiPoints || apiPoints.length < 2) return;
-
-      const scenePoints = apiPoints
-        .map((pt) => this.toHistoryScenePoint(pt))
-        .filter((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z));
-      if (scenePoints.length < 2) return;
-
-      const pathIndex = Number(item['pathIndex'] ?? itemIdx);
-
-      try {
-        const line = CreateGreasedLine(
-          `ray_tracing_path_${pathIndex}_${itemIdx}`,
-          { points: scenePoints },
-          scene as any
-        ) as Mesh;
-        const grlMat = (line as any).greasedLineMaterial;
-        if (grlMat) {
-          grlMat.width = 0.35;
-          grlMat.setColor(rayColor);
-        }
-        this.__rayTracingLineMeshes.push(line);
-        renderedCount++;
-      } catch (err) {
-        console.warn('[RayTracing][render path failed]', { itemIdx, pathIndex, err });
-      }
-    });
-
-    if (renderedCount === 0) {
-      console.warn('[RayTracing][paths] no valid items.points polylines');
+    if (!rt) {
+      const result = this.lastCompleteCalcResult ?? this.completeCalcResult;
+      console.warn('[RayTracing][render] no output.rayTracing', {
+        resultKeys: result ? Object.keys(result) : null,
+        outputKeys: result?.output ? Object.keys(result.output) : null,
+      });
       return;
     }
 
-    const sampleItem = items[0] as Record<string, unknown> | undefined;
-    const samplePoints = sampleItem ? extractRayTracingItemPaths([sampleItem])[0] : null;
+    const anchor = this.resolveRayGpsAnchor();
+    const rayColor = new Color3(0.15, 0.95, 1);
+    const paths = rt['paths'];
+    const pathObj = paths && typeof paths === 'object' && !Array.isArray(paths)
+      ? (paths as Record<string, unknown>)
+      : {};
+    const items = Array.isArray(pathObj['items'])
+      ? pathObj['items']
+      : Array.isArray(paths)
+        ? paths
+        : [];
+    const fromItems = items.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object') return [];
+      const pts = (raw as Record<string, unknown>)['points'];
+      return Array.isArray(pts) && pts.length >= 2 ? [pts] : [];
+    });
+    const segments = Array.isArray(pathObj['segments']) ? pathObj['segments'] : [];
+    const fromSegments = segments.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object') return [];
+      const seg = raw as Record<string, unknown>;
+      const start = seg['start'] ?? seg['from'];
+      const end = seg['end'] ?? seg['to'];
+      return this.looksLikeRtPoint(start) && this.looksLikeRtPoint(end) ? [[start, end]] : [];
+    });
+    const polylines = fromItems.length > 0
+      ? fromItems
+      : fromSegments.length > 0
+        ? fromSegments
+        : this.collectRayPolylines(paths ?? rt);
+    let renderedCount = 0;
 
-      }
+    polylines.forEach((apiPoints, index) => {
+      const scenePoints = this.rtPointsToScene(apiPoints, anchor);
+      if (scenePoints.length < 2) return;
+      const color = this.parseRaySegmentColor(
+        (apiPoints as unknown as { color?: unknown }).color,
+        rayColor
+      );
+      this.addRayTracingPolyline(`ray_tracing_path_${index}`, scenePoints, color);
+      renderedCount++;
+    });
+
+    if (renderedCount === 0) {
+      console.warn('[RayTracing][render] no drawable paths', {
+        pathKeys: Object.keys(pathObj),
+        itemCount: items.length,
+        segmentCount: segments.length,
+        anchor,
+        sample: polylines[0]?.[0] ?? null,
+      });
+    }
+  }
 
   private async rerenderHeatmapByCurrentControlsAndSyncBanner(): Promise<void> {
     await this.requestHeatmapRerender('mode');
@@ -8241,9 +8709,27 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   // -------------------- Spawn defaults (Phase 4/5) --------------------
   // 先 hardcode，之後再參數化
   private readonly DEFAULT_ANTENNA_HEIGHT_M = 5;   // 你可調：6~15；GLB 天線 spawnAntennaAt 依此縮到目標高度
-  /** 程序化標準天線（spawnStandardAntennaProceduralAt）整體視覺縮放；buildOutdoorStandardAntennaModel 為 1:1 幾何時用此放大 */
-  private readonly STANDARD_ANTENNA_VISUAL_SCALE = 2.0;
-  private readonly DEFAULT_TERMINAL_HEIGHT_M = 4; // 手機/終端高度只是示意
+  /** 程序化 5G 基站從桿底到灰色機體頂端的高度（不含頂部細天線）。 */
+  private readonly STANDARD_ANTENNA_TARGET_HEIGHT_M = 2.0;
+  private readonly WIFI_AP_HEIGHT_M = 0.6;
+  /** 手機原型約 0.15 m，放大到看得出形狀，仍明顯小於基站。 */
+  private readonly DEFAULT_TERMINAL_HEIGHT_M = 0.5;
+  /** 反射面板長邊（模型 6×4 比例）。 */
+  private readonly RIS_PANEL_WIDTH_M = 1.2;
+  private readonly RIS_PANEL_MODEL_WIDTH = 6;
+
+  /**
+   * 遠看時基站／RIS／手機會按同一倍率一起放大，讓 2 m 的參考尺寸至少佔
+   * MODEL_VISIBLE_MIN_PX 像素；靠近時回到實際比例。三者之間的比例不變。
+   */
+  private readonly MODEL_VISIBLE_REF_M = 2;
+  private readonly MODEL_VISIBLE_MIN_PX = 44;
+  private readonly MODEL_VISIBLE_MAX_FACTOR = 12;
+  private readonly MODEL_VISIBLE_CATEGORIES = new Set<RegistryCategory>([
+    'existingBs',
+    'intelligentPanel',
+    'ue',
+  ]);
 
   // 角度校正（若模型倒下，常見是 X 軸 +90°）
   // 若你調完發現反而更怪，把 X 改回 0 即可
@@ -10550,6 +11036,10 @@ private __antennaPlaceableSeq = 0;
     if (!this.scene) {
       this.scene = new Scene(this.engine);
       this.scene.clearColor = new Color4(0, 0, 0, 1);
+      this.scene.onBeforeRenderObservable.add(() => {
+        this.applyModelVisibilityScale();
+        this.updateRayTubeWidths();
+      });
 
       this.ensureHighlightLayer();
 
@@ -10730,7 +11220,8 @@ private __antennaPlaceableSeq = 0;
       ownerUniqueId,
       antennaNo: this.antennaNoSeq++,
       title: title ?? '基站',
-      worldOffsetY: 0.5,
+      positionText: '',
+      worldOffsetY: 0,
       anchorWorldX: 0,
       anchorWorldY: 0,
       anchorWorldZ: 0,
@@ -10739,7 +11230,7 @@ private __antennaPlaceableSeq = 0;
       screenX: null,
       screenY: null,
       cardOffsetPxX: 0,
-      cardOffsetPxY: -16,
+      cardOffsetPxY: 0,
       stemHeightPx: null,
       isHovered: false,
       visible: false,
@@ -10768,6 +11259,50 @@ private __antennaPlaceableSeq = 0;
     const bi = node.getBoundingInfo?.();
     if (!bi) return null;
     return bi.boundingBox.maximumWorld.y;
+  }
+
+  /** 標籤錨在模型包圍盒上緣中心，讓卡片貼住基站本體。 */
+  private getAntennaLabelAnchor(owner: Mesh): Vector3 {
+    owner.computeWorldMatrix(true);
+    const hv = owner.getHierarchyBoundingVectors?.(true);
+    const min = hv?.min;
+    const max = hv?.max;
+    if (
+      min &&
+      max &&
+      Number.isFinite(min.x) &&
+      Number.isFinite(max.x) &&
+      Number.isFinite(max.y) &&
+      Number.isFinite(min.z) &&
+      Number.isFinite(max.z)
+    ) {
+      return new Vector3((min.x + max.x) * 0.5, max.y, (min.z + max.z) * 0.5);
+    }
+    const abs = owner.getAbsolutePosition();
+    return new Vector3(abs.x, abs.y, abs.z);
+  }
+
+  /** 名稱對齊場域設定「基站N」，座標與場域面板同一套地板相對位置。 */
+  private refreshAntennaHoverLabel(vm: AntennaLabelVM, owner: Mesh): void {
+    const rowId =
+      String((owner as any)?.metadata?.fieldRowId ?? '').trim() ||
+      this.getFieldRowIdFromSceneNode(owner) ||
+      this.findRegistryEntryByOwnerUniqueId(owner.uniqueId)?.rowId ||
+      '';
+    const row = rowId
+      ? (this.fieldDomainStore.snapshot.existingBs ?? []).find((item) => item.id === rowId) ?? null
+      : null;
+
+    if (row && Number.isFinite(Number(row.seq))) {
+      vm.title = `基站${row.seq}`;
+    }
+
+    const abs = owner.getAbsolutePosition?.() ?? owner.position;
+    const local = this.sceneWorldToFloorLocalRow(abs.x, abs.z);
+    const x = this.roundCoord(local.x, 2);
+    const y = this.roundCoord(local.y, 2);
+    const z = this.roundCoord(Number(abs.y) || 0, 2);
+    vm.positionText = `X ${x.toFixed(2)}  Y ${y.toFixed(2)}  Z ${z.toFixed(2)} 公尺`;
   }
 
   private updateAntennaLabelScreenPositions(): void {
@@ -10799,12 +11334,10 @@ private __antennaPlaceableSeq = 0;
         continue;
       }
 
-      const anchorMesh = owner.getChildMeshes?.(false)?.find((m: any) => m?.metadata?.anchorRole === 'antennaTop') ?? null;
-      const anchorNode = anchorMesh ?? owner;
-      anchorNode.computeWorldMatrix?.(true);
+      this.refreshAntennaHoverLabel(vm, owner);
 
-      const abs = anchorNode.getAbsolutePosition();
-      const anchorWorld = new Vector3(abs.x, abs.y + vm.worldOffsetY, abs.z);
+      const anchor = this.getAntennaLabelAnchor(owner);
+      const anchorWorld = new Vector3(anchor.x, anchor.y + vm.worldOffsetY, anchor.z);
       vm.anchorWorldX = anchorWorld.x;
       vm.anchorWorldY = anchorWorld.y;
       vm.anchorWorldZ = anchorWorld.z;
@@ -12573,7 +13106,15 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
         this.debugFieldStore('ExistingBs-Antenna');
   }
 
-  private spawnStandardAntennaProceduralAt(point: Vector3, placedOn: 'ground' | 'building'): void {
+  /**
+   * @param keepPointHeight true：point.y 已是機體高度（歷史還原）；
+   *   false：point 是點到的地面／屋頂，機體放在桿頂。
+   */
+  private spawnStandardAntennaProceduralAt(
+    point: Vector3,
+    placedOn: 'ground' | 'building',
+    keepPointHeight = false
+  ): void {
     if (!this.guardEditWrite('spawnStandardAntennaProceduralAt')) return;
     if (!this.scene) return;
 
@@ -12691,25 +13232,34 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       }
           }
 
-    let minY = Infinity;
-    let maxY = -Infinity;
+    let poleBottomY = Infinity;
+    let bodyBottomY = Infinity;
+    let bodyTopY = -Infinity;
     for (const cm of childMeshes) {
       cm.computeWorldMatrix(true);
       const bb = cm.getBoundingInfo().boundingBox;
-      minY = Math.min(minY, bb.minimumWorld.y);
-      maxY = Math.max(maxY, bb.maximumWorld.y);
+      const role = (cm as any)?.metadata?.role;
+      poleBottomY = Math.min(poleBottomY, bb.minimumWorld.y);
+      if (role === 'pole') continue;
+      bodyBottomY = Math.min(bodyBottomY, bb.minimumWorld.y);
+      if (role !== 'rod') bodyTopY = Math.max(bodyTopY, bb.maximumWorld.y);
     }
 
-    const scale = this.STANDARD_ANTENNA_VISUAL_SCALE;
+    // 原點移到灰色機體底部：row.z 即機體高度，設 0 時機體貼地、桿子沉到地面下。
+    let poleLength = 0;
+    let scale = 1;
+    if (Number.isFinite(poleBottomY) && Number.isFinite(bodyBottomY) && Number.isFinite(bodyTopY)) {
+      const originShift = owner.position.y - bodyBottomY;
+      for (const child of owner.getChildren()) {
+        if (child instanceof TransformNode) child.position.y += originShift;
+      }
+      poleLength = bodyBottomY - poleBottomY;
+      const bodyHeight = bodyTopY - poleBottomY;
+      if (bodyHeight > 1e-6) scale = this.STANDARD_ANTENNA_TARGET_HEIGHT_M / bodyHeight;
+    }
     owner.scaling = new Vector3(scale, scale, scale);
-
-    minY = Infinity;
-    for (const cm of childMeshes) {
-      cm.computeWorldMatrix(true);
-      const bb = cm.getBoundingInfo().boundingBox;
-      minY = Math.min(minY, bb.minimumWorld.y);
-    }
-    owner.position.y += ((point.y ?? owner.position.y) - minY);
+    owner.metadata.visualBaseScale = scale;
+    owner.position.y = (point.y ?? 0) + (keepPointHeight ? 0 : poleLength * scale);
     this.clampOwnerPositionToFloorBounds(owner);
 
     // ===== Store Integration =====
@@ -12796,6 +13346,55 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     if (!this.guardEditWrite('spawnRisPlaceableMarkerAt')) return;
     // Blue
     this.spawnPlaceablePinMarkerAt('ris_placeable', new Color3(0.12, 0.53, 0.95), point, placedOn);
+  }
+
+  /** 讓 owner 原點落在模型底部：row.z 即模型底部高度，放大時往上長、不會陷進地面。 */
+  private moveOwnerOriginToModelBottom(owner: TransformNode, meshes: AbstractMesh[]): void {
+    owner.computeWorldMatrix(true);
+    let minY = Infinity;
+    for (const mesh of meshes) {
+      if (mesh === owner) continue;
+      mesh.computeWorldMatrix(true);
+      minY = Math.min(minY, mesh.getBoundingInfo().boundingBox.minimumWorld.y);
+    }
+    if (!Number.isFinite(minY)) return;
+    const delta = owner.getAbsolutePosition().y - minY;
+    if (Math.abs(delta) < 1e-6) return;
+    for (const child of owner.getChildren()) {
+      if (!(child instanceof TransformNode)) continue;
+      child.computeWorldMatrix(true);
+      child.setAbsolutePosition(child.getAbsolutePosition().add(new Vector3(0, delta, 0)));
+    }
+  }
+
+  private applyModelVisibilityScale(): void {
+    const scene = this.scene;
+    const camera = scene?.activeCamera;
+    if (!scene || !camera || !this.engine) return;
+    const fov = Number((camera as any).fov) || 0.8;
+    const screenH = Math.max(1, this.engine.getRenderHeight());
+    const tanHalf = Math.tan(fov / 2);
+    const camPos = camera.globalPosition;
+
+    for (const entry of this.sceneObjectRegistry.values()) {
+      if (!this.MODEL_VISIBLE_CATEGORIES.has(entry.category)) continue;
+      const owner = entry.ownerNode as TransformNode;
+      if (!owner || owner.isDisposed()) continue;
+      const meta = (owner.metadata ??= {});
+      const base = Number(meta.visualBaseScale);
+      if (!Number.isFinite(base) || base <= 0) continue;
+
+      const dist = Math.max(0.01, Vector3.Distance(camPos, owner.getAbsolutePosition()));
+      const refPx = (this.MODEL_VISIBLE_REF_M * screenH) / (2 * dist * tanHalf);
+      const factor = Math.min(
+        this.MODEL_VISIBLE_MAX_FACTOR,
+        Math.max(1, this.MODEL_VISIBLE_MIN_PX / refPx)
+      );
+      const target = base * factor;
+      if (Math.abs(owner.scaling.x - target) > target * 1e-3) {
+        owner.scaling.setAll(target);
+      }
+    }
   }
 
   private buildOutdoorStandardAntennaModel(parent: TransformNode, ownerUniqueId: number): void {
@@ -12897,17 +13496,12 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     }
 
     const height = Math.max(0.001, maxY - minY);
-    const wifiDefaultHeightM = 2;
-    const s = wifiDefaultHeightM / height;
+    const s = this.WIFI_AP_HEIGHT_M / height;
     owner.scaling = new Vector3(s, s, s);
+    (owner as any).metadata.visualBaseScale = s;
 
-    minY = Infinity;
-    for (const cm of childMeshes) {
-      cm.computeWorldMatrix(true);
-      const bb = cm.getBoundingInfo().boundingBox;
-      minY = Math.min(minY, bb.minimumWorld.y);
-    }
-    owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.moveOwnerOriginToModelBottom(owner, childMeshes);
+    owner.position.y = point.y ?? owner.position.y;
     this.clampOwnerPositionToFloorBounds(owner);
 
     const scenePos = {
@@ -13105,15 +13699,10 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const height = Math.max(0.001, maxY - minY);
     const s = this.DEFAULT_TERMINAL_HEIGHT_M / height;
     owner.scaling = new Vector3(s, s, s);
+    (owner as any).metadata.visualBaseScale = s;
 
-    // Recompute after scaling to align base to surface point.y
-    minY = Infinity;
-    for (const cm of meshes) {
-      cm.computeWorldMatrix(true);
-      const bb = cm.getBoundingInfo().boundingBox;
-      minY = Math.min(minY, bb.minimumWorld.y);
-    }
-    owner.position.y += ((point.y ?? owner.position.y) - minY);
+    this.moveOwnerOriginToModelBottom(owner, meshes);
+    owner.position.y = point.y ?? owner.position.y;
     this.clampOwnerPositionToFloorBounds(owner);
 
     // ===== Store Integration =====
@@ -15019,18 +15608,12 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
         meshName.includes(`ris_panel_${timestamp}`.toLowerCase())
       );
     });
-    let minY = Infinity;
-    
-    for (const m of childMeshes) {
-      m.computeWorldMatrix(true);
-      const bb = m.getBoundingInfo().boundingBox;
-      minY = Math.min(minY, bb.minimumWorld.y);
-    }
-    
-    if (minY !== Infinity) {
-      owner.position.y += (point.y ?? owner.position.y) - minY;
-    }
-    
+    const risScale = this.RIS_PANEL_WIDTH_M / this.RIS_PANEL_MODEL_WIDTH;
+    owner.scaling.setAll(risScale);
+    owner.metadata.visualBaseScale = risScale;
+    this.moveOwnerOriginToModelBottom(owner, owner.getChildMeshes(false));
+    owner.position.y = point.y ?? owner.position.y;
+
     // ===== Store Integration =====
     const scenePos = {
       x: owner.position.x,
@@ -15081,13 +15664,6 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       'spawnRISAt'
     );
 
-    // ✅ ✅ ✅ 就加在這裡（最尾端）
-    for (const m of owner.getChildMeshes(false)) {
-      m.scaling.set(1, 1, 1);
-    }
-
-    owner.scaling.set(0.5, 0.5, 0.5); // ← 你調大小的地方
-    
     this.debugFieldStore('IntelligentPanel-RIS');
     
       }
@@ -15371,9 +15947,9 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
   }
 
   private findBuildingObstacleRowIdFromHistory(obstacle: any): string | null {
-    const pos = Array.isArray(obstacle?.position) ? obstacle.position : [];
-    const px = Number(pos[0] ?? NaN);
-    const py = Number(pos[1] ?? NaN);
+    const rel = readRelativeMeters(obstacle?.position, this.currentGpsAnchor());
+    const px = Number(rel?.x ?? NaN);
+    const py = Number(rel?.y ?? NaN);
     if (!Number.isFinite(px) || !Number.isFinite(py)) {
       return null;
     }
@@ -18582,6 +19158,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.heatmapPlane.renderingGroupId = 0;
     if (this.heatmapMat) {
       this.heatmapMat.zOffset = 1;
+      this.heatmapMat.disableDepthWrite = true;
     }
 
     // [HEATMAP_PLANE_META] — verify plane bounding box aligns with floor bounding box
@@ -21486,18 +22063,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   private buildDraftFromHistoryDetail(detail: any): { meta: any | null; committed: CommittedMapData | null } {
     const input = detail?.input ?? {};
     const map = input?.map ?? {};
-    const mapSource = map?.mapSource ?? {};
-    const bbox = mapSource?.gis?.bbox ?? {};
-    const minLat = Number(bbox?.minLat);
-    const minLon = Number(bbox?.minLon);
-    const maxLat = Number(bbox?.maxLat);
-    const maxLon = Number(bbox?.maxLon);
-
-    const hasBbox =
-      Number.isFinite(minLat) &&
-      Number.isFinite(minLon) &&
-      Number.isFinite(maxLat) &&
-      Number.isFinite(maxLon);
+    const mapKind = readHistoryMapKind(map);
+    const geoBBox = readHistoryGeoBBox(map);
+    const boundsSize = fieldSizeFromGpsBounds(map?.gpsBounds);
 
     const floorInfo0 = Array.isArray(map?.floorInfo) ? map.floorInfo[0] : null;
     const floorHeight = Number(floorInfo0?.floorHeight);
@@ -21526,12 +22094,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
     const meta = {
       projectName,
-      fieldMapSource: mapSource?.type === 'glb' ? 'glb' : 'gis',
+      fieldMapSource: mapKind === 'glb' ? 'glb' : 'gis',
       networkType,
       band,
       fieldSize: {
-        length: Number(map?.length ?? 0) || 0,
-        width: Number(map?.width ?? 0) || 0,
+        length: Number(map?.length ?? boundsSize?.length ?? 0) || 0,
+        width: Number(map?.width ?? boundsSize?.width ?? 0) || 0,
         height: Number.isFinite(floorHeight) && floorHeight > 0 ? floorHeight : 3.5,
       },
       heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
@@ -21541,17 +22109,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       sinrThreshold: Number(input?.field?.threshold?.sinr),
     };
 
-    const committed = hasBbox
+    const committed = geoBBox
       ? {
           provider: 'osm',
           zoom: 17,
           committedAtISO: new Date().toISOString(),
-          bbox: {
-            south: minLat,
-            west: minLon,
-            north: maxLat,
-            east: maxLon,
-          },
+          bbox: geoBBox,
         } as CommittedMapData
       : null;
 
@@ -21559,12 +22122,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private toHistoryScenePoint(rawPosition: any): Vector3 {
-    const x = Number(Array.isArray(rawPosition) ? rawPosition[0] : rawPosition?.x);
-    const y = Number(Array.isArray(rawPosition) ? rawPosition[1] : rawPosition?.y);
-    const z = Number(Array.isArray(rawPosition) ? rawPosition[2] : rawPosition?.z);
-    const rowX = Number.isFinite(x) ? x : 0;
-    const rowY = Number.isFinite(y) ? y : 0;
-    const rowZ = Number.isFinite(z) ? z : 0;
+    const rel = readRelativeMeters(rawPosition, this.currentGpsAnchor());
+    const rowX = rel?.x ?? 0;
+    const rowY = rel?.y ?? 0;
+    const rowZ = rel?.z ?? 0;
     const world = this.floorRowToSceneWorld(rowX, rowY, rowZ);
     return new Vector3(world.x, world.y, world.z);
   }
@@ -21600,7 +22161,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return;
     }
 
-    this.spawnStandardAntennaProceduralAt(point, placedOn);
+    this.spawnStandardAntennaProceduralAt(point, placedOn, true);
   }
 
   private pickAddedRowId<T extends { id: string }>(beforeIds: Set<string>, rows: T[]): string | null {
@@ -21614,21 +22175,17 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private normalizeApiRegionVertices(shape: any): [number, number][] {
     const vertices = Array.isArray(shape?.vertices) ? shape.vertices : [];
+    const anchor = this.currentGpsAnchor();
     return vertices
-      .filter((p: any) => Array.isArray(p) && p.length >= 2)
-      .map((p: any) => [Number(p[0] ?? 0), Number(p[1] ?? 0)] as [number, number])
-      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+      .map((point: unknown) => readRelativePoint2D(point, anchor))
+      .filter((point): point is { x: number; y: number } => !!point)
+      .map((point) => [point.x, point.y] as [number, number]);
   }
 
   private centerFromApiRegion(shape: any, vertices: [number, number][]): [number, number] {
-    const rc = shape?.rotateCenter;
-    if (
-      Array.isArray(rc) &&
-      rc.length >= 2 &&
-      Number.isFinite(Number(rc[0])) &&
-      Number.isFinite(Number(rc[1]))
-    ) {
-      return [Number(rc[0]), Number(rc[1])];
+    const center = readRelativePoint2D(shape?.rotateCenter, this.currentGpsAnchor());
+    if (center) {
+      return [center.x, center.y];
     }
     if (!vertices.length) return [0, 0];
     const xs = vertices.map((p) => p[0]);
@@ -21981,7 +22538,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       await this.spawnRISAt(fieldPos.world, 'ground');
       const addedId = this.pickAddedRowId(before, this.fieldDomainStore.snapshot?.intelligentPanels ?? []);
       if (addedId) {
-        const risId = Number(ris?.risId ?? ris?.risID ?? 0) || 0;
+        const risId = Number(ris?.modelId ?? ris?.risId ?? ris?.risID ?? 0) || 0;
         const profileId = Number(ris?.profileId ?? ris?.profileID ?? 0) || 0;
         this.fieldDomainStore.updateIntelligentPanel(addedId, {
           x: fieldPos.x,
@@ -22006,9 +22563,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const materialName = this.resolveHistoryObstacleMaterialName(materialId);
       const apiName = String(obstacle?.name ?? '').trim();
       const shapeNum = Number(obstacle?.shape ?? 0);
-      const footprintPoints = Array.isArray(obstacle?.footprintPoints)
-        ? obstacle.footprintPoints
-        : [];
+      const footprintPoints = this.fieldFootprintFromApiPoints(
+        Array.isArray(obstacle?.footprintPoints) ? obstacle.footprintPoints : []
+      );
       const patch = {
         x: fieldPos.x,
         y: fieldPos.y,
@@ -22958,6 +23515,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       if (mapSource) {
         demoPayload.mapSource = mapSource;
       }
+      this.attachApiCoordinateContext(demoPayload);
       if (typeof bfSim.rsrpThreshold === 'number') {
         demoPayload.rsrpThreshold = bfSim.rsrpThreshold;
       }

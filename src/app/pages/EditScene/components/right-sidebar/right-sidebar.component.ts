@@ -479,10 +479,20 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   readonly objectExistingTerminalRawRows = computed<any[]>(() => {
     const input = this.objectInput();
+    const ueList = Array.isArray(input?.ueList) ? input.ueList : [];
+    if (ueList.length) {
+      return ueList.map((ue: any, index: number) => ({
+        id: this.pickNumericId(ue, index),
+        title: `終端 ${this.pickNumericId(ue, index)}`,
+        coordinate: ue?.position,
+        signalQuality: null,
+        signalStrength: null,
+      }));
+    }
+
     const parsed = this.parsePipeCoordinateText(input?.ueCoordinate);
     if (!parsed.length) return [];
 
-    // per-UE signal data not available from backend yet
     return parsed.map((p) => ({
       id: p.id,
       title: `終端 ${p.id}`,
@@ -843,13 +853,25 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   private resolveRisPositionParts(row: any): { x: string; y: string; z: string } {
-    const pos = row?.position ?? row?.coordinate;
+    const pos = row?.position ?? row?.coordinate ?? row;
     if (Array.isArray(pos) && pos.length >= 3) {
       return {
         x: this.safeText(pos[0]),
         y: this.safeText(pos[1]),
         z: this.safeText(pos[2]),
       };
+    }
+    if (pos && typeof pos === 'object') {
+      const x = pos.xM ?? pos.latitude ?? pos.x;
+      const y = pos.yM ?? pos.longitude ?? pos.y ?? pos.z;
+      const z = pos.heightM ?? pos.zM ?? pos.z;
+      if (x != null || y != null || z != null) {
+        return {
+          x: this.safeText(x),
+          y: this.safeText(y),
+          z: this.safeText(z),
+        };
+      }
     }
     return {
       x: this.safeText(row?.x),
@@ -1657,7 +1679,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return fallbackIndex !== undefined ? fallbackIndex + 1 : 1;
   }
 
-  /** [x,y,z] 或 { coordinate: [x,y,z] } → "(x, y, z)"；其餘可讀字串則原樣；否則 "—" */
+  /** 陣列、`{coordinate}`、`{xM,yM,heightM}` 或 GPS `{latitude,longitude,heightM}`。 */
   private formatCoordinateText(value: any): string {
     if (value === null || value === undefined) return '—';
     if (Array.isArray(value) && value.length >= 3) {
@@ -1671,6 +1693,14 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     }
     if (typeof value === 'object' && value !== null && 'coordinate' in value) {
       return this.formatCoordinateText((value as { coordinate: unknown }).coordinate);
+    }
+    if (typeof value === 'object' && value !== null) {
+      const x = this.asFiniteNumber(value.xM ?? value.latitude);
+      const y = this.asFiniteNumber(value.yM ?? value.longitude);
+      const z = this.asFiniteNumber(value.heightM ?? value.zM);
+      if (x !== null && y !== null && z !== null) {
+        return `(${x}, ${y}, ${z})`;
+      }
     }
     if (typeof value === 'string') {
       const t = value.trim();
