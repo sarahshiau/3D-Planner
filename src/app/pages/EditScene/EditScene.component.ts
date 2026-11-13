@@ -69,7 +69,8 @@ import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
-import { anchorFromFieldCenter, GpsAnchor, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
+import { anchorFromFieldCenter, GpsAnchor, relativeToGps, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
+import { CoordInputMode } from 'src/app/components/coord-input/coord-input.component';
 import {
   fieldSizeFromGpsBounds,
   readHistoryGeoBBox,
@@ -1957,6 +1958,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!trimmed) return;
     this.fieldSettingsState.projectName = trimmed;
     this.sceneName = trimmed;
+    this.restoreCoordInputMode();
   }
 
   private parseTaskIdFromStoreResponse(resp: { body?: string | null }): string | null {
@@ -8620,6 +8622,9 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   /** 使用者手動改過座標原點緯經度後，不再被地圖框選覆寫。 */
   private gpsOriginCustomized = false;
 
+  /** 座標輸入與結果頁 hover 共用。相對座標顯示 x,y,z；GPS 顯示緯度、經度、海拔。 */
+  coordInputMode: CoordInputMode = 'relative';
+
   /** 已確認的網路種類（切換需確認清除基站時可還原） */
   private committedNetworkType: ProjectNetworkType = '5G';
   private committedFiveGBand = '';
@@ -14058,6 +14063,52 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     return [this.roundFieldNum(rawX), this.roundFieldNum(rawY), this.roundFieldNum(startHeight)];
   }
 
+  setCoordInputMode(mode: CoordInputMode): void {
+    this.coordInputMode = mode === 'gps' ? 'gps' : 'relative';
+    try {
+      sessionStorage.setItem(this.coordInputModeStorageKey(), this.coordInputMode);
+    } catch {
+      // sessionStorage 不可用時，本次停留在元件狀態即可。
+    }
+  }
+
+  private coordInputModeStorageKey(): string {
+    const name = String(this.fieldSettingsState.projectName || this.sceneName || '').trim();
+    return name ? `planner-coord-mode:${name}` : 'planner-coord-mode';
+  }
+
+  private restoreCoordInputMode(): void {
+    try {
+      const raw = sessionStorage.getItem(this.coordInputModeStorageKey());
+      if (raw === 'gps' || raw === 'relative') {
+        this.coordInputMode = raw;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** 結果頁 hover：依前面選擇的座標方式顯示 GPS 或相對 x,y,z。 */
+  heatmapTooltipCoordLabel(): string {
+    return this.coordInputMode === 'gps' && this.currentGpsAnchor()
+      ? '緯度,經度,高度:'
+      : 'x,y,z座標:';
+  }
+
+  heatmapTooltipCoordText(): string {
+    const tip = this.heatmapTooltip();
+    const anchor = this.coordInputMode === 'gps' ? this.currentGpsAnchor() : null;
+    if (anchor) {
+      const gps = relativeToGps(
+        { x: tip.positionX, y: tip.positionZ, z: tip.positionY },
+        anchor
+      );
+      return `${gps.lat.toFixed(6)}, ${gps.lon.toFixed(6)}, ${gps.alt.toFixed(2)}`;
+    }
+    const fmt = (value: number) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+    return `${fmt(tip.positionX)}, ${fmt(tip.positionZ)}, ${fmt(tip.positionY)}`;
+  }
+
   /** Tooltip 顯示：x,y = 場域列座標（左下角為 0,0）；positionY = 高度。 */
   private heatmapTooltipCoordsFromWorld(
     worldX: number,
@@ -17369,8 +17420,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
 
   private buildHeatmapTooltipScreenPos(clientX: number, clientY: number): { x: number; y: number } {
     const offset = 12;
+    const reserve = this.coordInputMode === 'gps' ? 420 : 260;
     return {
-      x: Math.min(clientX + offset, window.innerWidth - 260),
+      x: Math.min(clientX + offset, Math.max(8, window.innerWidth - reserve)),
       y: Math.min(clientY + offset, window.innerHeight - 160),
     };
   }
@@ -21944,6 +21996,8 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (!meta) return;
 
     this.fieldSettingsState.projectName = String(meta.projectName ?? '');
+    this.sceneName = this.fieldSettingsState.projectName || this.sceneName;
+    this.restoreCoordInputMode();
     const network = normalizeProjectNetworkType(meta.networkType);
     this.fieldSettingsState.networkType = network;
     this.fieldSettingsState.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);

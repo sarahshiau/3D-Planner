@@ -22,9 +22,10 @@ export class CoordInputComponent implements OnChanges {
   @Input() originLon: number | null = null;
   @Input() originAlt = 0;
 
-  @Output() relativeChange = new EventEmitter<RelativeMeters>();
+  @Input() mode: CoordInputMode = 'relative';
 
-  mode: CoordInputMode = 'relative';
+  @Output() relativeChange = new EventEmitter<RelativeMeters>();
+  @Output() modeChange = new EventEmitter<CoordInputMode>();
   gpsLat = '';
   gpsLon = '';
   gpsAlt = '';
@@ -34,7 +35,9 @@ export class CoordInputComponent implements OnChanges {
   }
 
   setMode(mode: CoordInputMode): void {
+    if (this.mode === mode) return;
     this.mode = mode;
+    this.modeChange.emit(mode);
     if (mode === 'gps') {
       this.writeDraftFromRelative();
     }
@@ -77,11 +80,12 @@ export class CoordInputComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['objectKey'] && !changes['objectKey'].firstChange) {
-      this.mode = 'relative';
       this.gpsLat = '';
       this.gpsLon = '';
       this.gpsAlt = '';
-      return;
+    }
+    if (changes['mode'] && this.mode === 'gps') {
+      this.writeDraftFromRelative();
     }
     this.refreshGpsDraftIfNeeded();
   }

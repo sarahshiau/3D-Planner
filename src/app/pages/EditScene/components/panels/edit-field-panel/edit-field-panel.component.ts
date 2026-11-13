@@ -49,6 +49,7 @@ import {
   PublicSolverConfig,
 } from 'src/app/utils/solver-config.util';
 import { RelativeMeters } from 'src/app/utils/gps-coordinate.util';
+import { CoordInputMode } from 'src/app/components/coord-input/coord-input.component';
 
 /** 與 EditScene.fieldSettingsState 對齊；場域尺寸只讀，由父層 bbox / meta 寫入 */
 export type EditFieldPanelFieldSettingsState = {
@@ -98,6 +99,8 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() selectedContextRowId: string | null = null;
   /** 右鍵要求開 RIS / UE 設定時由 EditScene 傳入（消費後應請父層清 null） */
   @Input() pendingSettingsOpenAction: 'ris' | 'ue' | null = null;
+  /** 與物件參數、結果頁 hover 共用的座標顯示方式。 */
+  @Input() coordInputMode: CoordInputMode = 'relative';
 
   /** 已成功依 pending 開啟對應 modal 後通知父層將 pendingSettingsOpenAction 清為 null */
   @Output() settingsActionConsumed = new EventEmitter<void>();
@@ -109,6 +112,12 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() obstacleGeometryEdit = new EventEmitter<string>();
   /** 使用者改過座標原點緯經度後，父層不再用地圖框選覆寫。 */
   @Output() gpsOriginLatLonEdit = new EventEmitter<void>();
+  @Output() coordInputModeChange = new EventEmitter<CoordInputMode>();
+
+  onCoordInputModeChange(mode: CoordInputMode): void {
+    this.coordInputMode = mode;
+    this.coordInputModeChange.emit(mode);
+  }
 
   emitFieldCardSelect(kind: FieldCardSelectPayload['kind'], rowId: string, sectionId: string): void {
     if (!rowId) return;

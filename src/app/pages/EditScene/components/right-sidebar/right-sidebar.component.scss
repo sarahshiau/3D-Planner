@@ -1134,6 +1134,11 @@
         white-space: pre-line;
         line-height: 1.5;
       }
+
+      &.formula-text sub {
+        font-size: 0.72em;
+        line-height: 0;
+      }
     }
   }
 

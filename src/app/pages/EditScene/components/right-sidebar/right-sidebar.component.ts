@@ -217,7 +217,8 @@ type SettingSummaryVm = {
 type SettingPathLossEntryVm = {
   protocolLabel: string;
   modelName: string;
-  formulaText: string;
+  distanceTerm: string;
+  floorTerm: string;
 };
 
 type SettingPathLossSectionVm = {
@@ -1032,20 +1033,17 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return n >= 0 ? `${n}` : `(${n})`;
   }
 
-  private formatPathLossFormula(model: {
+  private formatPathLossTerms(model: {
     distancePowerLoss?: unknown;
     floorPenetrationLoss?: unknown;
     fieldLoss?: unknown;
-  } | null | undefined): string {
-    if (!model) return '尚未載入模型公式';
-
-    const dpl = this.asFiniteNumber(model.distancePowerLoss);
-    const fl = this.asFiniteNumber(model.floorPenetrationLoss ?? model.fieldLoss);
-
-    const dplText = dpl === null ? 'N' : this.formatSignedTerm(dpl);
-    const flText = fl === null ? 'Lf' : this.formatSignedTerm(fl);
-
-    return `Ltotal = 20 log10 f + ${dplText} log10 d + ${flText} - 28`;
+  } | null | undefined): { distanceTerm: string; floorTerm: string } {
+    const dpl = this.asFiniteNumber(model?.distancePowerLoss);
+    const fl = this.asFiniteNumber(model?.floorPenetrationLoss ?? model?.fieldLoss);
+    return {
+      distanceTerm: dpl === null ? 'N' : this.formatSignedTerm(dpl),
+      floorTerm: fl === null ? 'Lf' : this.formatSignedTerm(fl),
+    };
   }
 
   private resolvePathLossModelById(modelId: number | null): any | null {
@@ -1236,10 +1234,12 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       if (modelId === null || modelId <= 0) return null;
 
       const ref = this.resolvePathLossModelById(modelId);
+      const terms = this.formatPathLossTerms(ref);
       return {
         protocolLabel,
         modelName: ref?.name ? String(ref.name) : `模型 ID：${modelId}`,
-        formulaText: this.formatPathLossFormula(ref),
+        distanceTerm: terms.distanceTerm,
+        floorTerm: terms.floorTerm,
       };
     };
 
@@ -1490,7 +1490,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return {
       summary: summary.items.map((item) => ({ label: item.label, value: item.value })),
       pathLossTitle: pathLoss.title,
-      pathLossEntries: pathLoss.entries.map((entry) => ({ ...entry })),
+      pathLossEntries: pathLoss.entries.map((entry) => ({
+        protocolLabel: entry.protocolLabel,
+        modelName: entry.modelName,
+        formulaText: `Ltotal = 20 log10 f + ${entry.distanceTerm} log10 d + ${entry.floorTerm} - 28`,
+      })),
       bsApTitle: bsAp.title,
       bsApItems: bsAp.items.map((item) => ({ label: item.label, value: item.value })),
     };

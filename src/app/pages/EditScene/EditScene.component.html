@@ -960,6 +960,8 @@
                 (fieldCardSelect)="onFieldCardSelect($event)"
                 (obstacleGeometryEdit)="onObstacleGeometryEdit($event)"
                 (gpsOriginLatLonEdit)="onGpsOriginLatLonEdited()"
+                [coordInputMode]="coordInputMode"
+                (coordInputModeChange)="setCoordInputMode($event)"
                 (sectionCollapsed)="onSectionCollapsed($event)"
                 (networkTypeChange)="onFieldNetworkTypeChange($event)">
               </app-edit-field-panel>
@@ -1084,6 +1086,8 @@
           [originLat]="fieldSettingsState.gpsOriginLat"
           [originLon]="fieldSettingsState.gpsOriginLon"
           [originAlt]="fieldSettingsState.gpsOriginAlt"
+          [mode]="coordInputMode"
+          (modeChange)="setCoordInputMode($event)"
           (relativeChange)="onPropertiesCoordinateChange($event)">
         </app-coord-input>
       </div>
@@ -1188,12 +1192,8 @@
   </div>
   <div class="tooltip-content">
     <div class="tooltip-row">
-      <span class="label">x,y,z座標:</span>
-      <span class="value">
-        {{ heatmapTooltip().positionX | number:'1.1-1' }},
-        {{ heatmapTooltip().positionZ | number:'1.1-1' }},
-        {{ heatmapTooltip().positionY | number:'1.1-1' }}
-      </span>
+      <span class="label">{{ heatmapTooltipCoordLabel() }}</span>
+      <span class="value">{{ heatmapTooltipCoordText() }}</span>
     </div>
 
     <ng-container *ngIf="heatmapTooltip().tooltipKind === 'ue'">
