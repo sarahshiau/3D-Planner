@@ -73,6 +73,7 @@ import { anchorFromFieldCenter, GpsAnchor, relativeToGps, RelativeMeters } from 
 import { CoordInputMode } from 'src/app/components/coord-input/coord-input.component';
 import {
   fieldSizeFromGpsBounds,
+  formatSiteCoordinate,
   readHistoryGeoBBox,
   readHistoryMapKind,
   readRelativeMeters,
@@ -8622,7 +8623,7 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   /** 使用者手動改過座標原點緯經度後，不再被地圖框選覆寫。 */
   private gpsOriginCustomized = false;
 
-  /** 座標輸入與結果頁 hover 共用。相對座標顯示 x,y,z；GPS 顯示緯度、經度、海拔。 */
+  /** 座標輸入與結果頁顯示共用。相對座標為 x,y,z（公尺）；經緯度另顯示高度（公尺）。 */
   coordInputMode: CoordInputMode = 'relative';
 
   /** 已確認的網路種類（切換需確認清除基站時可還原） */
@@ -14088,25 +14089,39 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     }
   }
 
-  /** 結果頁 hover：依前面選擇的座標方式顯示 GPS 或相對 x,y,z。 */
+  /** 結果頁 hover：標示目前是經緯度還是相對座標。 */
   heatmapTooltipCoordLabel(): string {
     return this.coordInputMode === 'gps' && this.currentGpsAnchor()
-      ? '緯度,經度,高度:'
-      : 'x,y,z座標:';
+      ? '經緯度:'
+      : '相對座標:';
+  }
+
+  /** 左側既有元件清單的「基站位置」。清單本身只有編號時，改對現場域裡的基站座標。 */
+  bsPerformancePositionText(row: unknown, index: number): string {
+    const anchor = this.currentGpsAnchor();
+    const direct = formatSiteCoordinate(row, this.coordInputMode, anchor);
+    if (direct !== '—') return direct;
+    const domain = [
+      ...(this.fieldDomainStore.snapshot?.existingBs ?? []),
+      ...(this.fieldDomainStore.snapshot?.candidateBs ?? []),
+    ];
+    const placed = domain[index];
+    return placed ? formatSiteCoordinate(placed, this.coordInputMode, anchor) : '—';
   }
 
   heatmapTooltipCoordText(): string {
     const tip = this.heatmapTooltip();
+    const height = Number.isFinite(tip.positionY) ? `${tip.positionY.toFixed(2)} 公尺` : '—';
     const anchor = this.coordInputMode === 'gps' ? this.currentGpsAnchor() : null;
     if (anchor) {
       const gps = relativeToGps(
-        { x: tip.positionX, y: tip.positionZ, z: tip.positionY },
+        { x: tip.positionX, y: tip.positionZ, z: 0 },
         anchor
       );
-      return `${gps.lat.toFixed(6)}, ${gps.lon.toFixed(6)}, ${gps.alt.toFixed(2)}`;
+      return `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}, 高度 ${height}`;
     }
     const fmt = (value: number) => (Number.isFinite(value) ? value.toFixed(1) : '—');
-    return `${fmt(tip.positionX)}, ${fmt(tip.positionZ)}, ${fmt(tip.positionY)}`;
+    return `${fmt(tip.positionX)}, ${fmt(tip.positionZ)}, ${fmt(tip.positionY)} 公尺`;
   }
 
   /** Tooltip 顯示：x,y = 場域列座標（左下角為 0,0）；positionY = 高度。 */
@@ -17849,9 +17864,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       const ueData = this.getActiveProtocolHeatmapUe();
       const isWifi = this.resultProtocol === 'Wi-Fi';
       const mode = this.distMode;
-      const latencySec = this.readHeatmapUeMetric(ueData, 'latency', ueIdx);
-      const latencyMs =
-        latencySec != null ? (latencySec < 20 ? latencySec * 1000 : latencySec) : null;
+      const latencyMs = this.readHeatmapUeMetric(ueData, 'latency', ueIdx);
 
       let ueContentKind: 'quality' | 'coverage' | 'strength' | 'rate' = 'quality';
       let valueLabel = isWifi ? '訊號品質(SNR)' : '訊號品質(SINR)';

@@ -24,6 +24,9 @@ import {
   resolveResultOutputKey,
   type ResultProtocolKey,
 } from 'src/app/utils/result-payload.util';
+import { formatSiteCoordinate } from 'src/app/utils/api-coordinate.util';
+import type { CoordInputMode } from 'src/app/components/coord-input/coord-input.component';
+import type { GpsAnchor } from 'src/app/utils/gps-coordinate.util';
 import type { ComputeEngineMode } from '../banner/banner.component';
 import {
   buildRayCfrChartOption,
@@ -250,6 +253,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   @Input() rayTracingOutput: Record<string, unknown> | null = null;
   @Input() reportGenerating = false;
   @Input() reportProgressText = '';
+  /** 與座標輸入、結果頁 hover 相同：relative 為相對座標；gps 為經緯度，高度為公尺。 */
+  @Input() coordInputMode: CoordInputMode = 'relative';
+  @Input() gpsOriginLat: number | null = null;
+  @Input() gpsOriginLon: number | null = null;
+  @Input() gpsOriginAlt = 0;
   @Output() downloadReport = new EventEmitter<void>();
   @Output() panelChange = new EventEmitter<RightPanelType>();
   // ===== [RESULT:A-FEATURE] save/export triggers =====
@@ -850,34 +858,6 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       ...(row ?? {}),
       ...(model ? { ris: model } : {}),
       ...(profile ? { profile } : {}),
-    };
-  }
-
-  private resolveRisPositionParts(row: any): { x: string; y: string; z: string } {
-    const pos = row?.position ?? row?.coordinate ?? row;
-    if (Array.isArray(pos) && pos.length >= 3) {
-      return {
-        x: this.safeText(pos[0]),
-        y: this.safeText(pos[1]),
-        z: this.safeText(pos[2]),
-      };
-    }
-    if (pos && typeof pos === 'object') {
-      const x = pos.xM ?? pos.latitude ?? pos.x;
-      const y = pos.yM ?? pos.longitude ?? pos.y ?? pos.z;
-      const z = pos.heightM ?? pos.zM ?? pos.z;
-      if (x != null || y != null || z != null) {
-        return {
-          x: this.safeText(x),
-          y: this.safeText(y),
-          z: this.safeText(z),
-        };
-      }
-    }
-    return {
-      x: this.safeText(row?.x),
-      y: this.safeText(row?.y),
-      z: this.safeText(row?.z),
     };
   }
 
@@ -1853,6 +1833,23 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     return '—';
   }
 
+  private objectGpsAnchor(): GpsAnchor | null {
+    const originLat = Number(this.gpsOriginLat);
+    const originLon = Number(this.gpsOriginLon);
+    if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) return null;
+    const originAlt = Number(this.gpsOriginAlt);
+    return {
+      originLat,
+      originLon,
+      originAlt: Number.isFinite(originAlt) ? originAlt : 0,
+    };
+  }
+
+  /** 場域物件「基站位置」：依座標方式顯示，經緯度四捨五入到小數第 5 位。 */
+  private formatBsLocationText(row: any): string {
+    return formatSiteCoordinate(row, this.coordInputMode, this.objectGpsAnchor());
+  }
+
   /** 基站列 id（chosen / input 列皆可能用 ID 大寫） */
   private resolveBsId(row: any): number | null {
     if (!row || typeof row !== 'object') return null;
@@ -2134,7 +2131,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   /** 場域物件卡片欄位中文（與舊系統用語一致；VM 組裝唯一來源） */
   private readonly objectPanelLabels = {
     bs: {
-      bsId: '基站編號',
+      bsId: '基站位置',
       power: '功率',
       centerFrequency: '中心頻率',
       scs: '子載波間距',
@@ -2146,9 +2143,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     },
     ris: {
       id: '編號',
-      coordX: 'X',
-      coordY: 'Y',
-      coordZ: 'Z',
+      position: '位置',
       insHorizontal: '安裝水平角',
       insVertical: '安裝垂直角',
       frequencyBand: '支援頻段 (MHz)',
@@ -2273,7 +2268,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       title: this.resolveBsTitle(row),
       type,
       items: [
-        { label: L.bsId, value: idShown != null ? String(idShown) : '—' },
+        { label: L.bsId, value: this.formatBsLocationText(row) },
         { label: L.power, value: this.formatWithUnit(this.resolveBsTxPower(row), 'dBm') },
         { label: L.centerFrequency, value: this.resolveBsCenterFrequency(row) },
         { label: L.scs, value: this.resolveBsScs(row) },
@@ -2294,7 +2289,6 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     if (!row) return null;
     const L = this.objectPanelLabels.ris;
     const idNum = this.pickNumericId(row, rowIndex);
-    const pos = this.resolveRisPositionParts(row);
     const profile = this.resolveRisProfileSpec(row);
     const displayId =
       this.asFiniteNumber(row?.risId ?? row?.risID ?? row?.id ?? row?.ID) ??
@@ -2313,9 +2307,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       type,
       items: [
         { label: L.id, value: displayId != null ? String(displayId) : '—' },
-        { label: L.coordX, value: pos.x },
-        { label: L.coordY, value: pos.y },
-        { label: L.coordZ, value: pos.z },
+        { label: L.position, value: this.formatBsLocationText(row) },
         {
           label: L.insHorizontal,
           value: this.safeText(row?.insHorizontal ?? row?.installationHorizontal),
@@ -2618,7 +2610,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
         title: `基站 ${id}`,
         type,
         items: [
-          { label: bs.bsId, value: String(id) },
+          { label: bs.bsId, value: '—' },
           { label: bs.power, value: power },
           { label: bs.centerFrequency, value: '4850 MHz' },
           { label: bs.scs, value: '30 KHz' },
@@ -3202,9 +3194,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const ueData = this.getHeatmapUeData();
     const quality = this.readHeatmapUeArrayMetric(ueData, 'sinr', index);
     const strength = this.readHeatmapUeArrayMetric(ueData, 'rsrp', index);
-    const latencySec = this.readHeatmapUeArrayMetric(ueData, 'latency', index);
-    const latencyMs =
-      latencySec != null ? (latencySec < 20 ? latencySec * 1000 : latencySec) : null;
+    const latencyMs = this.readHeatmapUeArrayMetric(ueData, 'latency', index);
 
     const qualityLabel = protocol === 'Wi-Fi' ? '訊號品質(SNR)' : '訊號品質(SINR)';
     const strengthLabel = protocol === 'Wi-Fi' ? '訊號強度(RSSI)' : '訊號強度(RSRP)';

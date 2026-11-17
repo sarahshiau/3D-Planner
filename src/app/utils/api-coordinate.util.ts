@@ -661,3 +661,63 @@ export function applyPublicCoordinates<T extends Record<string, unknown>>(
     obstacleList,
   };
 }
+
+function directGps(raw: unknown): { lat: number; lon: number; height: number } | null {
+  const obj = asRecord(raw);
+  if (!obj) return null;
+  if (obj['coordinate'] != null) return directGps(obj['coordinate']);
+  const lat = finite(obj['latitude'] ?? obj['lat']);
+  const lon = finite(obj['longitude'] ?? obj['lon']);
+  if (lat == null || lon == null) return null;
+  return {
+    lat,
+    lon,
+    height: finite(obj['heightM'] ?? obj['alt'] ?? obj['z']) ?? 0,
+  };
+}
+
+function positionSources(raw: unknown): unknown[] {
+  const row = asRecord(raw);
+  if (!row) return raw == null ? [] : [raw];
+  const sources: unknown[] = [];
+  if (row['position'] != null) sources.push(row['position']);
+  if (row['coordinate'] != null) sources.push(row['coordinate']);
+  const antennas = Array.isArray(row['antenna'])
+    ? row['antenna']
+    : row['antenna'] != null
+      ? [row['antenna']]
+      : [];
+  for (const antenna of antennas) {
+    const item = asRecord(antenna);
+    if (item?.['position'] != null) sources.push(item['position']);
+  }
+  sources.push(row);
+  return sources;
+}
+
+/** 場域物件座標。經緯度附高度（公尺，不是海拔）；相對座標為 x, y, z（公尺）。 */
+export function formatSiteCoordinate(
+  raw: unknown,
+  mode: 'relative' | 'gps',
+  anchor: GpsAnchor | null
+): string {
+  const meters = (value: number) => (Number.isFinite(value) ? value.toFixed(2) : '—');
+  for (const source of positionSources(raw)) {
+    const gps = directGps(source);
+    const relative = readRelativeMeters(source, anchor);
+    if (mode === 'gps') {
+      if (relative && anchor) {
+        const converted = relativeToGps({ x: relative.x, y: relative.y, z: 0 }, anchor);
+        return `經緯度 ${converted.lat.toFixed(5)}, ${converted.lon.toFixed(5)}, 高度 ${meters(relative.z)} 公尺`;
+      }
+      if (gps) {
+        return `經緯度 ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}, 高度 ${meters(gps.height)} 公尺`;
+      }
+      continue;
+    }
+    if (relative) {
+      return `相對座標 ${meters(relative.x)}, ${meters(relative.y)}, ${meters(relative.z)} 公尺`;
+    }
+  }
+  return '—';
+}

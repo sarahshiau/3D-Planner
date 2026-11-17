@@ -465,12 +465,12 @@
 
                       <div
                         class="kv-block"
-                        *ngFor="let row of (resultService.resultMvp()?.analysis?.bsPerformance || [])"
+                        *ngFor="let row of (resultService.resultMvp()?.analysis?.bsPerformance || []); let i = index"
                       >
-                        <!-- 基站編號 -->
+                        <!-- 基站位置 -->
                         <div class="kv-row">
-                          <div class="k">基站編號</div>
-                          <div class="v">{{ row.bsId }}</div>
+                          <div class="k">基站位置</div>
+                          <div class="v">{{ bsPerformancePositionText(row, i) }}</div>
                         </div>
 
                         <!-- 功率 (dBm)（目前 mock 無） -->
@@ -987,6 +987,10 @@
           [rayTracingOutput]="rayTracingOutputForPanel"
           [reportGenerating]="reportGenerating"
           [reportProgressText]="reportProgressText"
+          [coordInputMode]="coordInputMode"
+          [gpsOriginLat]="fieldSettingsState.gpsOriginLat"
+          [gpsOriginLon]="fieldSettingsState.gpsOriginLon"
+          [gpsOriginAlt]="fieldSettingsState.gpsOriginAlt"
           (downloadReport)="onDownloadReport()"
           (panelChange)="handleRightPanelChange($event)"
           (saveProject)="onRightSidebarSaveProject()"
