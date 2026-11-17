@@ -400,6 +400,17 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onExistingBsPositionChange(item, $event)">
                 </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">旋轉</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('existingBs', item.id, $event)" />
+                  <span class="unit">度</span>
+                </div>
             </div>
             </ng-container>
             
@@ -437,6 +448,17 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onCandidateBsPositionChange(item, $event)">
                 </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">旋轉</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('candidateBs', item.id, $event)" />
+                  <span class="unit">度</span>
+                </div>
             </div>
             </ng-container>
             
@@ -482,6 +504,17 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onRisPositionChange(item, $event)">
                 </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">旋轉</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('intelligentPanel', item.id, $event)" />
+                  <span class="unit">度</span>
+                </div>
             </div>
             </ng-container>
             
@@ -519,6 +552,17 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onCandidateRisPositionChange(item, $event)">
                 </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">旋轉</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('candidateRis', item.id, $event)" />
+                  <span class="unit">度</span>
+                </div>
             </div>
             </ng-container>
             
@@ -563,6 +607,17 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onUePositionChange(item, $event)">
                 </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">旋轉</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('ue', item.id, $event)" />
+                  <span class="unit">度</span>
+                </div>
             </div>
             </ng-container>
             

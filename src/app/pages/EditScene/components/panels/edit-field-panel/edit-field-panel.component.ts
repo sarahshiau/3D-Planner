@@ -803,6 +803,33 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     this.closeUeSettings();
   }
 
+  onActorYawChange(
+    kind: 'existingBs' | 'candidateBs' | 'intelligentPanel' | 'candidateRis' | 'ue',
+    rowId: string,
+    value: number
+  ): void {
+    const raw = Number(value);
+    if (!Number.isFinite(raw)) return;
+    const angle = Math.round(raw * 100) / 100;
+    switch (kind) {
+      case 'existingBs':
+        this.fieldDomainStore.updateExistingBs(rowId, { angle });
+        break;
+      case 'candidateBs':
+        this.fieldDomainStore.updateCandidateBs(rowId, { angle });
+        break;
+      case 'intelligentPanel':
+        this.fieldDomainStore.updateIntelligentPanel(rowId, { angle });
+        break;
+      case 'candidateRis':
+        this.fieldDomainStore.updateCandidateRis(rowId, { angle });
+        break;
+      case 'ue':
+        this.fieldDomainStore.updateUe(rowId, { angle });
+        break;
+    }
+  }
+
   onExistingBsPositionChange(row: ExistingBsFieldRow, pos: RelativeMeters): void {
     this.fieldDomainStore.updateExistingBs(row.id, {
       x: Number(pos.x),

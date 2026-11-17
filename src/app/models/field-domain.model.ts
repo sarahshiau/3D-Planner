@@ -114,6 +114,8 @@ export interface ExistingBsFieldRow extends FieldRowBase {
   x: number;
   y: number;
   z: number;
+  /** Y 軸旋轉，度。 */
+  angle?: number;
   rxGain?: number;
 
   // Basic radio parameters for existing BS
@@ -166,6 +168,8 @@ export interface IntelligentPanelFieldRow extends FieldRowBase {
   x: number;
   y: number;
   z: number;
+  /** Y 軸旋轉，度。 */
+  angle?: number;
   rxGain?: number;
   /** Canonical pose alias for payload mapping (kept in sync by row x/y/z). */
   position?: { x: number; y: number; z: number };
@@ -185,6 +189,8 @@ export interface CandidateBsFieldRow extends FieldRowBase {
   x: number;
   y: number;
   z: number;
+  /** Y 軸旋轉，度。 */
+  angle?: number;
 }
 
 export interface CandidateRisFieldRow extends FieldRowBase {
@@ -192,6 +198,8 @@ export interface CandidateRisFieldRow extends FieldRowBase {
   x: number;
   y: number;
   z: number;
+  /** Y 軸旋轉，度。 */
+  angle?: number;
 }
 
 export interface UeFieldRow extends FieldRowBase {
@@ -199,6 +207,8 @@ export interface UeFieldRow extends FieldRowBase {
   x: number;
   y: number;
   z: number;
+  /** Y 軸旋轉，度。 */
+  angle?: number;
   type?: string;
   rxGain?: number;
 }

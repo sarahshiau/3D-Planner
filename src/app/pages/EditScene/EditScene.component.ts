@@ -1435,8 +1435,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       y: rowY,
       startHeight,
       height,
-      length: Number(patch['length'] ?? 0),
-      width: Number(patch['width'] ?? 0),
+      length: this.resolveHistoryBuildingPlanSize(mesh, patch, 'length'),
+      width: this.resolveHistoryBuildingPlanSize(mesh, patch, 'width'),
       angle: Number(patch['angle'] ?? 0),
       material: String(patch['material'] ?? this.BUILDING_DEFAULT_MATERIAL_NAME),
       materialId: Number(patch['materialId'] ?? this.BUILDING_DEFAULT_MATERIAL_ID),
@@ -3151,6 +3151,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   getContextMenuDisplayId(): string {
+    if (this.isPropertiesMode && this.propertiesLockedDisplayId) {
+      return this.propertiesLockedDisplayId;
+    }
     const resolved = this.resolveContextMenuTarget();
     const inputSubtitle = resolved.displayId;
     const finalSubtitle = inputSubtitle;
@@ -3843,6 +3846,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       
       case 'properties':
+        // 進入參數調整前先鎖定物件，之後點空白或旋轉視角都不能改目標
+        this.capturePropertiesLock();
         // ✅ [FIX] Enter properties editing mode instead of showing alert
         this.isPropertiesMode = true;
         this.isMenuVisible = true; // Explicitly keep menu visible
@@ -3855,9 +3860,21 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         );
         this.scheduleMenuPositionReclamp();
                 
+        if (this.propertiesLockedRowId && this.propertiesLockedMesh) {
+          const lockedObstacle = this.fieldDomainStore.snapshot.obstacles.find(
+            (row) => row.id === this.propertiesLockedRowId
+          );
+          if (lockedObstacle) {
+            this.backfillObstacleDisplayedDimensions(
+              lockedObstacle,
+              this.getTransformTargetMesh(this.propertiesLockedMesh)
+            );
+          }
+        }
+
         // ✅ [SNAPSHOT] Capture initial transform state for cancel operation (owner for GLB proxies)
-        if (this.selectedMesh) {
-          const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
+        if (this.propertiesLockedMesh) {
+          const transformMesh = this.getTransformTargetMesh(this.propertiesLockedMesh);
           this.initialTransform = {
             position: transformMesh.position.clone(),
             rotation: transformMesh.rotation.clone(),
@@ -4081,6 +4098,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   closeContextMenu(): void {
     this.isMenuVisible = false;
     this.isPropertiesMode = false;
+    this.clearPropertiesLock();
     this.isCurrentlyRightClick = false; // ✅ [FIX] Reset right-click lock
     this.selectedMesh = null;
     this.selectedOwner = null;
@@ -4093,6 +4111,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private setSelectedSceneObject(
     picked: AbstractMesh | null | undefined
   ): void {
+    if (this.isPropertiesMode) return;
     const pickedMesh = picked ?? null;
     const owner = this.resolveSceneObjectOwner(pickedMesh as any);
     const effectiveMesh =
@@ -4353,6 +4372,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     // 5) close menu / properties mode
     this.isMenuVisible = false;
     this.isPropertiesMode = false;
+    this.clearPropertiesLock();
   }
 
   // ===== [PROPERTIES:MODE_CONTROL] =====
@@ -4360,6 +4380,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ==========================================
   closePropertiesMode(): void {
         this.isPropertiesMode = false;
+    this.clearPropertiesLock();
     // Keep menu visible but switch back to action buttons
   }
 
@@ -4376,9 +4397,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   cancelChanges(): void {
     if (!this.guardEditWrite('cancelChanges')) return;
-        
-    if (this.selectedMesh && this.initialTransform) {
-      const transformMesh = this.getTransformTargetMesh(this.selectedMesh);
+    const mesh = this.getPropertiesEditMesh();
+    if (mesh && this.initialTransform) {
+      const transformMesh = this.getTransformTargetMesh(mesh);
       transformMesh.position.copyFrom(this.initialTransform.position);
       transformMesh.rotation.copyFrom(this.initialTransform.rotation);
       transformMesh.scaling.copyFrom(this.initialTransform.scaling);
@@ -4393,10 +4414,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // Purpose: Get current rotation in degrees from radians
   // ==========================================
   getCurrentRotationDegrees(axis: 'x' | 'y' | 'z'): number {
-    if (!this.selectedMesh) return 0;
+    const mesh = this.getPropertiesEditMesh();
+    if (!mesh) return 0;
     
     // ✅ Get transform from owner mesh if it's a GLB child
-    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+    const targetMesh = this.getTransformTargetMesh(mesh);
     
     const rotationRad = axis === 'x' ? targetMesh.rotation.x :
                        axis === 'y' ? targetMesh.rotation.y :
@@ -4411,22 +4433,16 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // Purpose: Get current scale for individual axes
   // ==========================================
   getCurrentScale(axis: 'x' | 'y' | 'z'): number {
-    if (!this.selectedMesh) return 1;
+    const mesh = this.getPropertiesEditMesh();
+    if (!mesh) return 1;
     
-    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+    const targetMesh = this.getTransformTargetMesh(mesh);
     
     const scale = axis === 'x' ? targetMesh.scaling.x :
                   axis === 'y' ? targetMesh.scaling.y :
                   targetMesh.scaling.z;
     
     return Math.round(scale * 100) / 100; // Round to 2 decimal places
-  }
-
-  /** 屬性面板：全比例縮放（與 owner 一致，避免 WiFi/GLB 子 mesh 顯示 1） */
-  getUniformScaleForProperties(): number {
-    if (!this.selectedMesh) return 1;
-    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
-    return Math.round(targetMesh.scaling.x * 100) / 100;
   }
 
   /** 屬性面板：目前物件的相對座標（與場域設定同一組 x / y / z） */
@@ -4452,6 +4468,112 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get propertiesCoordKey(): string {
     return this.readPropertiesRelative().key;
+  }
+
+  /** 參數調整鎖定的是障礙物時，尺寸與場域障礙物資訊同一列資料。 */
+  get propertiesObstacleRow(): ObstacleFieldRow | null {
+    if (!this.isPropertiesMode || !this.propertiesLockedRowId) return null;
+    return (
+      this.fieldDomainStore.snapshot.obstacles.find((row) => row.id === this.propertiesLockedRowId) ??
+      null
+    );
+  }
+
+  isPropertiesCylinderObstacle(row: ObstacleFieldRow | null | undefined): boolean {
+    return String(row?.shape ?? '').toLowerCase() === 'cylinder';
+  }
+
+  /** 基站、智慧反射面板、行動終端只調位置與 Y 軸旋轉。 */
+  get propertiesOmitsSize(): boolean {
+    const kind = this.propertiesLockedKind;
+    if (kind === 'existingBs' || kind === 'ris' || kind === 'ue') return true;
+    const rowId = this.propertiesLockedRowId;
+    if (!rowId) return false;
+    const snap = this.fieldDomainStore.snapshot;
+    return (
+      snap.existingBs.some((row) => row.id === rowId) ||
+      snap.candidateBs.some((row) => row.id === rowId) ||
+      snap.intelligentPanels.some((row) => row.id === rowId) ||
+      snap.candidateRis.some((row) => row.id === rowId) ||
+      snap.ueList.some((row) => row.id === rowId)
+    );
+  }
+
+  get propertiesYawDegrees(): number {
+    const row = this.findPropertiesActorRow();
+    const stored = Number(row?.angle);
+    if (Number.isFinite(stored)) return stored;
+    return this.getCurrentRotationDegrees('y');
+  }
+
+  onPropertiesYawChange(value: number): void {
+    if (!this.guardEditWrite('onPropertiesYawChange')) return;
+    const raw = Number(value);
+    if (!Number.isFinite(raw)) return;
+    this.writePropertiesActorYaw(Math.round(raw * 100) / 100);
+  }
+
+  private findPropertiesActorRow():
+    | ExistingBsFieldRow
+    | CandidateBsFieldRow
+    | IntelligentPanelFieldRow
+    | CandidateRisFieldRow
+    | UeFieldRow
+    | null {
+    const rowId = this.propertiesLockedRowId;
+    if (!rowId) return null;
+    const snap = this.fieldDomainStore.snapshot;
+    return (
+      snap.existingBs.find((row) => row.id === rowId) ??
+      snap.candidateBs.find((row) => row.id === rowId) ??
+      snap.intelligentPanels.find((row) => row.id === rowId) ??
+      snap.candidateRis.find((row) => row.id === rowId) ??
+      snap.ueList.find((row) => row.id === rowId) ??
+      null
+    );
+  }
+
+  private writePropertiesActorYaw(angle: number): void {
+    const rowId = this.propertiesLockedRowId;
+    if (!rowId) return;
+    const snap = this.fieldDomainStore.snapshot;
+    if (snap.existingBs.some((row) => row.id === rowId)) {
+      this.fieldDomainStore.updateExistingBs(rowId, { angle });
+      return;
+    }
+    if (snap.candidateBs.some((row) => row.id === rowId)) {
+      this.fieldDomainStore.updateCandidateBs(rowId, { angle });
+      return;
+    }
+    if (snap.intelligentPanels.some((row) => row.id === rowId)) {
+      this.fieldDomainStore.updateIntelligentPanel(rowId, { angle });
+      return;
+    }
+    if (snap.candidateRis.some((row) => row.id === rowId)) {
+      this.fieldDomainStore.updateCandidateRis(rowId, { angle });
+      return;
+    }
+    if (snap.ueList.some((row) => row.id === rowId)) {
+      this.fieldDomainStore.updateUe(rowId, { angle });
+    }
+  }
+
+  onPropertiesObstacleMetric(
+    key: 'height' | 'length' | 'width' | 'angle',
+    value: number
+  ): void {
+    if (!this.guardEditWrite('onPropertiesObstacleMetric')) return;
+    const row = this.propertiesObstacleRow;
+    if (!row) return;
+    const raw = Number(value);
+    if (!Number.isFinite(raw)) return;
+    const next = key === 'angle' ? Math.round(raw * 100) / 100 : raw;
+    this.onObstacleGeometryEdit(row.id);
+    if (String(row.shape ?? '').toLowerCase() === 'cylinder' && (key === 'length' || key === 'width')) {
+      this.fieldDomainStore.updateObstacle(row.id, { length: next, width: next });
+      return;
+    }
+    this.fieldDomainStore.updateObstacle(row.id, { [key]: next } as Partial<ObstacleFieldRow>);
   }
 
   onPropertiesCoordinateChange(pos: RelativeMeters): void {
@@ -4505,8 +4627,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private locatePropertiesFieldRow(): { row: ObstacleFieldRow | ZoneFieldRow | ObserveFieldRow | ExistingBsFieldRow | IntelligentPanelFieldRow | CandidateBsFieldRow | CandidateRisFieldRow | UeFieldRow } | null {
-    const resolved = this.resolveContextMenuTarget();
-    const rowId = resolved.row?.id ?? resolved.rowId;
+    const resolved = this.isPropertiesMode ? null : this.resolveContextMenuTarget();
+    const rowId = this.isPropertiesMode
+      ? this.propertiesLockedRowId
+      : (resolved?.row?.id ?? resolved?.rowId);
     if (typeof rowId !== 'string' || !rowId) return null;
     const snap = this.fieldDomainStore.snapshot;
     const lists = [
@@ -4561,13 +4685,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       ...local,
       showZ: true,
       zLabel: 'Z',
-      key: String(this.selectedMesh?.uniqueId ?? 'none'),
+      key: String(this.getPropertiesEditMesh()?.uniqueId ?? 'none'),
     };
   }
 
   private readSelectedMeshFloorLocal(): { x: number; y: number; z: number } {
-    if (!this.selectedMesh) return { x: 0, y: 0, z: 0 };
-    const target = this.getTransformTargetMesh(this.selectedMesh);
+    const mesh = this.getPropertiesEditMesh();
+    if (!mesh) return { x: 0, y: 0, z: 0 };
+    const target = this.getTransformTargetMesh(mesh);
     const abs = target.getAbsolutePosition ? target.getAbsolutePosition() : target.position;
     const floor = this.getFloorBoundsForFieldRows();
     if (!floor) {
@@ -4581,13 +4706,44 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private applyPropertiesPositionWithoutRow(pos: RelativeMeters): void {
-    if (!this.selectedMesh) return;
-    const target = this.getTransformTargetMesh(this.selectedMesh);
+    const mesh = this.getPropertiesEditMesh();
+    if (!mesh) return;
+    const target = this.getTransformTargetMesh(mesh);
     const scenePos = this.floorRowToSceneWorld(pos.x, pos.y, pos.z);
     target.position.x = scenePos.x;
     target.position.y = scenePos.y;
     target.position.z = scenePos.z;
     this.syncSelectedSceneObjectToFieldStore('position');
+  }
+
+  private capturePropertiesLock(): void {
+    const mesh =
+      (this.selectedMesh && !(this.selectedMesh as any).isDisposed?.() ? this.selectedMesh : null) ??
+      (this.selectedOwner instanceof AbstractMesh ? this.selectedOwner : null) ??
+      this.ctxMenuTargetMesh ??
+      null;
+    this.propertiesLockedMesh = mesh;
+    const resolved = this.resolveContextMenuTarget();
+    this.propertiesLockedDisplayId = resolved.displayId || '';
+    this.propertiesLockedKind = resolved.kind;
+    const rowId = resolved.row?.id ?? resolved.rowId;
+    this.propertiesLockedRowId = typeof rowId === 'string' && rowId ? rowId : null;
+  }
+
+  private clearPropertiesLock(): void {
+    this.propertiesLockedMesh = null;
+    this.propertiesLockedDisplayId = '';
+    this.propertiesLockedRowId = null;
+    this.propertiesLockedKind = null;
+  }
+
+  /** 參數面板讀寫都用開啟當下的物件，不跟後續點選走。 */
+  private getPropertiesEditMesh(): AbstractMesh | null {
+    const locked = this.propertiesLockedMesh;
+    if (this.isPropertiesMode && locked && !(locked as any).isDisposed?.()) {
+      return locked;
+    }
+    return this.selectedMesh;
   }
 
   // ===== [PROPERTIES:OWNER_RESOLUTION] =====
@@ -4724,13 +4880,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     }
     return false;
-  }
-
-  isUniformScalePropertiesTarget(): boolean {
-    const owner =
-      this.getActiveSelectedOwner() ??
-      (this.selectedMesh ? this.getTransformTargetMesh(this.selectedMesh) : null);
-    return this.isUniformScaleOnlyOwner(owner as any);
   }
 
   private enforceUniformScaleOwner(owner: AbstractMesh): void {
@@ -5091,6 +5240,63 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return { length: bounds.sizeX, width: bounds.sizeZ };
   }
 
+  private resolveHistoryBuildingPlanSize(
+    mesh: AbstractMesh,
+    patch: Record<string, unknown>,
+    key: 'length' | 'width'
+  ): number {
+    const stored = Number(patch[key] ?? 0);
+    if (Number.isFinite(stored) && stored > 0) return this.roundFieldNum(stored);
+    const bounds = this.getWorldBoundsInfo(mesh);
+    const angleDeg = Number(patch['angle'] ?? 0);
+    const dims = this.readBuildingFootprintDimensions(
+      mesh,
+      Number.isFinite(angleDeg) ? angleDeg : 0,
+      bounds
+    );
+    return this.roundFieldNum(key === 'length' ? dims.length : dims.width);
+  }
+
+  /** 長寬尚未寫入時，用場景上的實際尺寸補上，不重建建物。 */
+  private backfillObstacleDisplayedDimensions(
+    row: ObstacleFieldRow,
+    target: AbstractMesh
+  ): void {
+    const lengthMissing = !(Number(row.length) > 0);
+    const widthMissing = !(Number(row.width) > 0);
+    if (!lengthMissing && !widthMissing) return;
+
+    const bounds = this.getWorldBoundsInfo(target);
+    const isExtruded = this.isExtrudedPolygonBuilding(row, target);
+    const angleDeg = isExtruded
+      ? this.readBuildingObstacleAngleDeg(target, row)
+      : this.getObstacleAngleDeg(target);
+
+    let nextLength = Number(row.length);
+    let nextWidth = Number(row.width);
+    if (isExtruded) {
+      const dims = this.readBuildingFootprintDimensions(target, angleDeg, bounds);
+      if (lengthMissing) nextLength = this.roundFieldNum(dims.length);
+      if (widthMissing) nextWidth = this.roundFieldNum(dims.width);
+    } else {
+      const semantic = this.readObstacleSemanticDimensions(target);
+      if (lengthMissing) nextLength = semantic.length;
+      if (widthMissing) nextWidth = semantic.width;
+    }
+
+    if (this.isCylinderObstacleOwner(target)) {
+      const diameter = Math.max(nextLength, nextWidth);
+      nextLength = diameter;
+      nextWidth = diameter;
+    }
+
+    const patch: Partial<ObstacleFieldRow> = {};
+    if (lengthMissing && nextLength > 0) patch.length = nextLength;
+    if (widthMissing && nextWidth > 0) patch.width = nextWidth;
+    if (patch.length == null && patch.width == null) return;
+    this.fieldDomainStore.updateObstacle(row.id, patch);
+  }
+
   /** 依 row 長/寬/角度/中心，將 canonical footprint 轉回場景座標。 */
   private transformBuildingFootprintFromRow(
     row: ObstacleFieldRow,
@@ -5398,13 +5604,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     _unused2?: any
   ): void {
     if (!this.guardEditWrite('updateMeshTransform')) return;
-    if (!this.selectedMesh) {
+    const editMesh = this.getPropertiesEditMesh();
+    if (!editMesh) {
       console.warn('[updateMeshTransform] No mesh selected');
       return;
     }
 
     // ✅ [OWNER_RESOLUTION] Get transform target (owner for GLB children)
-    const targetMesh = this.getTransformTargetMesh(this.selectedMesh);
+    const targetMesh = this.getTransformTargetMesh(editMesh);
 
     // OSM buildings must not be snapped to ground (they have their own base height)
     const targetMeta = (targetMesh as any)?.metadata ?? {};
@@ -5890,6 +6097,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private ctxMenuTargetUniqueId: number | null = null;
   isCurrentlyRightClick: boolean = false; // Track right-click state globally
   isPropertiesMode: boolean = false; // Track if we're in properties editing mode
+  /** 參數調整開啟當下的物件。點空白或旋轉視角時不改這份目標。 */
+  private propertiesLockedMesh: AbstractMesh | null = null;
+  private propertiesLockedDisplayId = '';
+  private propertiesLockedRowId: string | null = null;
+  private propertiesLockedKind: ContextMenuKind | null = null;
   isDraggingMenu: boolean = false;
   menuDragOffset = { x: 0, y: 0 };
   private menuMouseMoveListener = (event: MouseEvent) => this.onMenuMouseMove(event);
@@ -9830,6 +10042,7 @@ private __antennaPlaceableSeq = 0;
       if (buildingTarget) {
         if (!this.extrudedObstacleGeometryDirtyIds.has(row.id)) {
           this.seedBuildingFootprintBaselineFromScene(row, buildingTarget);
+          this.backfillObstacleDisplayedDimensions(row, buildingTarget);
         } else {
           this.extrudedObstacleGeometryDirtyIds.delete(row.id);
           this.applyExtrudedBuildingRowToScene(row, buildingTarget);
@@ -9901,12 +10114,17 @@ private __antennaPlaceableSeq = 0;
         ? Math.max(row.length, row.width)
         : row.width;
 
-      const nextScaleX = base.x * (rowLength / refSizeX);
+      const hasPlanSize = rowLength > 0 && rowWidth > 0;
+      if (!hasPlanSize && target instanceof AbstractMesh) {
+        this.backfillObstacleDisplayedDimensions(row, target);
+      }
+
+      const nextScaleX = hasPlanSize ? base.x * (rowLength / refSizeX) : target.scaling.x;
       const nextScaleY = base.y * (row.height / refSizeY);
-      const nextScaleZ = base.z * (rowWidth / refSizeZ);
+      const nextScaleZ = hasPlanSize ? base.z * (rowWidth / refSizeZ) : target.scaling.z;
 
       target.scaling.x = Number.isFinite(nextScaleX) ? nextScaleX : target.scaling.x;
-      target.scaling.y = Number.isFinite(nextScaleY) ? nextScaleY : target.scaling.y;
+      target.scaling.y = Number.isFinite(nextScaleY) && row.height > 0 ? nextScaleY : target.scaling.y;
       target.scaling.z = Number.isFinite(nextScaleZ) ? nextScaleZ : target.scaling.z;
 
       if (isCylinder) {
@@ -9980,6 +10198,9 @@ private __antennaPlaceableSeq = 0;
     }
     if (!target) return;
 
+    this.applyStoredYaw(target, row.angle, (angle) => {
+      this.fieldDomainStore.updateExistingBs(row.id, { angle });
+    });
     const rowX = Number(row.x);
     const rowY = Number(row.y);
     const rowZ = Number(row.z ?? row.height ?? 0);
@@ -10004,6 +10225,9 @@ private __antennaPlaceableSeq = 0;
     }
     if (!target) return;
 
+    this.applyStoredYaw(target, row.angle, (angle) => {
+      this.fieldDomainStore.updateIntelligentPanel(row.id, { angle });
+    });
     // [RowRead] Prefer floor-local row.x/row.y, legacy fallback supported.
     const rowX = Number(row.x);
     const rowY = Number(row.y);
@@ -10029,6 +10253,9 @@ private __antennaPlaceableSeq = 0;
     if (!target) return;
 
     // [Step2A][CandidateBsSync] Apply position (row.position is Math/canonical)
+    this.applyStoredYaw(target, row.angle, (angle) => {
+      this.fieldDomainStore.updateCandidateBs(row.id, { angle });
+    });
     const z = row.height ?? row.z ?? 0;
     const mathPosition = { x: row.x, y: row.y, z };
     const scenePosition = this.toScenePositionFromMath(mathPosition);
@@ -10079,6 +10306,13 @@ private __antennaPlaceableSeq = 0;
 
     if (!target) return;
 
+    this.applyStoredYaw(target, (row as { angle?: number }).angle, (angle) => {
+      if (row.category === 'ue') this.fieldDomainStore.updateUe(row.id, { angle });
+      else if (row.category === 'candidateRis') this.fieldDomainStore.updateCandidateRis(row.id, { angle });
+      else if (row.category === 'candidateBs') this.fieldDomainStore.updateCandidateBs(row.id, { angle });
+      else if (row.category === 'intelligentPanel') this.fieldDomainStore.updateIntelligentPanel(row.id, { angle });
+      else if (row.category === 'existingBs') this.fieldDomainStore.updateExistingBs(row.id, { angle });
+    });
     // [RowRead] Prefer floor-local row.x/row.y, legacy fallback supported.
     const rowX = Number((row as any).x);
     const rowY = Number((row as any).y);
@@ -10147,11 +10381,14 @@ private __antennaPlaceableSeq = 0;
     if (Date.now() - this.gizmoAttachedAtMs < 250) return;
     if (!this.scene) return;
 
-    const selected =
+    const selected = this.isPropertiesMode && this.propertiesLockedMesh
+      ? this.propertiesLockedMesh
+      : (
       this.getActiveSelectedOwner() ??
       this.selectedMesh ??
       this.phase2EditingOwner ??
-      this.phase2SelectedOwner;
+      this.phase2SelectedOwner
+    );
     if (!selected) return;
 
     const owner = this.resolveSceneObjectOwner(selected as any) ?? selected;
@@ -10501,6 +10738,7 @@ private __antennaPlaceableSeq = 0;
       x: localX,
       y: localY,
       z: heightZ,
+      angle: this.getObstacleAngleDeg(target),
     });
 
     // [BS_STORE_WRITE_TRACE] — verify floor-local coord write (rowX in [0,W], rowY in [0,D])
@@ -10540,6 +10778,7 @@ private __antennaPlaceableSeq = 0;
       x: local.x,
       y: local.y,
       z: absPos.y,
+      angle: this.getObstacleAngleDeg(target),
       position: { x: local.x, y: local.y, z: absPos.y },
     });
 
@@ -10572,6 +10811,7 @@ private __antennaPlaceableSeq = 0;
       x: mathPos.x,
       y: mathPos.y,
       z: mathPos.z,
+      angle: this.getObstacleAngleDeg(target),
     });
 
           }
@@ -10602,6 +10842,7 @@ private __antennaPlaceableSeq = 0;
       x: mathPos.x,
       y: mathPos.y,
       z: mathPos.z,
+      angle: this.getObstacleAngleDeg(target),
     });
 
           }
@@ -10630,6 +10871,7 @@ private __antennaPlaceableSeq = 0;
       x: local.x,
       y: local.y,
       z: absPos.y,
+      angle: this.getObstacleAngleDeg(target),
     });
 
           }
@@ -12014,6 +12256,7 @@ private __antennaPlaceableSeq = 0;
     }
 
     (this as any)._phase2EditObserver = this.scene.onPointerObservable.add((pi) => {
+      if (this.isPropertiesMode) return;
       if (!this.isEditMode()) return;
 
       if (pi.type !== PointerEventTypes.POINTERDOWN) return;
@@ -12157,6 +12400,7 @@ private __antennaPlaceableSeq = 0;
 
   // 使用 Babylon 的 PointerObservable：只在 Stage B + placementMode != none 時攔截記錄
   (this as any)._phase4PickObserver = this.scene.onPointerObservable.add((pi) => {
+    if (this.isPropertiesMode) return;
     if (pi.type !== PointerEventTypes.POINTERDOWN) return;
     if (pi.event.button !== 0) return;
     
@@ -14763,6 +15007,22 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     
       }
 
+  private applyStoredYaw(
+    target: { rotation?: Vector3 | null },
+    angle: unknown,
+    persist?: (angle: number) => void
+  ): void {
+    const deg = Number(angle);
+    if (!Number.isFinite(deg)) {
+      if (persist && target?.rotation) persist(this.getObstacleAngleDeg(target));
+      return;
+    }
+    if (!target?.rotation) return;
+    const rad = (deg * Math.PI) / 180;
+    if (Math.abs(target.rotation.y - rad) < 1e-4) return;
+    target.rotation.y = rad;
+  }
+
   // [Patch1][ObstacleAngle] Convert Babylon rotation (radian) to field storage (degree)
   private getObstacleAngleDeg(target: { rotation?: Vector3 | null } | null | undefined): number {
     return this.roundFieldNum(((target?.rotation?.y ?? 0) * 180) / Math.PI, 2);
@@ -15908,8 +16168,12 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
       const bounds = this.getWorldBoundsInfo(mesh as any);
       const floorCenter = this.sceneWorldToFloorLocalRow(bounds.centerX, bounds.centerZ);
 
-      const sceneFootprint = Array.isArray(existingMeta.footprintVertices)
-        ? existingMeta.footprintVertices
+      this.assignBuildingSceneWorldFootprint(mesh as AbstractMesh);
+      const promotedFootprint = Array.isArray((mesh as any).metadata?.footprintVertices)
+        ? (mesh as any).metadata.footprintVertices
+        : existingMeta.footprintVertices;
+      const sceneFootprint = Array.isArray(promotedFootprint)
+        ? promotedFootprint
             .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
             .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z))
         : [];
@@ -15935,6 +16199,11 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
         const fpExtents = this.footprintAxisExtentsXZ(localVerts);
         resolvedLength = this.roundFieldNum(fpExtents.sizeX);
         resolvedWidth = this.roundFieldNum(fpExtents.sizeZ);
+      }
+      if (!(resolvedLength > 0) || !(resolvedWidth > 0)) {
+        const dims = this.readBuildingFootprintDimensions(mesh as AbstractMesh, angleDeg, bounds);
+        if (!(resolvedLength > 0)) resolvedLength = this.roundFieldNum(dims.length);
+        if (!(resolvedWidth > 0)) resolvedWidth = this.roundFieldNum(dims.width);
       }
 
       const footprintField = this.footprintVerticesToFieldFootprintPoints(
@@ -15986,8 +16255,6 @@ private spawnRegionBoxAt(regionType: 'observeZone' | 'customZone', point: any, p
             }
           : {}),
       };
-      this.assignBuildingSceneWorldFootprint(mesh as AbstractMesh);
-
       this.attachFieldRowMetadata(mesh, obstacleRow.id);
       this.registerSceneObjectForFieldRow(
         obstacleRow.id,
@@ -16328,6 +16595,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.rightPanelType = null;
     this.isMenuVisible = false;
     this.isPropertiesMode = false;
+    this.clearPropertiesLock();
 
     // editor state reset
     this.editorMode = 'view';

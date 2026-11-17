@@ -1015,7 +1015,7 @@
   <div class="menu-header" (mousedown)="onMenuHeaderMouseDown($event)" (click)="$event.stopPropagation()">
     <div class="menu-title-block">
       <span class="menu-title">物件參數調整</span>
-      <span class="menu-subtitle" *ngIf="selectedMesh">{{ getContextMenuDisplayId() }}</span>
+      <span class="menu-subtitle" *ngIf="isPropertiesMode || selectedMesh">{{ getContextMenuDisplayId() }}</span>
     </div>
     <button class="menu-close-btn" (click)="onMenuHeaderClose($event)">✕</button>
   </div>
@@ -1028,20 +1028,75 @@
   <!-- ===== [MENU MODE: PROPERTIES] ===== -->
   <div *ngIf="isPropertiesMode" class="properties-panel">
     <div class="properties-content">
-      <!-- 大小 (Scale) - 全比例 -->
-      <div class="property-group">
-        <label>大小 (全比例)</label>
-        <input 
-          type="number" 
-          [value]="getUniformScaleForProperties()"
-          step="0.1"
-          min="0.1"
-          (input)="updateMeshTransform('scale', toNum($event.target.value), undefined, undefined)"
-          class="property-input">
-      </div>
-      
-      <!-- 三軸獨立縮放（基站／終端／RIS／樹木等僅等比，隱藏分軸） -->
-      <div class="property-group" *ngIf="!isUniformScalePropertiesTarget()">
+      <ng-container *ngIf="propertiesObstacleRow as obs; else genericSizeFields">
+        <div class="property-group">
+          <label>障礙物高度</label>
+          <div class="transform-row">
+            <div class="axis-input">
+              <span class="axis-label">高度</span>
+              <input
+                type="number"
+                [value]="obs.height"
+                step="0.01"
+                min="0.1"
+                (input)="onPropertiesObstacleMetric('height', toNum($event.target.value))"
+                class="property-input">
+            </div>
+            <span class="axis-label">公尺</span>
+          </div>
+        </div>
+        <div class="property-group">
+          <label>尺寸</label>
+          <div class="transform-row">
+            <ng-container *ngIf="isPropertiesCylinderObstacle(obs); else obstacleBoxSize">
+              <div class="axis-input">
+                <span class="axis-label">直徑</span>
+                <input
+                  type="number"
+                  [value]="obs.length"
+                  step="0.01"
+                  min="0.1"
+                  (input)="onPropertiesObstacleMetric('length', toNum($event.target.value))"
+                  class="property-input">
+              </div>
+            </ng-container>
+            <ng-template #obstacleBoxSize>
+              <div class="axis-input">
+                <span class="axis-label">長</span>
+                <input
+                  type="number"
+                  [value]="obs.length"
+                  step="0.01"
+                  min="0.1"
+                  (input)="onPropertiesObstacleMetric('length', toNum($event.target.value))"
+                  class="property-input">
+              </div>
+              <div class="axis-input">
+                <span class="axis-label">寬</span>
+                <input
+                  type="number"
+                  [value]="obs.width"
+                  step="0.01"
+                  min="0.1"
+                  (input)="onPropertiesObstacleMetric('width', toNum($event.target.value))"
+                  class="property-input">
+              </div>
+            </ng-template>
+            <div class="axis-input">
+              <span class="axis-label">角度</span>
+              <input
+                type="number"
+                [value]="obs.angle"
+                step="0.01"
+                (input)="onPropertiesObstacleMetric('angle', toNum($event.target.value))"
+                class="property-input">
+            </div>
+            <span class="axis-label">度</span>
+          </div>
+        </div>
+      </ng-container>
+      <ng-template #genericSizeFields>
+      <div class="property-group" *ngIf="!propertiesOmitsSize">
         <label>尺寸 (長/高/寬)</label>
         <div class="transform-row">
           <div class="axis-input">
@@ -1076,6 +1131,7 @@
           </div>
         </div>
       </div>
+      </ng-template>
       
       <div class="property-group">
         <app-coord-input
@@ -1096,8 +1152,24 @@
         </app-coord-input>
       </div>
       
-      <!-- 旋轉 (三軸橫排) -->
-      <div class="property-group">
+      <div class="property-group" *ngIf="propertiesOmitsSize">
+        <label>旋轉</label>
+        <div class="transform-row">
+          <div class="axis-input">
+            <span class="axis-label">角度</span>
+            <input
+              type="number"
+              [value]="propertiesYawDegrees"
+              step="1"
+              (input)="onPropertiesYawChange(toNum($event.target.value))"
+              class="property-input">
+          </div>
+          <span class="axis-label">度</span>
+        </div>
+      </div>
+
+      <!-- 旋轉 (三軸橫排)；障礙物與通訊元件／終端改走單一角度 -->
+      <div class="property-group" *ngIf="!propertiesObstacleRow && !propertiesOmitsSize">
         <label>旋轉 (度)</label>
         <div class="transform-row">
           <div class="axis-input">
