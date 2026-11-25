@@ -23,8 +23,17 @@ import {
 import { buildApParamsFromExistingBsRow, parseGuardIntervalNs } from '../models/existing-bs-settings.helper';
 import { normalizeFiveGFieldBand } from '../utils/radio-band-options.util';
 
-/** POST /api/storeTask 天線／候選點 installation 一律為 Customized */
+/** 候選點安裝方式：自訂 Customized、吸頂 Ceiling、壁掛 Hanging。 */
 const STORE_TASK_INSTALLATION = 'Customized';
+
+function storeTaskInstallationValue(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (raw === 'Ceiling' || raw === 'Hanging' || raw === 'Customized') return raw;
+  const lower = raw.toLowerCase();
+  if (lower === 'ceiling' || raw === '吸頂') return 'Ceiling';
+  if (lower === 'wall' || lower === 'hanging' || raw === '壁掛') return 'Hanging';
+  return STORE_TASK_INSTALLATION;
+}
 
 function resolveAntennaCarrierFrequency(row: ExistingBsFieldRow, fallback = 4850): number {
   return Number(
@@ -813,7 +822,7 @@ export function buildStoreTaskCandidateBsFromFieldRows(
 
   const position = (rows ?? []).map((row) => ({
     coordinate: [Number(row?.x ?? 0), Number(row?.y ?? 0), Number(row?.z ?? 0)],
-    installation: STORE_TASK_INSTALLATION,
+    installation: storeTaskInstallationValue(row?.installation),
     floorId: 1,
   }));
 
@@ -937,7 +946,7 @@ export function normalizeStoreTaskCandidateBs(candidate: unknown): StoreTaskCand
           Number(coordinate[1] ?? 0),
           Number(coordinate[2] ?? 0),
         ],
-        installation: STORE_TASK_INSTALLATION,
+        installation: storeTaskInstallationValue(pos['installation']),
         floorId: Number(pos['floorId'] ?? 1),
       };
       return row;

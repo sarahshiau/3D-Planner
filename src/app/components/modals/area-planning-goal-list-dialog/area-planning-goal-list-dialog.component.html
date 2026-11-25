@@ -1,0 +1,27 @@
+<div class="dt-modal-card">
+  <div class="dt-modal-header">
+    <div class="dt-modal-title">規劃目標設定</div>
+    <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
+  </div>
+
+  <div class="dt-modal-body">
+    <div class="dt-grid-head area-list-head">
+      <div>觀測區域</div>
+      <div>規劃目標設定</div>
+      <div>刪除</div>
+    </div>
+
+    <div class="dt-empty" *ngIf="areas.length === 0">場域內無觀測區域</div>
+
+    <div class="dt-grid-row area-list-row" *ngFor="let area of areas">
+      <div class="area-name">{{ area.name }}</div>
+      <button type="button" class="dt-btn" (click)="onEdit(area)">編輯</button>
+      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(area)">刪除</button>
+    </div>
+  </div>
+
+  <div class="dt-modal-footer">
+    <button type="button" class="dt-btn" (click)="onCancel()">取消</button>
+    <button type="button" class="dt-btn dt-btn-primary" (click)="onConfirm()">確定</button>
+  </div>
+</div>

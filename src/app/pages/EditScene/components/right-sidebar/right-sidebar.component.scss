@@ -457,10 +457,12 @@
 }
 
 .rs-icons {
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px;
+  padding: 10px 8px;
 }
 
 .rs-icon-btn {
@@ -1063,108 +1065,208 @@
 
 /* ===== [SETTING_LAYOUT] ===== */
 .setting-layout {
-  padding: var(--rs-pad-panel);
-  color: #fff;
+  padding: 12px 14px 20px;
+  color: var(--rs-text-primary);
   height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  gap: 14px;
 
   .setting-group {
-    background: var(--rs-bg-soft);
+    background: var(--rs-surface-soft);
     border: 1px solid var(--rs-border-divider);
-    border-radius: var(--rs-r-panel);
-    padding: var(--rs-pad-section);
+    border-radius: 12px;
+    padding: 12px 14px 4px;
 
     .group-header {
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 12px;
-      font-size: 14px;
-      color: #fff;
-      
+      margin: 0 0 4px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rs-border-divider);
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+      color: var(--rs-text-primary);
+
       .info-icon {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 14px;
-        height: 14px;
-        border: 1px solid #ccc;
+        width: 18px;
+        height: 18px;
+        border: none;
         border-radius: 50%;
-        font-size: 10px;
+        background: rgba(59, 130, 246, 0.18);
+        color: #9ec1ff;
+        font-size: 11px;
+        font-weight: 700;
         font-style: normal;
+        font-family: Georgia, "Times New Roman", serif;
       }
     }
 
     .info-list {
       display: flex;
       flex-direction: column;
-      gap: 0;
     }
   }
 
   .info-item {
-    display: flex;
-    justify-content: flex-start;
-    background: var(--rs-bg-card);
-    border: 1px solid var(--rs-border-card);
-    border-radius: var(--rs-r-card);
-    margin-bottom: 8px;
-    padding: 10px 12px;
-    font-size: 13px;
+    display: grid;
+    grid-template-columns: minmax(7.5em, 42%) minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: baseline;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    margin: 0;
+    padding: 9px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 12.5px;
+
+    &:last-child {
+      border-bottom: none;
+    }
 
     &.no-bg {
       background: transparent;
-      border-color: transparent;
       padding-left: 0;
+      padding-right: 0;
     }
 
     .label {
-      color: rgba(255,255,255,0.6);
-      margin-right: 12px;
-      white-space: nowrap;
+      color: var(--rs-text-weak);
+      font-weight: 500;
+      line-height: 1.45;
+      white-space: normal;
     }
 
     .value {
       color: var(--rs-text-primary);
       font-weight: 600;
+      text-align: right;
+      line-height: 1.45;
+      word-break: break-word;
 
       &.multiline,
-      &.formula-text {
+      &.formula-text,
+      &.goal-value {
         white-space: pre-line;
-        line-height: 1.5;
       }
 
-      &.formula-text sub {
-        font-size: 0.72em;
-        line-height: 0;
-      }
-    }
-  }
+      &.formula-text {
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.01em;
 
-  .sub-group {
-    margin-top: 8px;
-    padding-left: 12px;
-    border-left: 2px solid var(--rs-border-divider);
-
-    .formula-card {
-      background: var(--rs-bg-card);
-      border: 1px solid var(--rs-border-card);
-      border-radius: var(--rs-r-card);
-      padding: 10px 12px;
-
-      .info-item {
-        margin-bottom: 4px;
-
-        &:last-child {
-          margin-bottom: 0;
+        sub {
+          font-size: 0.72em;
+          line-height: 0;
         }
       }
     }
   }
 
+  .sub-group {
+    margin: 4px 0 8px;
+    padding: 2px 0 2px 10px;
+    border-left: 2px solid rgba(59, 130, 246, 0.45);
+
+    > .info-item {
+      border-bottom: none;
+      padding-bottom: 4px;
+
+      .label {
+        color: var(--rs-text-secondary);
+        font-weight: 650;
+      }
+    }
+
+    .formula-card {
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--rs-border-card);
+      border-radius: 8px;
+      padding: 4px 10px;
+      margin-bottom: 8px;
+
+      .info-item {
+        grid-template-columns: 1fr;
+        row-gap: 2px;
+        border-bottom: none;
+        padding: 6px 0;
+
+        .value {
+          text-align: left;
+        }
+      }
+    }
+  }
+
+  .goal-card {
+    margin: 8px 0;
+    padding: 10px 12px 2px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid var(--rs-border-card);
+    border-left: 3px solid var(--rs-text-weak);
+
+    &.passed {
+      border-left-color: var(--rs-success);
+    }
+
+    &.failed {
+      border-left-color: var(--rs-danger);
+    }
+
+    .goal-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .goal-title {
+      margin: 4px 0 2px;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.45;
+    }
+
+    .goal-status {
+      flex: 0 0 auto;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.6;
+
+      &.passed {
+        color: #d9ffe8;
+        background: rgba(82, 196, 26, 0.22);
+      }
+
+      &.failed {
+        color: #ffd6d6;
+        background: rgba(255, 77, 79, 0.22);
+      }
+
+      &.unknown {
+        color: var(--rs-text-weak);
+        background: rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    .info-item:last-child {
+      border-bottom: none;
+    }
+  }
+
   .mt-20 {
-    margin-top: 20px;
+    margin-top: 0;
   }
 
   .pagination-footer {
@@ -1652,6 +1754,12 @@
 }
 
 /* ===== [Object Panel] Card-style skeleton ===== */
+.object-panel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .object-segment-tabs {
   display: flex;
   gap: 4px;

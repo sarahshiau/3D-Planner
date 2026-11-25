@@ -1,6 +1,7 @@
 /* src/app/pages/EditScene/panels/edit-field-panel/edit-field-panel.component.scss */
 
 @use '../../../../../../styles/panel-shared' as shared;
+@use '../../../../../../styles/form-controls' as fc;
 
 :host {
   display: block;
@@ -25,8 +26,8 @@
   --rs-r-card: 8px;
 
   --rs-pad-panel: 12px 14px;
-  --rs-pad-section: 16px;
-  --rs-pad-card: 12px;
+  --rs-pad-section: 12px;
+  --rs-pad-card: 10px;
 
   --rs-text-primary: #fff;
   --rs-text-weak: rgba(255,255,255,0.6);
@@ -142,33 +143,91 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
+  margin: 6px 0;
+
+  > span:not(.field-label) {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--rs-text-weak);
+  }
 }
 
 .field-label {
-  width: 25%;
+  flex: 0 0 72px;
   font-size: 12px;
-  opacity: 1;
   color: var(--rs-text-weak);
-  flex-shrink: 0;
 }
 
 .field-line--gps-origin .field-label {
-  width: auto;
+  flex-basis: auto;
   min-width: 7.5em;
 }
 
 .field-line input[type='number'],
-.field-line input[type='text'],
+.field-line input[type='text'] {
+  @include fc.field;
+  @include fc.no-spin;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 48px;
+  max-width: 160px;
+}
+
 .field-line select {
-  // flex: 1 1 auto;
+  @include fc.select;
+  flex: 1 1 auto;
+  max-width: 200px;
+}
+
+.field-line .unit {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--rs-text-weak);
+}
+
+/* 尺寸列：長 / 寬 / 角度 平均分配寬度 */
+.field-line--dims {
+  flex-wrap: wrap;
+  row-gap: 6px;
+
+  > .field-label {
+    flex-basis: 100%;
+  }
+}
+
+.dim-group {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 4px 6px;
-  margin: 5px;
-  border-radius: 6px;
-  background: rgb(11 22 45);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
+}
+
+.dim-field {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+
+  > span {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--rs-text-weak);
+  }
+
+  input[type='number'] {
+    @include fc.field;
+    @include fc.no-spin;
+    flex: 1 1 auto;
+    width: 0;
+    min-width: 0;
+    padding: 0 6px;
+  }
 }
 
 /* basic 場域資訊 */
@@ -186,15 +245,20 @@
 }
 
 .obstacle-item {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(8, 20, 44, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.2);
+  }
 }
 
 .obstacle-item.is-selected {
-  border-color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  border-color: fc.$fc-accent;
+  background: rgba(128, 255, 232, 0.06);
 }
 
 .obstacle-header {
@@ -214,15 +278,20 @@
 }
 
 .simple-item {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(8, 20, 44, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.2);
+  }
 }
 
 .simple-item.is-selected {
-  border-color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  border-color: fc.$fc-accent;
+  background: rgba(128, 255, 232, 0.06);
 }
 
 .simple-item-header {

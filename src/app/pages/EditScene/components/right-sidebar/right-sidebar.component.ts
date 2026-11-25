@@ -16,7 +16,7 @@ import type { RisApi } from 'src/app/models/ris.model';
 import { ResultPanelVm } from '../../../../models/result-panel.model';
 import { buildResultPanelVm } from '../../../../builders/result-panel.builder';
 import { DEFAULT_EVALUATION_FUNC } from 'src/app/mocks/task-payload.mock';
-import { SubfieldRow } from 'src/app/models/field-domain.model';
+import { SubfieldRow, SuggestedInstallPick } from 'src/app/models/field-domain.model';
 import type { ObservationAreaCountsVm, SubfieldAnalysisSliceVm, SubfieldAnalysisVm } from 'src/app/models/subfield-analysis.vm';
 import { buildSubfieldAnalysisVms } from 'src/app/builders/subfield-analysis.builder';
 import {
@@ -139,6 +139,9 @@ type RisObjectSummaryVm = {
 type RisObjectRowVm = {
   id: number;
   rowId?: string | null;
+  /** 在來源陣列中的位置。同型號 RIS 的 id / risID 會重複，不能拿來對場景物件。 */
+  listIndex?: number | null;
+  rawPosition?: unknown;
   title: string;
   type: 'default' | 'candidate';
   items: ObjectInfoItemVm[];
@@ -168,6 +171,8 @@ type ObjectCardSelectPayload = {
   backendId: number | null;
   rowId?: string | null;
   rowIndex?: number | null;
+  /** API 原始 position，同型號多面 RIS 以此對回場景。 */
+  rawPosition?: unknown;
 };
 
 type ObjectPanelCardVm = {
@@ -234,6 +239,19 @@ type SettingBsApVm = {
   items: SettingInfoItemVm[];
 };
 
+/** 與規劃目標面板的預設勾選一致：只開覆蓋率 95%。 */
+const DEFAULT_WHOLE_OBJECTIVES = {
+  coverage: { enabled: true, ratio: 0.95 },
+};
+
+type SettingPlanningGoalVm = {
+  title: string;
+  status: 'passed' | 'failed' | 'unknown';
+  statusText: string;
+  condition: string;
+  result: string;
+};
+
 @Component({
   selector: 'app-right-sidebar',
   standalone: true,
@@ -258,6 +276,17 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   @Input() gpsOriginLat: number | null = null;
   @Input() gpsOriginLon: number | null = null;
   @Input() gpsOriginAlt = 0;
+  /** 結果頁隨機（或日後 API）選定的可放置位置。 */
+  @Input()
+  set suggestedInstalls(value: SuggestedInstallPick[] | null) {
+    this.suggestedInstallsSignal.set(value ?? []);
+  }
+  /** 編輯頁「規劃目標」面板的暫存；尚無評估 API，結果頁依此產生目標與假結果。 */
+  @Input()
+  set planningSnapshot(value: any | null) {
+    this.planningSnapshotSignal.set(value ?? null);
+  }
+  private readonly planningSnapshotSignal = signal<any | null>(null);
   @Output() downloadReport = new EventEmitter<void>();
   @Output() panelChange = new EventEmitter<RightPanelType>();
   // ===== [RESULT:A-FEATURE] save/export triggers =====
@@ -417,11 +446,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     },
   ];
   
-  // Object panel state management
+  // Object panel：先分既有／建議，再分基站／RIS
+  readonly objectSourceMode = signal<'existing' | 'planned'>('existing');
   activeObjectTab = signal<'bs' | 'ris'>('bs');
-  bsViewMode = signal<'existing' | 'planned'>('existing');
-  readonly risViewMode = signal<'existing' | 'suggest'>('existing');
   readonly terminalViewMode = signal<'existing' | 'suggest'>('existing');
+  private readonly suggestedInstallsSignal = signal<SuggestedInstallPick[]>([]);
 
   readonly objectRawResult = computed<any>(() => {
     const signalData = this.resultService.result?.();
@@ -524,15 +553,15 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   ];
 
   readonly visibleResultButtons = computed(() => {
-    const buttons = this.resultButtonsBase.map((btn) => {
-      if (btn.id !== 'analysis') return btn;
-      return {
-        ...btn,
-        title: this.isRayTracingAnalysis() ? '射線分析' : '深入分析',
-      };
-    });
-    if (!this.isSimulationModeEffective()) return buttons;
-    return buttons.filter(btn => btn.id !== 'result');
+    return this.resultButtonsBase
+      .filter((btn) => btn.id !== 'result')
+      .map((btn) => {
+        if (btn.id !== 'analysis') return btn;
+        return {
+          ...btn,
+          title: this.isRayTracingAnalysis() ? '射線分析' : '深入分析',
+        };
+      });
   });
 
   private readonly http = inject(HttpClient);
@@ -680,17 +709,9 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       });
     });
 
-    // Step 3: simulation mode 時主動清掉 result panel
     effect(() => {
-      if (this.isSimulationModeEffective() && this.activeResult() === 'result') {
-        this.activeResult.set('analysis');
-      }
-    });
-
-    // Step 4: simulation mode 時把「建議規劃基站」view 重設為「既有基站」
-    effect(() => {
-      if (this.isSimulationModeEffective() && this.bsViewMode() === 'planned') {
-        this.bsViewMode.set('existing');
+      if (this.activeResult() === 'result') {
+        this.activeResult.set(null);
       }
     });
 
@@ -1252,28 +1273,224 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       input?.bsList?.defaultBs?.[0]?.params?.band ??
       null;
 
+    const planning = !this.isSimulationModeEffective();
+    const candidateCount = this.fieldDomainState()?.candidateBs?.length
+      ?? (Array.isArray(input?.bsList?.candidateBs) ? input.bsList.candidateBs.length : 0);
+    const existingCount = this.fieldDomainState()?.existingBs?.length || bsCount;
     const items: SettingInfoItemVm[] = [
       { label: '網路種類', value: protocolText },
     ];
 
     if (has5g) {
-      items.push({ label: '5G頻段', value: this.safeText(lteBand) });
-      items.push({ label: '5G雙工方式', value: this.formatDuplexText(input) });
+      items.push({
+        label: planning && !hasWifi ? '頻段' : '5G頻段',
+        value: this.safeText(lteBand),
+      });
+      items.push({
+        label: planning && !hasWifi ? '雙工方式' : '5G雙工方式',
+        value: this.formatDuplexText(input),
+      });
     }
     if (hasWifi) {
       items.push({ label: 'Wi-Fi頻段', value: this.formatWifiBandText(input) });
     }
 
-    items.push(
-      { label: '基站', value: `共${bsCount}台` },
-      { label: 'AP', value: `共${apCount}台` }
-    );
+    if (planning) {
+      items.push(
+        { label: '可安裝無線基站位置', value: `共${candidateCount}處` },
+        { label: '既有基站', value: `共${existingCount}台` },
+        { label: '發射功率範圍', value: this.resolveTxPowerRangeText(input) },
+      );
+      if (hasWifi) {
+        items.push({ label: 'AP', value: `共${apCount}台` });
+      }
+    } else {
+      items.push(
+        { label: '基站', value: `共${bsCount}台` },
+        { label: 'AP', value: `共${apCount}台` }
+      );
+    }
 
     return {
-      title: '基站/AP資訊',
+      title: planning && has5g && !hasWifi ? '基站資訊' : '基站/AP資訊',
       items,
     };
   });
+
+  /** 規劃模式才顯示：依編輯頁勾選的目標列出條件，結果先用固定種子的假資料。 */
+  readonly settingPlanningGoals = computed<SettingPlanningGoalVm[]>(() => {
+    if (this.isSimulationModeEffective()) return [];
+    const snapshot = this.planningSnapshotSignal();
+    const mode = snapshot?.selectedPlanningMode ?? 'whole';
+
+    if (mode === 'ue') return this.buildUeGoals(snapshot?.ueObjectives);
+    if (mode === 'area') return this.buildAreaGoals(snapshot?.observeAreaPlans);
+    return this.buildWholeGoals(snapshot?.wholeObjectives ?? DEFAULT_WHOLE_OBJECTIVES);
+  });
+
+  private resolveTxPowerRangeText(input: any): string {
+    const snapshot = this.planningSnapshotSignal();
+    const radio = snapshot?.duplexMode === 'FDD' ? snapshot?.fddConfig : snapshot?.tddConfig;
+    if (radio) {
+      const min = this.asFiniteNumber(radio.txPowerMin);
+      const max = this.asFiniteNumber(radio.txPowerMax);
+      const unit = radio.txPowerUnit === 'mW' ? 'mW' : 'dBm';
+      if (min !== null && max !== null) return `${min} ${unit} ~ ${max} ${unit}`;
+    }
+    const txRange = input?.bsSetting?.txPowerRange;
+    const txMin = Array.isArray(txRange) ? txRange[0] : input?.powerMinRange;
+    const txMax = Array.isArray(txRange) ? txRange[1] : input?.powerMaxRange;
+    return this.formatTxPowerRangeText(txMin, txMax);
+  }
+
+  private buildWholeGoals(objectives: any): SettingPlanningGoalVm[] {
+    const goals: SettingPlanningGoalVm[] = [];
+    const o = objectives ?? {};
+    if (o.coverage?.enabled) {
+      goals.push(this.mockRatioGoal('強化整體場域內訊號覆蓋量', '覆蓋率', o.coverage.ratio, ''));
+    }
+    if (o.sinr?.enabled) {
+      for (const row of this.objectiveRows(o.sinr, 'qualityDb', 15)) {
+        goals.push(this.mockRatioGoal(
+          '強化整體場域訊號品質', '場域內面積', row.ratio, `${row.op} ${row.value} dB`
+        ));
+      }
+    }
+    if (o.rsrp?.enabled) {
+      for (const row of this.objectiveRows(o.rsrp, 'strengthDbm', -90)) {
+        goals.push(this.mockRatioGoal(
+          '強化整體場域訊號強度', '場域內面積', row.ratio, `${row.op} ${row.value} dBm`
+        ));
+      }
+    }
+    if (o.throughput?.enabled) {
+      for (const row of this.throughputRows(o.throughput, 250, 350)) {
+        goals.push(this.mockRatioGoal(
+          '強化整體場域訊號穩定度', '場域內面積', row.ratio, `${row.dir} ${row.op} ${row.value} Mbps`
+        ));
+      }
+    }
+    return goals;
+  }
+
+  private buildUeGoals(objectives: any): SettingPlanningGoalVm[] {
+    const goals: SettingPlanningGoalVm[] = [];
+    const o = objectives ?? {};
+    if (o.throughput?.enabled) {
+      for (const row of this.throughputRows(o.throughput, 5, 5)) {
+        goals.push(this.mockRatioGoal(
+          '強化行動終端傳輸速率上限', '終端數量', row.ratio, `${row.dir} ${row.op} ${row.value} Mbps`
+        ));
+      }
+    }
+    if (o.coverage?.enabled) {
+      goals.push(this.mockRatioGoal('強化行動終端有訊號覆蓋的比率', '覆蓋率', o.coverage.ratio, ''));
+    }
+    if (o.delay?.enabled) {
+      goals.push(this.mockRatioGoal(
+        '強化行動終端延遲表現', '終端數量', o.delay.ratio, `延遲 <= ${o.delay.threshold ?? 5} ms`
+      ));
+    }
+    return goals;
+  }
+
+  private buildAreaGoals(plans: Record<string, any[]> | null | undefined): SettingPlanningGoalVm[] {
+    if (!plans || typeof plans !== 'object') return [];
+    const observes = this.fieldDomainState()?.observes ?? [];
+    const labels: Record<string, { text: string; unit: string }> = {
+      quality: { text: '訊號品質', unit: 'dB' },
+      strength: { text: '訊號強度', unit: 'dBm' },
+      coverage: { text: '訊號覆蓋', unit: '%' },
+      throughput: { text: '傳輸速率', unit: 'Mbps' },
+    };
+    const goals: SettingPlanningGoalVm[] = [];
+    for (const [areaId, rows] of Object.entries(plans)) {
+      const seq = observes.find((row) => row.id === areaId)?.seq;
+      const areaName = seq != null ? `觀測區域${seq}` : '觀測區域';
+      for (const row of rows ?? []) {
+        const meta = labels[row?.goal];
+        if (!meta) continue;
+        const title = `強化${areaName}${meta.text}`;
+        if (row.goal === 'coverage') {
+          goals.push(this.mockRatioGoal(title, '覆蓋率', Number(row.value) / 100, ''));
+        } else {
+          goals.push(this.mockRatioGoal(
+            title, '區域內面積', 0.95, `${row.op ?? '>='} ${row.value} ${meta.unit}`
+          ));
+        }
+      }
+    }
+    return goals;
+  }
+
+  private objectiveRows(
+    target: any,
+    valueKey: 'qualityDb' | 'strengthDbm',
+    fallback: number
+  ): { ratio: number; op: string; value: number }[] {
+    const rows = Array.isArray(target?.rows) ? target.rows : [];
+    if (rows.length) {
+      return rows.map((row: any) => ({
+        ratio: Number(row.areaPct) / 100,
+        op: row.op ?? '>=',
+        value: Number(row[valueKey]),
+      }));
+    }
+    return [{ ratio: Number(target?.ratio ?? 0.95), op: '>=', value: Number(target?.threshold ?? fallback) }];
+  }
+
+  private throughputRows(
+    target: any,
+    ulDefault: number,
+    dlDefault: number
+  ): { ratio: number; dir: string; op: string; value: number }[] {
+    const rows = Array.isArray(target?.rows) ? target.rows : [];
+    if (rows.length) {
+      return rows.map((row: any) => ({
+        ratio: Number(row.areaPct) / 100,
+        dir: row.ulDl ?? 'DL',
+        op: row.op ?? '>=',
+        value: Number(row.mbps),
+      }));
+    }
+    const ratio = Number(target?.ratio ?? 0.95);
+    return [
+      { ratio, dir: 'UL', op: '>=', value: Number(target?.ulMbps ?? ulDefault) },
+      { ratio, dir: 'DL', op: '>=', value: Number(target?.dlMbps ?? dlDefault) },
+    ];
+  }
+
+  /** 假結果：以目標字串當種子，實際比例落在目標 -3% ~ +4%，重算時不會跳動。 */
+  private mockRatioGoal(
+    title: string,
+    subject: string,
+    targetRatio: unknown,
+    suffix: string
+  ): SettingPlanningGoalVm {
+    const target = Math.min(1, Math.max(0, Number(targetRatio) || 0));
+    const seedText = `${title}|${subject}|${target}|${suffix}`;
+    let hash = 0;
+    for (let i = 0; i < seedText.length; i += 1) {
+      hash = (hash * 31 + seedText.charCodeAt(i)) | 0;
+    }
+    const unit = ((hash >>> 0) % 1000) / 1000;
+    const actual = Math.min(1, Math.max(0, target + (unit * 0.07 - 0.03)));
+    const passed = actual >= target;
+    const pct = (v: number) => {
+      const n = Math.round(v * 1000) / 10;
+      return Number.isInteger(n) ? `${n}%` : `${n.toFixed(1)}%`;
+    };
+    const tail = suffix ? ` ${suffix}` : '';
+    const op = subject === '覆蓋率' ? '>= ' : '';
+    const eq = subject === '覆蓋率' ? '= ' : '';
+    return {
+      title,
+      status: passed ? 'passed' : 'failed',
+      statusText: passed ? '達標' : '未達標',
+      condition: `${subject} ${op}${pct(target)}${tail}`,
+      result: `${subject} ${eq}${pct(actual)}${tail}`,
+    };
+  }
 
   select(id: RightPanelType) {
     this.active = this.active === id ? null : id;
@@ -1281,7 +1498,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   }
 
   selectResult(id: ResultNavId) {
-    if (this.isSimulationModeEffective() && id === 'result') {
+    if (id === 'result') {
       return;
     }
 
@@ -1300,7 +1517,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     fallbackTitle: string,
   ): string {
     if (!payload) return fallbackTitle;
-    return `${payload.objectKind}:${payload.sourceType}:${payload.rowId ?? payload.backendId ?? fallbackTitle}`;
+    const index = payload.rowIndex != null ? `#${payload.rowIndex}` : '';
+    return `${payload.objectKind}:${payload.sourceType}:${payload.rowId ?? payload.backendId ?? fallbackTitle}${index}`;
   }
 
   onObjectCardClick(card: ObjectPanelCardVm): void {
@@ -1467,8 +1685,16 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const summary = this.settingSummaryVm();
     const pathLoss = this.settingPathLossSectionVm();
     const bsAp = this.settingBsApVm();
+    const goalItems = this.settingPlanningGoals().flatMap((goal) => [
+      { label: '規劃目標', value: `${goal.title} (${goal.statusText})` },
+      { label: '設定條件', value: goal.condition },
+      { label: '規劃結果', value: goal.result },
+    ]);
     return {
-      summary: summary.items.map((item) => ({ label: item.label, value: item.value })),
+      summary: [
+        ...summary.items.map((item) => ({ label: item.label, value: item.value })),
+        ...goalItems,
+      ],
       pathLossTitle: pathLoss.title,
       pathLossEntries: pathLoss.entries.map((entry) => ({
         protocolLabel: entry.protocolLabel,
@@ -1644,6 +1870,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     const maxVal = this.asFiniteNumber(max);
     if (minVal === null || maxVal === null) return '—';
     return `${minVal} ~ ${maxVal} ${unit}`;
+  }
+
+  private formatTxPowerRangeText(min: unknown, max: unknown): string {
+    const minVal = this.asFiniteNumber(min);
+    const maxVal = this.asFiniteNumber(max);
+    if (minVal === null || maxVal === null) return '—';
+    return `${minVal} dBm ~ ${maxVal} dBm`;
   }
 
   private formatWithUnit(value: unknown, unit: string, precision = 0): string {
@@ -2296,12 +2529,11 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
     const vm: RisObjectRowVm = {
       id: idNum,
+      listIndex: rowIndex ?? null,
+      rawPosition: row?.position ?? row?.coordinate ?? null,
       rowId:
         row?.rowId != null ? String(row.rowId) :
         row?.fieldRowId != null ? String(row.fieldRowId) :
-        row?.id != null ? String(row.id) :
-        row?.ID != null ? String(row.ID) :
-        row?.risID != null ? String(row.risID) :
         null,
       title: this.resolveRisTitle(row, rowIndex),
       type,
@@ -2407,18 +2639,36 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   readonly suggestBsObjectRows = computed<BsObjectRowVm[]>(() => {
     if (this.isSimulationModeEffective()) return [];
+
+    const chosen = this.objectChosenCandidateBs();
+    if (chosen.length) {
+      return chosen
+        .map(row => this.buildBsObjectRowVm(row, 'candidate'))
+        .filter((row): row is BsObjectRowVm => !!row)
+        .sort((a, b) => a.id - b.id);
+    }
+
+    const picks = this.suggestedInstallsSignal().filter((pick) => pick.kind === 'bs');
+    if (!picks.length) return [];
+    const pickById = new Map(picks.map((pick) => [pick.fieldRowId, pick]));
     const storeRows = this.fieldDomainState()?.candidateBs ?? [];
     return storeRows
-      .map(row => this.buildBsObjectRowVm(row, 'candidate'))
+      .filter((row) => pickById.has(row.id))
+      .map(row => {
+        const pick = pickById.get(row.id)!;
+        return this.buildBsObjectRowVm(
+          { ...row, seq: pick.seq, title: `建議基站 ${pick.seq}`, txPower: pick.txPowerDbm },
+          'candidate'
+        );
+      })
       .filter((row): row is BsObjectRowVm => !!row)
       .sort((a, b) => a.id - b.id);
   });
 
   readonly activeBsObjectRows = computed<BsObjectRowVm[]>(() => {
-    if (this.isSimulationModeEffective() || this.bsViewMode() !== 'planned') {
-      return this.existingBsObjectRows();
-    }
-    return this.suggestBsObjectRows();
+    return this.objectSourceMode() === 'planned'
+      ? this.suggestBsObjectRows()
+      : this.existingBsObjectRows();
   });
 
   readonly hasActiveBsObjectRows = computed<boolean>(() => {
@@ -2426,14 +2676,13 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly bsObjectEmptyText = computed<string>(() => {
-    if (this.isSimulationModeEffective()) {
-      return this.resultProtocolSignal() === 'Wi-Fi'
-        ? '目前沒有 AP 資料'
-        : '目前沒有基站資料';
+    if (this.objectSourceMode() === 'planned') {
+      return '目前沒有建議規劃基站';
     }
-    return this.bsViewMode() === 'planned'
-      ? '目前沒有建議規劃基站'
-      : '目前沒有既有基站資料';
+    if (this.isSimulationModeEffective() && this.resultProtocolSignal() === 'Wi-Fi') {
+      return '目前沒有 AP 資料';
+    }
+    return '目前沒有既有基站資料';
   });
 
   // RIS Object VMs
@@ -2473,9 +2722,17 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
     }
 
     const input = this.objectInputDefaultRis();
-    if (!input.length) return [];
     const chosen = this.objectChosenDefaultRis();
-    if (!chosen.length) return [];
+    if (!chosen.length) {
+      const storeRows = this.fieldDomainState()?.intelligentPanels ?? [];
+      const source = storeRows.length ? storeRows : input;
+      return source
+        .map((row: any, idx: number) =>
+          this.buildRisObjectRowVm(this.enrichRisRowForDisplay(row), 'default', idx)
+        )
+        .filter((row): row is RisObjectRowVm => row != null);
+    }
+    if (!input.length) return [];
 
     const built = chosen
       .map((row: any, idx: number) => {
@@ -2507,7 +2764,35 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   readonly suggestRisObjectRows = computed<RisObjectRowVm[]>(() => {
     const chosen = this.objectChosenCandidateRis();
-    if (!chosen.length) return [];
+    if (!chosen.length) {
+      const picks = this.suggestedInstallsSignal().filter((pick) => pick.kind === 'ris');
+      if (!picks.length) return [];
+      const rowsById = new Map(
+        (this.fieldDomainState()?.candidateRis ?? []).map((row) => [row.id, row])
+      );
+      const angle = (v: number | undefined) => (v != null ? `${v}°` : '—');
+      return picks
+        .map((pick): RisObjectRowVm | null => {
+          const row = rowsById.get(pick.fieldRowId);
+          if (!row) return null;
+          return {
+            id: pick.seq,
+            listIndex: pick.seq - 1,
+            rawPosition: null,
+            rowId: row.id,
+            title: `建議 RIS ${pick.seq}`,
+            type: 'candidate',
+            items: [
+              { label: 'RIS 位置', value: this.formatBsLocationText(row) },
+              { label: '所選RIS', value: pick.risName ?? '—' },
+              { label: '建議配置', value: pick.profileName ?? '—' },
+              { label: '安裝水平角', value: angle(pick.insHorizontal) },
+              { label: '安裝垂直角', value: angle(pick.insVertical) },
+            ],
+          };
+        })
+        .filter((row): row is RisObjectRowVm => row != null);
+    }
     const input = this.objectInputCandidateRis();
 
     const built = chosen
@@ -2537,7 +2822,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly activeRisObjectRows = computed<RisObjectRowVm[]>(() => {
-    return this.risViewMode() === 'suggest'
+    return this.objectSourceMode() === 'planned'
       ? this.suggestRisObjectRows()
       : this.existingRisObjectRows();
   });
@@ -2547,7 +2832,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
   });
 
   readonly risObjectEmptyText = computed<string>(() => {
-    return this.risViewMode() === 'suggest'
+    return this.objectSourceMode() === 'planned'
       ? '目前沒有建議規劃 RIS'
       : '目前沒有既有 RIS 資料';
   });
@@ -2729,7 +3014,8 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
       displayTitle: this.resolveRisCardTitle(row),
       backendId: row.id ?? null,
       rowId: row.rowId != null ? String(row.rowId) : null,
-      rowIndex: row.id ?? null,
+      rowIndex: row.listIndex ?? null,
+      rawPosition: row.rawPosition ?? null,
     };
     return {
       title: this.resolveRisCardTitle(row),
@@ -2774,9 +3060,7 @@ export class RightSidebarComponent implements AfterViewInit, OnInit, OnChanges {
 
   readonly currentObjectCards = computed<ObjectPanelCardVm[]>(() => {
     if (this.activeObjectTab() === 'bs') {
-      const rows = this.activeBsObjectRows();
-      const useRows = rows.length ? rows : (this.isSimulationModeEffective() ? [] : this.mockBsCardRows);
-      return useRows.map(row => this.buildBsCardVm(row));
+      return this.activeBsObjectRows().map(row => this.buildBsCardVm(row));
     }
 
     if (this.activeObjectTab() === 'ris') {

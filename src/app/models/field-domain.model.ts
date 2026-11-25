@@ -191,6 +191,8 @@ export interface CandidateBsFieldRow extends FieldRowBase {
   z: number;
   /** Y 軸旋轉，度。 */
   angle?: number;
+  /** Customized / Ceiling / Hanging */
+  installation?: string;
 }
 
 export interface CandidateRisFieldRow extends FieldRowBase {
@@ -200,6 +202,12 @@ export interface CandidateRisFieldRow extends FieldRowBase {
   z: number;
   /** Y 軸旋轉，度。 */
   angle?: number;
+  /** Customized / Ceiling / Hanging */
+  installation?: string;
+  risId?: number | null;
+  risID?: number | null;
+  profileId?: number | null;
+  profileID?: number | null;
 }
 
 export interface UeFieldRow extends FieldRowBase {
@@ -401,6 +409,19 @@ export function createDefaultRegionalDivisionRow(
     sceneObjectId: null,
     ...partial,
   };
+}
+
+/** 結果頁尚未接選定 API 時，用這份清單標示被抽中的可放置位置。 */
+export interface SuggestedInstallPick {
+  kind: 'bs' | 'ris';
+  fieldRowId: string;
+  /** 建議序號，與地圖標籤上的編號一致。 */
+  seq: number;
+  txPowerDbm: number | null;
+  risName?: string;
+  profileName?: string;
+  insHorizontal?: number;
+  insVertical?: number;
 }
 
 export function createDefaultSubfieldRow(partial?: Partial<SubfieldRowInput>): SubfieldRowInput {

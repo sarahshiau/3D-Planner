@@ -41,7 +41,18 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant === 'placeable'">
+          <div class="label-cell">安裝方式</div>
+          <div class="field-cell">
+            <select class="select-input" formControlName="installation">
+              <option value="custom">自訂</option>
+              <option value="ceiling">吸頂</option>
+              <option value="wall">壁掛</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">配置</div>
           <div class="field-cell">
             <select
@@ -59,7 +70,7 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">安裝水平角</div>
           <div class="field-cell field-cell--range">
             <input
@@ -71,7 +82,7 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">安裝垂直角</div>
           <div class="field-cell field-cell--range">
             <input
@@ -84,7 +95,7 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">運作頻段</div>
+          <div class="label-cell">{{ variant === 'placeable' ? '運作頻段(MHz)' : '運作頻段' }}</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedRisFrequencyText || '-' }}
           </div>
@@ -125,28 +136,28 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">入射水平角範圍</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedProfileIncHorizontalText || '-' }}
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">入射垂直角範圍</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedProfileIncVerticalText || '-' }}
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">反射水平角</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedProfileRefHorizontal !== null ? selectedProfileRefHorizontal : '-' }}
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant !== 'placeable'">
           <div class="label-cell">反射垂直角</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedProfileRefVertical !== null ? selectedProfileRefVertical : '-' }}

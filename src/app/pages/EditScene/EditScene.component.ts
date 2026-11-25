@@ -67,6 +67,7 @@ import { MapCoordinateService } from 'src/app/services/map-coordinate.service';
 import { ProjectDraftService } from 'src/app/services/project-draft.service';
 import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { ResultDataService, ResultApiResponse, ResultMvpData } from 'src/app/services/result-data.service';
+import { RisService } from 'src/app/services/ris.service';
 import { createMapPin } from 'src/app/utils/map-pin.util';
 import { sceneToMath, mathToScene } from 'src/app/utils/field-coordinate.util';
 import { anchorFromFieldCenter, GpsAnchor, relativeToGps, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
@@ -99,9 +100,11 @@ import {
   CandidateBsFieldRow,
   CandidateRisFieldRow,
   UeFieldRow,
+  SuggestedInstallPick,
 } from 'src/app/models/field-domain.model';
 import {
   fieldRowIdHasObjectPrefix,
+  formatFieldObjectId,
   isLegacyCategoryFieldRowId,
   isNameBasedFieldRowId,
 } from 'src/app/utils/field-object-id.util';
@@ -274,7 +277,9 @@ type GoalMode = 'planning' | 'simulation';
 type ContextMenuKind =
   | 'obstacle'
   | 'existingBs'
+  | 'candidateBs'
   | 'ris'
+  | 'candidateRis'
   | 'ue'
   | 'observe'
   | 'zone';
@@ -854,7 +859,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   latestPlanningSnapshot: any = null;
   onPlanningSnapshotChange(snapshot: any): void {
     this.latestPlanningSnapshot = snapshot;
-      }
+    if (snapshot && typeof snapshot === 'object') {
+      this.planningGoalSnapshot = snapshot;
+    }
+  }
 
 
   // ===== Simulation Result =====
@@ -868,7 +876,20 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     showAntennas: true,
     showObserveZones: true,
     showCustomRegions: true,
+    showSuggestedBsInstalls: true,
+    showSuggestedRisInstalls: true,
   };
+
+  /** 規劃結果頁尚未接選定 API，進結果頁時從可放置位置隨機抽幾處。 */
+  readonly suggestedInstalls = signal<SuggestedInstallPick[]>([]);
+  private readonly suggestedMarkerMaterialBaseline = new Map<
+    StandardMaterial,
+    { diffuse: Color3; emissive: Color3 }
+  >();
+  private suggestedBeaconNodes: TransformNode[] = [];
+  private suggestedBeaconRings: { ring: Mesh; mat: StandardMaterial; phase: number }[] = [];
+  private suggestedBeaconObserver: any = null;
+  private readonly risCatalogService = inject(RisService);
 
   // ===== [Step2A][Registry] Scene Object Registry =====
   private sceneObjectRegistry = new Map<string, SceneObjectRegistryEntry>();
@@ -941,8 +962,22 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private hoveredPickMesh: AbstractMesh | null = null;
   /** Owner root mesh for pinned highlight (never a child pick target). */
   private pinnedPickMesh: AbstractMesh | null = null;
-  private readonly HL_COLOR_HOVER = new Color3(0.5, 0.95, 1.0);
-  private readonly HL_COLOR_PINNED = new Color3(1.0, 1.0, 0.45);
+  /** 戰情室統一強調色 --war-accent: rgb(128, 255, 232) */
+  private readonly HL_WAR_ACCENT = new Color3(128 / 255, 1, 232 / 255);
+  private readonly HL_COLOR_HOVER = this.HL_WAR_ACCENT.scale(0.75);
+  private readonly HL_COLOR_PINNED = this.HL_WAR_ACCENT.clone();
+
+  /**
+   * 基站 / RIS / 行動終端等小物件在畫面上只有數個像素，HighlightLayer 的光暈會被模糊稀釋，
+   * 另以面向鏡頭的環形光圈標示，並保證最小螢幕半徑。
+   */
+  private readonly HALO_OWNER_TYPES = new Set(['antenna', 'terminal', 'ris', 'antenna_placeable', 'ris_placeable']);
+  private readonly HALO_MIN_RADIUS_PX = 30;
+  private selectionHalos: Record<'pinned' | 'hover', { mesh: Mesh; owner: AbstractMesh | TransformNode | null } | null> = {
+    pinned: null,
+    hover: null,
+  };
+  private selectionHaloObserver: any = null;
   antennaLabels: AntennaLabelVM[] = [];
   private antennaLabelBeforeRenderObserver: any = null;
 
@@ -1664,11 +1699,23 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.scene) return;
     if (this.highlightLayer) return;
 
-    this.highlightLayer = new HighlightLayer('hl_main', this.scene);
+    // Babylon 7.x 的 HighlightLayer 只在建構時讀取 blur 大小，事後設定 blurHorizontalSize 不會生效。
+    // 模糊放大後 alpha 會被攤薄，光暈看起來灰；收小 blur，讓戰情室綠留在輪廓上。
+    this.highlightLayer = new HighlightLayer('hl_main', this.scene, {
+      mainTextureRatio: 1,
+      blurTextureSizeRatio: 0.5,
+      alphaBlendingMode: Constants.ALPHA_COMBINE,
+      blurHorizontalSize: 2.2,
+      blurVerticalSize: 2.2,
+    });
     this.highlightLayer.outerGlow = true;
     this.highlightLayer.innerGlow = false;
-    this.highlightLayer.blurHorizontalSize = 1.2;
-    this.highlightLayer.blurVerticalSize = 1.2;
+
+    // HighlightLayer 依 stencil 排除物件本體；熱力圖 / 區域 / 選取光圈所在的 group 2、3
+    // 若照預設清除 stencil，光暈會整片蓋在物件上。
+    for (const groupId of [2, 3]) {
+      this.scene.setRenderingAutoClearDepthStencil(groupId, true, true, false);
+    }
   }
 
   private isGlowExcluded(mesh: AbstractMesh | null | undefined): boolean {
@@ -1741,7 +1788,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const meshAny = mesh as any;
     meshAny.enableEdgesRendering?.(0.95, true);
     meshAny.edgesColor = new Color4(color.r, color.g, color.b, 1.0);
-    meshAny.edgesWidth = 100.0;
+    meshAny.edgesWidth = 160.0;
   }
 
   private recomputeActiveCardVM(): void {
@@ -1814,7 +1861,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (owner instanceof AbstractMesh) {
           this.addOutlineHighlight(owner, color);
         }
-        const outlineChildren = owner.getChildMeshes?.(true) ?? [];
+        const outlineChildren = owner.getChildMeshes?.(false) ?? [];
         for (const child of outlineChildren) {
           this.addOutlineHighlight(child, color);
         }
@@ -1822,19 +1869,21 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       }
 
       if (
-        owner instanceof AbstractMesh &&
+        owner instanceof Mesh &&
         !this.isHighlightDisabledMesh(owner) &&
         owner.isVisible !== false &&
         owner.visibility > 0.01
       ) {
-        this.highlightLayer.addMesh(owner as Mesh, color);
+        this.highlightLayer.addMesh(owner, color);
       }
 
-      const children = owner.getChildMeshes?.(true) ?? [];
+      // 基站 / 天線等 GLB 模型的可見 mesh 位於 __root__ 之下多層，需取全部後代
+      const children = owner.getChildMeshes?.(false) ?? [];
       for (const child of children) {
+        if (!(child instanceof Mesh)) continue;
         if (this.isHighlightDisabledMesh(child)) continue;
-        if (child.visibility <= 0.01) continue;
-        this.highlightLayer.addMesh(child as Mesh, color);
+        if (child.isVisible === false || child.visibility <= 0.01) continue;
+        this.highlightLayer.addMesh(child, color);
       }
     };
 
@@ -1842,12 +1891,137 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       addOwnerHierarchy(pinnedOwner, this.HL_COLOR_PINNED);
     }
 
-    if (
-      hoveredOwner &&
-      (!pinnedOwner || hoveredOwner.uniqueId !== pinnedOwner.uniqueId)
-    ) {
-      addOwnerHierarchy(hoveredOwner, this.HL_COLOR_HOVER);
+    const hoverDistinct =
+      hoveredOwner && (!pinnedOwner || hoveredOwner.uniqueId !== pinnedOwner.uniqueId)
+        ? hoveredOwner
+        : null;
+    if (hoverDistinct) {
+      addOwnerHierarchy(hoverDistinct, this.HL_COLOR_HOVER);
     }
+
+    this.setSelectionHalo('pinned', pinnedOwner);
+    this.setSelectionHalo('hover', hoverDistinct);
+  }
+
+  private needsSelectionHalo(owner: AbstractMesh | TransformNode | null | undefined): boolean {
+    if (!owner) return false;
+    const type = (owner as any).metadata?.type ?? '';
+    return this.HALO_OWNER_TYPES.has(type);
+  }
+
+  private createSelectionHaloMesh(kind: 'pinned' | 'hover'): Mesh {
+    const scene = this.scene!;
+    const size = 512;
+    const tex = new DynamicTexture(`selection_halo_tex_${kind}`, { width: size, height: size }, scene, true);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as CanvasRenderingContext2D;
+    const c = size / 2;
+    const [r, g, b] = [128, 255, 232];
+    const peak = kind === 'pinned' ? 1 : 0.75;
+    // 加色混合疊在亮色地面會整段飽和成白色，光圈看起來一邊粗一邊細。
+    // 改成一般 alpha 混合，並在亮環兩側加深色描邊，任何背景下寬度都一致。
+    const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
+    grad.addColorStop(0.72, `rgba(${r},${g},${b},${0.06 * peak})`);
+    grad.addColorStop(0.765, `rgba(0,40,34,${0.45 * peak})`);
+    grad.addColorStop(0.778, `rgba(${r},${g},${b},${peak})`);
+    grad.addColorStop(0.79, `rgba(235,255,250,${peak})`);
+    grad.addColorStop(0.802, `rgba(${r},${g},${b},${peak})`);
+    grad.addColorStop(0.815, `rgba(0,40,34,${0.45 * peak})`);
+    grad.addColorStop(0.84, `rgba(0,40,34,0)`);
+    grad.addColorStop(1, `rgba(0,40,34,0)`);
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    tex.update();
+
+    const mat = new StandardMaterial(`selection_halo_mat_${kind}`, scene);
+    mat.diffuseColor = Color3.Black();
+    mat.emissiveTexture = tex;
+    mat.opacityTexture = tex;
+    mat.alphaMode = Constants.ALPHA_COMBINE;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mat.disableDepthWrite = true;
+    mat.specularColor = Color3.Black();
+
+    const plane = MeshBuilder.CreatePlane(`selection_halo_${kind}`, { size: 1 }, scene);
+    plane.material = mat;
+    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    plane.isPickable = false;
+    plane.alphaIndex = 1000;
+    plane.renderingGroupId = 3;
+    plane.metadata = { type: 'selection_halo' };
+    plane.setEnabled(false);
+    return plane;
+  }
+
+  private setSelectionHalo(kind: 'pinned' | 'hover', owner: AbstractMesh | TransformNode | null | undefined): void {
+    if (!this.scene) return;
+    const target = this.needsSelectionHalo(owner) ? owner! : null;
+
+    let halo = this.selectionHalos[kind];
+    if (halo && (halo.mesh as any).isDisposed?.()) halo = this.selectionHalos[kind] = null;
+    if (!target) {
+      if (halo) {
+        halo.owner = null;
+        halo.mesh.setEnabled(false);
+      }
+      return;
+    }
+
+    if (!halo) {
+      halo = this.selectionHalos[kind] = { mesh: this.createSelectionHaloMesh(kind), owner: null };
+    }
+    halo.owner = target;
+    this.updateSelectionHaloTransform(kind);
+    halo.mesh.setEnabled(true);
+
+    if (!this.selectionHaloObserver) {
+      this.selectionHaloObserver = this.scene.onBeforeRenderObservable.add(() => {
+        this.updateSelectionHaloTransform('pinned');
+        this.updateSelectionHaloTransform('hover');
+      });
+    }
+  }
+
+  private updateSelectionHaloTransform(kind: 'pinned' | 'hover'): void {
+    const halo = this.selectionHalos[kind];
+    const owner = halo?.owner;
+    const camera = this.scene?.activeCamera;
+    if (!halo || !owner || !camera || !this.engine) return;
+    if ((owner as any).isDisposed?.()) {
+      halo.owner = null;
+      halo.mesh.setEnabled(false);
+      return;
+    }
+
+    const { min, max } = owner.getHierarchyBoundingVectors(true, (m) => {
+      if (!m.isVisible || m.visibility <= 0.01) return false;
+      // 建議標記的光柱、地面圈和字牌不是圖釘本體，算進去光圈會變得很大
+      let node: any = m;
+      while (node) {
+        if (String(node.name ?? '').startsWith('suggest_')) return false;
+        node = node.parent;
+      }
+      return true;
+    });
+    if (!isFinite(min.x) || !isFinite(max.x)) return;
+    // 基站模型的包圍盒會延伸到地面以下，只取 owner 原點以上的部分
+    const bottomY = Math.min(max.y, Math.max(min.y, owner.getAbsolutePosition().y));
+    const visMin = new Vector3(min.x, bottomY, min.z);
+    const center = visMin.add(max).scale(0.5);
+    const boundRadius = max.subtract(visMin).length() * 0.5;
+
+    const dist = Vector3.Distance(camera.globalPosition, center);
+    const fov = (camera as any).fov ?? 0.8;
+    const worldPerPx = (2 * dist * Math.tan(fov / 2)) / Math.max(1, this.engine.getRenderHeight());
+    const radius = Math.max(boundRadius * 1.2, this.HALO_MIN_RADIUS_PX * worldPerPx);
+    const pulse = kind === 'pinned' ? 1 + 0.04 * Math.sin(performance.now() / 260) : 1;
+    const diameter = (radius / 0.79) * 2 * pulse;
+
+    halo.mesh.position.copyFrom(center);
+    halo.mesh.scaling.set(diameter, diameter, diameter);
   }
 
   private applyPinnedHighlight(target: AbstractMesh | TransformNode | null): void {
@@ -1870,6 +2044,26 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.pinnedPickMesh = owner instanceof AbstractMesh ? owner : null;
     this.pinnedOwnerUniqueId = owner.uniqueId;
     this.updateHighlight();
+  }
+
+  /** 結果頁點選：熱力圖蓋在場景上，需跳過熱力圖與地面，才能點到 RIS / 基站。 */
+  private onResultModeObjectClick(): void {
+    if (!this.scene) return;
+
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (mesh) => {
+      if (!mesh?.isPickable || mesh.isVisible === false) return false;
+      if (this.isHeatmapPlaneMesh(mesh) || this.isHighlightDisabledMesh(mesh)) return false;
+      const type = (mesh as any).metadata?.type;
+      if (type === 'selection_halo' || type === 'ground' || type === 'floor') return false;
+      return true;
+    });
+
+    const owner = this.resolveOwnerMeshForInteraction(pick?.pickedMesh as AbstractMesh | null);
+    if (!owner || this.pinnedOwnerUniqueId === owner.uniqueId) {
+      this.clearPinnedHighlight();
+      return;
+    }
+    this.applyPinnedHighlight(owner);
   }
 
   private clearPinnedHighlight(): void {
@@ -2747,11 +2941,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       resolvedRow = resolvedRowResult.row;
       kind = 'obstacle';
     }
+    else if (type === 'antenna_placeable' || type === 'candidateBs' || rowCategory === 'candidateBs') {
+      kind = 'candidateBs';
+      const rows = this.fieldDomainStore.snapshot.candidateBs ?? [];
+      const ownerUid = (owner as any)?.uniqueId;
+      resolvedRow =
+        (typeof rowId === 'string' ? rows.find((r: any) => r.id === rowId) ?? null : null) ??
+        rows.find((r: any) => r.meshId === ownerUid || r.ownerMeshId === ownerUid) ??
+        null;
+      if (resolvedRow?.id) rowId = resolvedRow.id;
+    }
     else if (
       type === 'antenna' ||
-      type === 'existingBs' ||
-      type === 'antenna_placeable' ||
-      type === 'candidateBs'
+      type === 'existingBs'
     ) {
       kind = 'existingBs';
       const existingBs = this.fieldDomainStore.snapshot.existingBs ?? [];
@@ -2767,11 +2969,18 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       if (resolvedRow?.id) {
         rowId = resolvedRow.id;
       }
+    } else if (type === 'ris_placeable' || type === 'candidateRis' || rowCategory === 'candidateRis') {
+      kind = 'candidateRis';
+      const rows = this.fieldDomainStore.snapshot.candidateRis ?? [];
+      const ownerUid = (owner as any)?.uniqueId;
+      resolvedRow =
+        (typeof rowId === 'string' ? rows.find((r: any) => r.id === rowId) ?? null : null) ??
+        rows.find((r: any) => r.meshId === ownerUid || r.ownerMeshId === ownerUid) ??
+        null;
+      if (resolvedRow?.id) rowId = resolvedRow.id;
     } else if (
       type === 'intelligentPanel' ||
-      type === 'ris' ||
-      type === 'ris_placeable' ||
-      type === 'candidateRis'
+      type === 'ris'
     ) {
       kind = 'ris';
       const panels = this.fieldDomainStore.snapshot.intelligentPanels ?? [];
@@ -2849,14 +3058,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         : typeof meta.seq === 'number'
           ? meta.seq
           : null;
-    const subtitleText =
-      typeof rowId === 'string' && rowId
-        ? rowId
-        : kind === 'obstacle' &&
-            (resolvedRowResult.isBuildingObstacle === true ||
-              String(resolvedRow?.shape ?? '').toLowerCase() === 'building')
-          ? `建築物${seq ?? '—'}`
-          : this.buildContextMenuDisplayId(kind, rowId, seq);
+    const subtitleText = this.friendlyContextDisplayId(kind, rowId, seq, entry?.itemId, resolvedRow);
 
     
     const result: ContextMenuResolvedTarget = {
@@ -2928,16 +3130,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     selectedMeshName: string | null | undefined
   ): ContextMenuKind | null {
     const cat = meta?.category ?? null;
-    if (cat === 'existingBs' || cat === 'candidateBs') return 'existingBs';
-    if (cat === 'intelligentPanel' || cat === 'candidateRis') return 'ris';
+    if (cat === 'candidateBs') return 'candidateBs';
+    if (cat === 'existingBs') return 'existingBs';
+    if (cat === 'candidateRis') return 'candidateRis';
+    if (cat === 'intelligentPanel') return 'ris';
     if (cat === 'ue') return 'ue';
     if (cat === 'observe') return 'observe';
     if (cat === 'zone' || cat === 'regionalDivision') return 'zone';
     if (cat === 'obstacle' || cat === 'landscape' || cat === 'building') return 'obstacle';
 
     const itemId = meta?.itemId != null ? String(meta.itemId) : '';
-    if (itemId === 'antenna_placeable' || itemId === 'das_antenna') return 'existingBs';
-    if (itemId === 'ris_placeable') return 'ris';
+    if (itemId === 'antenna_placeable') return 'candidateBs';
+    if (itemId === 'das_antenna') return 'existingBs';
+    if (itemId === 'ris_placeable') return 'candidateRis';
 
     const ridRaw = typeof rowId === 'string' ? rowId : '';
     const rid = ridRaw.toLowerCase();
@@ -2993,8 +3198,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     const ec = entry?.category as string | null | undefined;
-    if (ec === 'existingBs' || ec === 'candidateBs') return 'existingBs';
-    if (ec === 'intelligentPanel' || ec === 'candidateRis') return 'ris';
+    if (ec === 'candidateBs') return 'candidateBs';
+    if (ec === 'existingBs') return 'existingBs';
+    if (ec === 'candidateRis') return 'candidateRis';
+    if (ec === 'intelligentPanel') return 'ris';
     if (ec === 'ue') return 'ue';
     if (ec === 'obstacle' || ec === 'landscape') return 'obstacle';
     if (ec === 'observe') return 'observe';
@@ -3120,6 +3327,86 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return { rowId: null, row: null, source: 'none', isBuildingObstacle: false };
   }
 
+  private existingBsObjectName(itemId: unknown, row?: { protocol?: string } | null): string {
+    const id = String(itemId ?? '');
+    if (id === 'das_antenna') return 'das_antenna';
+    const protocol = String(row?.protocol ?? '').toLowerCase();
+    if (protocol.includes('wifi')) return 'das_antenna';
+    return 'antenna';
+  }
+
+  /** 右鍵選單與刪除確認用的物件名稱：基站用 antenna_001，建物用 building_001。 */
+  private friendlyContextDisplayId(
+    kind: ContextMenuKind | null,
+    rowId: string | null,
+    seq: number | null,
+    itemId: unknown,
+    row: any
+  ): string {
+    const isBuilding =
+      kind === 'obstacle' &&
+      (row?.isBuildingObstacle === true ||
+        String(row?.shape ?? '').toLowerCase() === 'building' ||
+        (typeof rowId === 'string' && /^building_\d{3}$/.test(rowId)));
+    if (isBuilding) {
+      if (typeof rowId === 'string' && /^building_\d{3}$/.test(rowId)) return rowId;
+      if (seq != null) return formatFieldObjectId('building', seq);
+    }
+    if (kind === 'existingBs') {
+      const shape = this.existingBsObjectName(itemId, row);
+      if (typeof rowId === 'string' && new RegExp(`^${shape}_\\d{3}$`).test(rowId)) return rowId;
+      if (seq != null) return formatFieldObjectId(shape, seq);
+    }
+    if (typeof rowId === 'string' && rowId) return rowId;
+    if (
+      kind === 'obstacle' &&
+      (row?.isBuildingObstacle === true || String(row?.shape ?? '').toLowerCase() === 'building')
+    ) {
+      return seq != null ? formatFieldObjectId('building', seq) : '建築物';
+    }
+    return this.buildContextMenuDisplayId(kind, rowId, seq);
+  }
+
+  private sceneObjectDisplayName(owner: any): string {
+    const obstacleHit = this.resolveObstacleRowForOwner(owner);
+    if (obstacleHit?.rowId) {
+      const seq = typeof obstacleHit.row?.seq === 'number' ? obstacleHit.row.seq : null;
+      const label = this.friendlyContextDisplayId(
+        'obstacle',
+        obstacleHit.rowId,
+        seq,
+        null,
+        obstacleHit.row
+      );
+      if (label && label !== '未識別障礙物') return label;
+    }
+
+    const rowId =
+      String(owner?.metadata?.fieldRowId ?? '').trim() ||
+      this.getFieldRowIdFromSceneNode(owner) ||
+      '';
+    const entry = rowId
+      ? this.getRegistryEntryByRowId(rowId)
+      : this.findRegistryEntryByTarget(owner);
+    const category = entry?.category ?? owner?.metadata?.category ?? null;
+    let kind: ContextMenuKind | null = null;
+    if (category === 'existingBs' || owner?.metadata?.type === 'antenna') kind = 'existingBs';
+    else if (category === 'candidateBs' || owner?.metadata?.type === 'antenna_placeable') kind = 'candidateBs';
+    else if (category === 'obstacle' || owner?.metadata?.type === 'building' || owner?.metadata?.type === 'obstacle') {
+      kind = 'obstacle';
+    } else if (category === 'candidateRis' || owner?.metadata?.type === 'ris_placeable') kind = 'candidateRis';
+    else if (category === 'intelligentPanel' || owner?.metadata?.type === 'ris') kind = 'ris';
+    else if (category === 'ue' || owner?.metadata?.type === 'terminal') kind = 'ue';
+    else if (category === 'zone') kind = 'zone';
+    else if (category === 'observe') kind = 'observe';
+
+    const row = rowId ? this.findSnapshotRowAndCategoryByRowId(rowId)?.row : null;
+    const seq = typeof row?.seq === 'number' ? row.seq : null;
+    const label = this.friendlyContextDisplayId(kind, rowId || null, seq, entry?.itemId, row);
+    if (label && label !== '未識別物件' && label !== '未識別障礙物') return label;
+    return owner?.name ?? '未命名物件';
+  }
+
   private buildContextMenuDisplayId(
     kind: ContextMenuKind | null,
     rowId: string | null,
@@ -3129,12 +3416,19 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     switch (kind) {
       case 'obstacle': return rowId || '未識別障礙物';
       case 'existingBs': return `基站${n}`;
+      case 'candidateBs': return `可放置基站位置 ${n}`;
       case 'ris': return `智慧反射面板${n}`;
+      case 'candidateRis': return `可放置RIS位置 ${n}`;
       case 'ue': return `行動終端${n}`;
       case 'observe': return `觀測區域${n}`;
       case 'zone': return `自訂分區${n}`;
       default: return '未識別物件';
     }
+  }
+
+  get isPlaceableContextMenu(): boolean {
+    const kind = this.resolveContextMenuTarget().kind;
+    return kind === 'candidateBs' || kind === 'candidateRis';
   }
 
   getContextMenuItems(): ContextMenuItem[] {
@@ -3185,7 +3479,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.selectedFieldCard = payload;
     this.selectedContextRowId = rowId;
-    this.attachGizmoToOwner(owner);
+    if (!this.isPlaceableMarkerNode(owner)) {
+      this.attachGizmoToOwner(owner);
+    } else {
+      this.detachGizmo();
+    }
+    this.applyPinnedHighlight(owner);
+    this.recomputeActiveCardVM();
   }
 
   /** 場域面板幾何欄位變更：標記該 row 需套用至場景（避免載入/點選時誤重建建物） */
@@ -3199,6 +3499,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedFieldCard = null;
     this.selectedOwner = null;
     this.selectedContextRowId = null;
+    this.clearPinnedHighlight();
+    this.recomputeActiveCardVM();
   }
 
   onObjectCardSelect(payload: any): void {
@@ -3255,6 +3557,68 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const target = this.getSceneTargetByFieldRow(row);
     if (!target) return null;
     return this.resolveSceneObjectOwner(target as any) ?? target;
+  }
+
+  private risInputList(sourceType: 'default' | 'candidate'): any[] {
+    const input =
+      this.completeCalcResult?.input ??
+      this.lastCompleteCalcResult?.input ??
+      null;
+    const list = sourceType === 'candidate'
+      ? input?.risList?.candidateRis
+      : input?.risList?.defaultRis;
+    return Array.isArray(list) ? list : [];
+  }
+
+  /** 同型號 RIS 的 id 會重複，用位置對回場景上的那一面。 */
+  private findSceneOwnerByRisPosition(
+    rawPosition: any,
+    sourceType: 'default' | 'candidate'
+  ): TransformNode | AbstractMesh | null {
+    if (rawPosition == null) return null;
+    const pos = this.historyPositionToFloorRow(rawPosition);
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+
+    const storeKey = sourceType === 'candidate' ? 'candidateRis' : 'intelligentPanels';
+    const snap = (this.fieldDomainStore.snapshot as any)[storeKey] ?? [];
+    const tol = 1.5;
+    const row = snap.find(
+      (r: any) =>
+        Math.abs((Number(r?.x) || 0) - pos.x) < tol &&
+        Math.abs((Number(r?.y) || 0) - pos.y) < tol
+    );
+    if (row) {
+      const target = this.getSceneTargetByFieldRow(row);
+      if (target) return this.resolveSceneObjectOwner(target as any) ?? target;
+    }
+
+    return this.findSceneOwnerNearWorld(pos.world, ['ris', 'ris_placeable']);
+  }
+
+  private findSceneOwnerNearWorld(
+    world: Vector3,
+    types: string[]
+  ): TransformNode | AbstractMesh | null {
+    if (!this.scene || !world) return null;
+    const wanted = new Set(types);
+    let best: TransformNode | AbstractMesh | null = null;
+    let bestDist = 2.5;
+    const nodes: Array<TransformNode | AbstractMesh> = [
+      ...this.scene.transformNodes,
+      ...this.scene.meshes,
+    ];
+    for (const node of nodes) {
+      const meta = (node as any).metadata ?? {};
+      if (!wanted.has(meta.type) || meta.isSceneObjectOwner !== true) continue;
+      const p = node.getAbsolutePosition?.();
+      if (!p) continue;
+      const dist = Math.hypot(p.x - world.x, p.z - world.z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = node;
+      }
+    }
+    return best ? (this.resolveSceneObjectOwner(best as any) ?? best) : null;
   }
 
   private findSceneOwnerByApiRisId(
@@ -3347,12 +3711,22 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       if (byApi) return byApi;
     }
 
-    if (payload.objectKind === 'ris' && payload.backendId != null) {
-      const byApi = this.findSceneOwnerByApiRisId(
-        Number(payload.backendId),
-        payload.sourceType === 'candidate' ? 'candidate' : 'default'
-      );
-      if (byApi) return byApi;
+    if (payload.objectKind === 'ris') {
+      const sourceType = payload.sourceType === 'candidate' ? 'candidate' : 'default';
+      const byPos = this.findSceneOwnerByRisPosition(payload.rawPosition, sourceType);
+      if (byPos) return byPos;
+
+      if (payload.rowIndex != null) {
+        const list = this.risInputList(sourceType);
+        const entry = list[Number(payload.rowIndex)];
+        const byIndex = this.findSceneOwnerByRisPosition(entry?.position ?? entry, sourceType);
+        if (byIndex) return byIndex;
+      }
+
+      if (payload.backendId != null) {
+        const byApi = this.findSceneOwnerByApiRisId(Number(payload.backendId), sourceType);
+        if (byApi) return byApi;
+      }
     }
 
     return null;
@@ -3588,8 +3962,21 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     );
   }
 
-  openAntennaSettings(row: ExistingBsFieldRow): void {
-    this.antennaSettingsTarget = row;
+  openAntennaSettings(row: ExistingBsFieldRow | CandidateBsFieldRow, antennaNo = 1): void {
+    const no = Number.isFinite(antennaNo) && antennaNo > 0 ? Math.floor(antennaNo) : 1;
+    this.antennaSettingsAntennaNo = no;
+    const draft = this.bsAntennaUiState.get(row.id)?.drafts[no];
+    this.antennaSettingsTarget = draft
+      ? ({
+          ...row,
+          antennaInstallation: draft.installation,
+          antennaGain: draft.gain,
+          antennaAngleMode: draft.angleMode,
+        } as unknown as ExistingBsFieldRow)
+      : (row as ExistingBsFieldRow);
+    this.antennaSettingsVariant = this.fieldDomainStore.snapshot.candidateBs.some((item) => item.id === row.id)
+      ? 'placeable'
+      : 'full';
     this.antennaSettingsOpen = true;
   }
 
@@ -3599,46 +3986,39 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmAntennaSettings(payload: any): void {
-    const beforeRow =
-      this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === payload.rowId) ?? null;
     const installationMap: Record<string, string> = {
       custom: 'Customized',
       ceiling: 'Ceiling',
       wall: 'Hanging',
     };
+    const installation = installationMap[payload.installation] ?? 'Customized';
+    const candidate = this.fieldDomainStore.snapshot.candidateBs.find((item) => item.id === payload.rowId) ?? null;
+    if (candidate) {
+      this.fieldDomainStore.updateCandidateBs(payload.rowId, { installation });
+      this.closeAntennaSettings();
+      return;
+    }
 
-    this.fieldDomainStore.updateExistingBs(payload.rowId, {
-      placementConfig: {
-        installation:
-          installationMap[payload.installation] ??
-          beforeRow?.placementConfig?.installation ??
-          'Customized',
-        angle: {
-          theta: Number(payload.theta),
-          phi: Number(payload.phi),
-          fixed: beforeRow?.placementConfig?.angle?.fixed ?? false,
-        },
-      },
-      antennaRuntime: {
-        ...(beforeRow?.antennaRuntime ?? {
-          selectedFrequency: null,
-          selectedFrequencyId: null,
-          selectedPortId: null,
-          selectedPortName: '',
-          selectedPortGain: 0,
-        }),
-        selectedPortGain: Number(payload.gain),
-      },
-    } as any);
-
+    const state = this.bsAntennaUiState.get(payload.rowId) ?? { nextNo: 1, drafts: {} };
+    state.drafts[this.antennaSettingsAntennaNo] = {
+      installation: payload.installation === 'ceiling' || payload.installation === 'wall' ? payload.installation : 'custom',
+      angleMode: payload.angleMode === 'custom' ? 'custom' : 'system',
+      gain: Number(payload.gain) || 0,
+    };
+    if (this.antennaSettingsAntennaNo > state.nextNo) state.nextNo = this.antennaSettingsAntennaNo;
+    this.bsAntennaUiState.set(payload.rowId, state);
     this.closeAntennaSettings();
   }
 
   risSettingsOpen = false;
-  risSettingsTarget: IntelligentPanelFieldRow | null = null;
+  risSettingsTarget: IntelligentPanelFieldRow | CandidateRisFieldRow | null = null;
+  risSettingsVariant: 'full' | 'placeable' = 'full';
 
-  openRisSettings(row: IntelligentPanelFieldRow): void {
-        this.risSettingsTarget = row;
+  openRisSettings(row: IntelligentPanelFieldRow | CandidateRisFieldRow): void {
+    this.risSettingsTarget = row;
+    this.risSettingsVariant = this.fieldDomainStore.snapshot.candidateRis.some((item) => item.id === row.id)
+      ? 'placeable'
+      : 'full';
     this.risSettingsOpen = true;
   }
 
@@ -3648,10 +4028,26 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onConfirmRisSettings(payload: any): void {
-            const beforeRow = this.fieldDomainStore.snapshot?.intelligentPanels?.find((r: any) => r.id === payload.rowId) as any;
-        
+    const installationMap: Record<string, string> = {
+      custom: 'Customized',
+      ceiling: 'Ceiling',
+      wall: 'Hanging',
+    };
     const risID = payload?.risId == null ? null : Number(payload.risId);
     const profileID = payload?.profileId == null ? null : Number(payload.profileId);
+    const candidate = this.fieldDomainStore.snapshot.candidateRis.find((item) => item.id === payload.rowId) ?? null;
+    if (candidate) {
+      this.fieldDomainStore.updateCandidateRis(payload.rowId, {
+        risID,
+        risId: risID,
+        profileID,
+        profileId: profileID,
+        installation: installationMap[payload.installation] ?? candidate.installation ?? 'Hanging',
+      });
+      this.closeRisSettings();
+      return;
+    }
+
     const insHorizontal = Number(payload?.installHorizontalAngle ?? 0);
     const insVertical = Number(payload?.installVerticalAngle ?? 0);
 
@@ -3717,7 +4113,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           const owner =
             this.resolveSceneObjectOwner(activeTarget as any) ??
             (activeTarget as any);
-          const ownerName = (owner as any)?.name ?? '未命名物件';
+          const ownerName = this.sceneObjectDisplayName(owner);
 
           this.alertService.question(`確定要刪除「${ownerName}」嗎？`).subscribe(async ok => {
             if (ok) {
@@ -3778,8 +4174,26 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           return;
         }
 
-        this.openAntennaSettings(row);
+        this.openAntennaSettings(row, 1);
 
+        return;
+      }
+
+      case 'addAntenna': {
+        const resolved = this.resolveContextMenuTarget();
+        const rowId = resolved.rowId;
+        const row = rowId
+          ? this.fieldDomainStore.snapshot.existingBs.find((item) => item.id === rowId) ?? null
+          : null;
+        if (!row) {
+          console.warn('[addAntenna] row not found');
+          return;
+        }
+        const state = this.bsAntennaUiState.get(row.id) ?? { nextNo: 1, drafts: {} };
+        const antennaNo = state.nextNo + 1;
+        state.nextNo = antennaNo;
+        this.bsAntennaUiState.set(row.id, state);
+        this.openAntennaSettings(row, antennaNo);
         return;
       }
 
@@ -3908,6 +4322,42 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ===== [RIGHT_CLICK_MENU:DRAGGING] =====
   // Purpose: Allow floating menu to be dragged by header
   // ==========================================
+  private browserContextMenuListener: ((event: MouseEvent) => void) | null = null;
+
+  /** 場景與自訂選單上的右鍵不讓 Chrome 再跳出系統選單。輸入框仍保留。 */
+  private installBrowserContextMenuBlock(): void {
+    if (this.browserContextMenuListener) return;
+    this.browserContextMenuListener = (event: MouseEvent) => {
+      if (this.shouldBlockBrowserContextMenu(event)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('contextmenu', this.browserContextMenuListener, true);
+  }
+
+  private removeBrowserContextMenuBlock(): void {
+    if (!this.browserContextMenuListener) return;
+    window.removeEventListener('contextmenu', this.browserContextMenuListener, true);
+    this.browserContextMenuListener = null;
+  }
+
+  private shouldBlockBrowserContextMenu(event: MouseEvent): boolean {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target) return false;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+      return false;
+    }
+    const host = this.babylonHostRef?.nativeElement;
+    const canvas = this.renderCanvas?.nativeElement;
+    const menu = this.floatingMenuRef?.nativeElement;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    if (path.some((node) => node === host || node === canvas || node === menu)) return true;
+    if (host?.contains(target) || menu?.contains(target)) return true;
+    if (target.closest('.scene-container, .babylon-mount, .floating-menu')) return true;
+    return this.stage === 'edit' && this.isMenuVisible;
+  }
+
   onMenuHeaderMouseDown(event: MouseEvent): void {
     event.preventDefault();
     event.stopPropagation();
@@ -4483,7 +4933,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     return String(row?.shape ?? '').toLowerCase() === 'cylinder';
   }
 
-  /** 基站、智慧反射面板、行動終端只調位置與 Y 軸旋轉。 */
+  /** 基站、智慧反射面板、行動終端只調位置與 Y 軸旋轉。可放置標記只調位置。 */
   get propertiesOmitsSize(): boolean {
     const kind = this.propertiesLockedKind;
     if (kind === 'existingBs' || kind === 'ris' || kind === 'ue') return true;
@@ -4496,6 +4946,18 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       snap.intelligentPanels.some((row) => row.id === rowId) ||
       snap.candidateRis.some((row) => row.id === rowId) ||
       snap.ueList.some((row) => row.id === rowId)
+    );
+  }
+
+  get propertiesOmitsRotation(): boolean {
+    const kind = this.propertiesLockedKind;
+    if (kind === 'candidateBs' || kind === 'candidateRis') return true;
+    const rowId = this.propertiesLockedRowId;
+    if (!rowId) return false;
+    const snap = this.fieldDomainStore.snapshot;
+    return (
+      snap.candidateBs.some((row) => row.id === rowId) ||
+      snap.candidateRis.some((row) => row.id === rowId)
     );
   }
 
@@ -4761,9 +5223,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const ownerUid = meta?.ownerMeshUniqueId;
 
     if (typeof ownerUid === 'number' && this.scene) {
-      const ownerMesh = this.scene.getMeshByUniqueId(ownerUid);
-      if (ownerMesh) {
-                return ownerMesh;
+      const ownerMesh =
+        this.scene.getMeshByUniqueId(ownerUid) ??
+        (this.scene.getTransformNodeByUniqueId(ownerUid) as AbstractMesh | null);
+      if (ownerMesh instanceof AbstractMesh) {
+        return ownerMesh;
       }
     }
 
@@ -5045,6 +5509,41 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
           : [];
 
     return raw.length >= 3 ? this.resolveFootprintSceneVertices(raw) : [];
+  }
+
+  /** 複製後把 footprint 跟著世界位移一起平移，避免之後重建時彈回原建物。 */
+  private shiftClonedObstacleFootprint(
+    clone: TransformNode | AbstractMesh,
+    payload: Record<string, any>,
+    dx: number,
+    dz: number
+  ): void {
+    if (Math.abs(dx) < 1e-4 && Math.abs(dz) < 1e-4) return;
+    const meta = ((clone as any).metadata ?? {}) as Record<string, any>;
+    if (Array.isArray(meta['footprintVertices'])) {
+      meta['footprintVertices'] = this.translateFootprintSceneVerts(
+        meta['footprintVertices']
+          .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+          .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z)),
+        dx,
+        dz
+      );
+      meta['footprintSpace'] = meta['footprintSpace'] ?? 'scene-world';
+      (clone as any).metadata = meta;
+    }
+
+    const rowMeta = (payload['metadata'] ?? {}) as Record<string, any>;
+    const rowVerts = Array.isArray(rowMeta['footprintVertices']) ? rowMeta['footprintVertices'] : null;
+    if (rowVerts && rowVerts.length >= 3) {
+      rowMeta['footprintVertices'] = this.translateFootprintSceneVerts(
+        rowVerts
+          .map((v: any) => ({ x: Number(v?.x), z: Number(v?.z) }))
+          .filter((p: { x: number; z: number }) => Number.isFinite(p.x) && Number.isFinite(p.z)),
+        dx,
+        dz
+      );
+      payload['metadata'] = rowMeta;
+    }
   }
 
   private translateFootprintSceneVerts(
@@ -5929,6 +6428,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
   
   public goalMode: GoalMode = 'simulation';
+  /** 規劃目標面板會被 *ngIf 卸掉，回來時用這份快照還原，避免跳回模擬模式。 */
+  planningGoalSnapshot: any = null;
 
   /** 依專案網路種類（新建專案／場域設定）判斷是否可放置該基站元件 */
   private isAntennaShapeAllowedForNetwork(shapeId: string): boolean {
@@ -6116,13 +6617,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       { id: 'material', label: '材質設定' },
     ],
     existingBs: [
-      { id: 'enterScaleEdit', label: '進入縮放/編輯（Gizmo）' },
-      { id: 'delete', label: '刪除物件' },
-      { id: 'duplicate', label: '複製物件' },
-      { id: 'properties', label: '物件大小/位置設定' },
+      { id: 'delete', label: '刪除' },
+      { id: 'properties', label: '位置設定' },
+      { id: 'duplicate', label: '複製' },
       { id: 'bsParams', label: '基站參數' },
-      // { id: 'antennaParams', label: '天線參數' },
-      // { id: 'addAntenna', label: '新增天線' },
+      { id: 'antennaParams', label: '天線參數' },
+      { id: 'addAntenna', label: '新增天線' },
     ],
     ris: [
       { id: 'enterScaleEdit', label: '進入縮放/編輯（Gizmo）' },
@@ -6130,6 +6630,16 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       { id: 'duplicate', label: '複製物件' },
       { id: 'properties', label: '物件大小/位置設定' },
       { id: 'risParams', label: 'RIS參數' },
+    ],
+    candidateBs: [
+      { id: 'delete', label: '刪除' },
+      { id: 'properties', label: '位置設定' },
+      { id: 'antennaParams', label: '天線參數' },
+    ],
+    candidateRis: [
+      { id: 'delete', label: '刪除' },
+      { id: 'properties', label: '位置設定' },
+      { id: 'risParams', label: '參數設定' },
     ],
     ue: [
       { id: 'enterScaleEdit', label: '進入縮放/編輯（Gizmo）' },
@@ -7635,7 +8145,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     visible: false,
     screenX: 0,
     screenY: 0,
-    tooltipKind: 'heatmap' as 'heatmap' | 'bs' | 'antenna' | 'ue',
+    tooltipKind: 'heatmap' as 'heatmap' | 'bs' | 'antenna' | 'ue' | 'ris',
     ueContentKind: null as 'quality' | 'coverage' | 'strength' | 'rate' | null,
     positionX: 0,
     positionY: 0,
@@ -7649,6 +8159,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     txPowerUnit: 'dBm',
     signalQuality: null as number | null,
     latency: null as number | null,
+    risName: '',
+    profileName: '',
+    insHorizontal: null as number | null,
+    insVertical: null as number | null,
   });
 
   /** @deprecated Legacy mirror for debug helpers; template uses heatmapTooltip signal. */
@@ -8937,8 +9451,9 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
   private readonly RIS_PANEL_MODEL_WIDTH = 6;
 
   /**
-   * 遠看時基站／RIS／手機會按同一倍率一起放大，讓 2 m 的參考尺寸至少佔
-   * MODEL_VISIBLE_MIN_PX 像素；靠近時回到實際比例。三者之間的比例不變。
+   * 遠看時基站／RIS／手機／可放置位置會按同一倍率一起放大，讓 2 m 的參考尺寸至少佔
+   * MODEL_VISIBLE_MIN_PX 像素；靠近時回到基準比例。
+   * 可放置位置沒有實體尺寸，幾何比基站小一號，遠看仍用同一套倍率。
    */
   private readonly MODEL_VISIBLE_REF_M = 2;
   private readonly MODEL_VISIBLE_MIN_PX = 44;
@@ -8947,7 +9462,15 @@ private p4_renderSingleRay(scene: any, from: any, to: any, rxDbm: number): void 
     'existingBs',
     'intelligentPanel',
     'ue',
+    'candidateBs',
+    'candidateRis',
   ]);
+  /** 可放置標記近看約 1.6 m，遠看跟基站同一套放大。 */
+  private readonly PLACEABLE_MARKER_VISUAL_SCALE = 1.3;
+  private readonly PLACEABLE_MARKER_HEAD_RADIUS_M = 0.22;
+  private readonly PLACEABLE_MARKER_STEM_HEIGHT_M = 1.05;
+  private readonly PLACEABLE_MARKER_STEM_RADIUS_M = 0.04;
+  private readonly PLACEABLE_MARKER_BASE_RADIUS_M = 0.38;
 
   // 角度校正（若模型倒下，常見是 X 軸 +90°）
   // 若你調完發現反而更怪，把 X 改回 0 即可
@@ -8980,15 +9503,17 @@ private __antennaPlaceableSeq = 0;
 
     const seq = ++this.__placeableSeq;
 
-    // Root
-    const root = new TransformNode(`${markerType}_root_${seq}`, this.scene);
+    // 不可見 Mesh 當 owner，選取／拖曳／gizmo 才能跟著整支標記走。
+    // TransformNode 會被互動解析當成不可選，拖曳會落到子網格，位置就會亂飛。
+    const root = MeshBuilder.CreateBox(`${markerType}_owner_${seq}`, { size: 0.05 }, this.scene);
+    root.isVisible = false;
+    root.isPickable = true;
     root.position.copyFrom(point);
 
-    // Dimensions (meters) — 你之後要更大/更高就改這裡
-    const headRadius = 0.45;     // 頭大小
-    const stemHeight = 2.2;      // 柱子高度
-    const stemRadius = 0.06;     // 柱子粗細
-    const baseRadius = 0.9;      // 底部貼地圓
+    const headRadius = this.PLACEABLE_MARKER_HEAD_RADIUS_M;
+    const stemHeight = this.PLACEABLE_MARKER_STEM_HEIGHT_M;
+    const stemRadius = this.PLACEABLE_MARKER_STEM_RADIUS_M;
+    const baseRadius = this.PLACEABLE_MARKER_BASE_RADIUS_M;
 
     // Material
     const mat = new StandardMaterial(`${markerType}_mat_${seq}`, this.scene);
@@ -9046,27 +9571,35 @@ private __antennaPlaceableSeq = 0;
     head.metadata = { ...(head.metadata ?? {}), ...md };
     stem.metadata = { ...(stem.metadata ?? {}), ...md };
     baseDisc.metadata = { ...(baseDisc.metadata ?? {}), ...md };
+    root.metadata = {
+      ...(root.metadata ?? {}),
+      ...md,
+      visualBaseScale: this.PLACEABLE_MARKER_VISUAL_SCALE,
+    };
     this.attachMeshesToOwner(root, [head, stem, baseDisc]);
 
-    // Snap whole hierarchy to ground AFTER placement (prevents floating)
+    // 底部對齊點擊的表面，不要吸回世界座標 y=0（地圖地板常常不在 y=0）。
     root.computeWorldMatrix(true);
-    const hv = root.getHierarchyBoundingVectors(true);
-    root.position.y += (0 - hv.min.y);
+    let minY = Infinity;
+    for (const mesh of [head, stem, baseDisc]) {
+      mesh.computeWorldMatrix(true);
+      minY = Math.min(minY, mesh.getBoundingInfo().boundingBox.minimumWorld.y);
+    }
+    if (Number.isFinite(minY)) {
+      root.position.y += (point.y ?? 0) - minY;
+    }
     root.computeWorldMatrix(true);
 
     // ===== Store Integration =====
-    const scenePos = {
-      x: root.position.x,
-      y: root.position.y,
-      z: root.position.z,
-    };
-    const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
-    
+    // 與基站／RIS 相同：列座標是地板左下角為原點，避免地圖不在世界原點時來回換算把標記甩走。
+    const abs = root.getAbsolutePosition();
+    const local = this.sceneWorldToFloorLocalRow(abs.x, abs.z);
+
     if (markerType === 'antenna_placeable') {
       const candidateBsRow = this.fieldDomainStore.addCandidateBs({
-        x: mathPos.x,
-        y: mathPos.y,
-        z: mathPos.z,
+        x: local.x,
+        y: local.y,
+        z: abs.y,
         ownerMeshId: root.uniqueId,
         objectName: 'antenna_placeable',
       });
@@ -9095,9 +9628,9 @@ private __antennaPlaceableSeq = 0;
             this.debugFieldStore('CandidateBs');
     } else if (markerType === 'ris_placeable') {
       const candidateRisRow = this.fieldDomainStore.addCandidateRis({
-        x: mathPos.x,
-        y: mathPos.y,
-        z: mathPos.z,
+        x: local.x,
+        y: local.y,
+        z: abs.y,
         ownerMeshId: root.uniqueId,
         objectName: 'ris_placeable',
       });
@@ -9170,7 +9703,14 @@ private __antennaPlaceableSeq = 0;
   existingBsSettingsOpen = false;
   existingBsSettingsTarget: ExistingBsFieldRow | null = null;
   antennaSettingsOpen = false;
-  antennaSettingsTarget: ExistingBsFieldRow | null = null;
+  antennaSettingsTarget: ExistingBsFieldRow | CandidateBsFieldRow | null = null;
+  antennaSettingsVariant: 'full' | 'placeable' = 'full';
+  antennaSettingsAntennaNo = 1;
+  /** 一般基站天線參數只留在畫面上，不寫回場域、也不打 API。 */
+  private readonly bsAntennaUiState = new Map<string, {
+    nextNo: number;
+    drafts: Record<number, { installation: 'custom' | 'ceiling' | 'wall'; angleMode: 'system' | 'custom'; gain: number }>;
+  }>();
   zonePathLossOpen = false;
   zonePathLossRows: any[] = [];
   zonePathLossDefaultModelId: number | null = null;
@@ -9513,6 +10053,46 @@ private __antennaPlaceableSeq = 0;
     this.validateOwnerHierarchy(owner);
   }
 
+  /**
+   * 複製後立刻切斷與原本共用的 metadata，並把 owner 指回複本自己。
+   * 必須在任何 field store 寫入之前呼叫。
+   */
+  private isolateClonedMetadata(clone: TransformNode | AbstractMesh): void {
+    const nodes: any[] = [clone];
+    for (const node of clone.getChildTransformNodes?.(false) ?? []) nodes.push(node);
+    for (const mesh of clone.getChildMeshes?.(false) ?? []) nodes.push(mesh);
+
+    const seen = new Set<any>();
+    for (const node of nodes) {
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      const src = node.metadata;
+      let next: Record<string, any> = {};
+      if (src && typeof src === 'object') {
+        try {
+          next = JSON.parse(JSON.stringify(src));
+        } catch {
+          next = { ...src };
+        }
+      }
+      delete next['fieldRowId'];
+      delete next['__gizmoAnchorUid'];
+      delete next['isGizmoAnchor'];
+      delete next['__buildingMeshUid'];
+      delete next['fieldSyncRefBounds'];
+      delete next['fieldSyncBaseScale'];
+      delete next['fieldSyncBaseFootprintLocal'];
+      delete next['fieldSyncBaseLength'];
+      delete next['fieldSyncBaseWidth'];
+      delete next['fieldSyncBaselineVersion'];
+      delete next['fieldSyncBaseCenterScene'];
+      delete next['fieldSyncBaseRowCenter'];
+      next['ownerMeshUniqueId'] = clone.uniqueId;
+      next['isSceneObjectOwner'] = node === clone;
+      node.metadata = next;
+    }
+  }
+
   private duplicateFieldRowPayload(row: Record<string, any>): Record<string, any> {
     const raw = JSON.parse(JSON.stringify(row));
     delete raw.id;
@@ -9563,10 +10143,8 @@ private __antennaPlaceableSeq = 0;
     const offset = right.scale(spacing);
     const ownerWorld = owner.getAbsolutePosition();
     const targetWorld = ownerWorld.add(offset);
-    const parent = owner.parent;
-    if (parent && typeof (parent as any).getWorldMatrix === 'function') {
-      const inv = Matrix.Invert((parent as any).getWorldMatrix(true));
-      clone.position = Vector3.TransformCoordinates(targetWorld, inv);
+    if (typeof clone.setAbsolutePosition === 'function') {
+      clone.setAbsolutePosition(targetWorld.clone());
     } else {
       clone.position.copyFrom(targetWorld);
     }
@@ -9593,17 +10171,29 @@ private __antennaPlaceableSeq = 0;
 
     const { row: oldRow, category } = resolved;
     const baseName = (owner as any).name ?? 'obj';
+    const rawParent = (owner as any).parent ?? null;
+    const keepParent = rawParent?.metadata?.isGizmoAnchor ? null : rawParent;
     const cloned = (owner as any).clone(
       `${baseName}_dup_${Date.now()}`,
-      (owner as any).parent ?? null
+      keepParent
     ) as TransformNode | AbstractMesh | null;
     if (!cloned) {
       console.warn('[Duplicate] clone() returned null', baseName);
       return;
     }
+    // Mesh.clone(name, null) 會沿用 source.parent。建物的 gizmo anchor 若被複本繼續共用，
+    // 拖曳時會帶動原本那棟，位置也會以 anchor 區域座標亂跳。
+    if (cloned.parent !== keepParent) {
+      cloned.parent = keepParent;
+    }
     cloned.setEnabled(true);
     // clone() copies PointerDragBehavior; stale copies can move the wrong node or fight with our single managed drag.
     this.stripClonedPointerDragBehaviors(cloned);
+    // Babylon clone 會共用同一份 metadata。若先寫入 fieldRowId，原本物件的列 id 會被改掉，
+    // 之後拖曳會把兩個物件寫進同一列，同步時就互相瞬移。
+    this.isolateClonedMetadata(cloned);
+    this.refreshMeshWorldBounds(cloned);
+    this.refreshMeshWorldBounds(owner);
     this.applyDuplicateWorldOffsetToClone(cloned, owner);
     // CRITICAL: force world-matrix recompute after assigning local position so subsequent
     // getAbsolutePosition() / getWorldBoundsInfo() reads do not return the stale (original)
@@ -9660,7 +10250,6 @@ private __antennaPlaceableSeq = 0;
     const meta = (clone as any).metadata ?? {};
     const type = meta.type ?? 'obstacle';
     const bounds = this.getWorldBoundsInfo(clone as AbstractMesh);
-    const angleDeg = this.getObstacleAngleDeg(clone);
     const scenePos = {
       x: bounds.centerX,
       y: bounds.minY,
@@ -9677,15 +10266,21 @@ private __antennaPlaceableSeq = 0;
     );
     const fieldZ = this.roundFieldNum(scenePos.y);
     const payload = this.duplicateFieldRowPayload(oldRow as any);
+    const oldWorld = this.floorRowToSceneWorld(Number(oldRow.x ?? 0), Number(oldRow.y ?? 0), 0);
+    const dx = bounds.centerX - oldWorld.x;
+    const dz = bounds.centerZ - oldWorld.z;
+    this.shiftClonedObstacleFootprint(clone, payload, dx, dz);
+    const isBuilding =
+      (clone as any)?.metadata?.type === 'building' ||
+      (clone as any)?.metadata?.isBuildingObstacle === true ||
+      String(oldRow.shape ?? '').toLowerCase() === 'building' ||
+      (oldRow as any).isBuildingObstacle === true;
     const newRow = this.fieldDomainStore.addObstacle({
       ...(payload as any),
+      objectName: isBuilding ? 'building' : (payload['objectName'] ?? oldRow.shape ?? 'obstacle'),
       x: fieldX,
       y: fieldY,
       startHeight: fieldZ,
-      height: this.roundFieldNum(bounds.sizeY),
-      length: this.roundFieldNum(bounds.sizeX),
-      width: this.roundFieldNum(bounds.sizeZ),
-      angle: angleDeg,
       position: { x: fieldX, y: fieldY, z: fieldZ },
       meshId: clone.uniqueId,
       ownerMeshId: clone.uniqueId,
@@ -9761,8 +10356,10 @@ private __antennaPlaceableSeq = 0;
     const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
     const localX = floorMinWrite != null ? absPos.x - floorMinWrite.x : mathPos.x;
     const localY = floorMinWrite != null ? absPos.z - floorMinWrite.z : mathPos.y;
+    const shapeName = this.existingBsObjectName(entry?.itemId, oldRow);
     const newRow = this.fieldDomainStore.addExistingBs({
       ...(payload as any),
+      objectName: shapeName,
       x: localX,
       y: localY,
       z: absPos.y,
@@ -9782,6 +10379,9 @@ private __antennaPlaceableSeq = 0;
       (entry?.itemId ?? 'antenna') as string | number | null
     );
     this.finalizeOwnerHierarchyDeep(clone, newRow.id, 'existingBs', 'antenna', 'duplicateExistingBs');
+    if (clone instanceof Mesh) {
+      this.registerAntennaLabelForOwner(clone, '基站');
+    }
   }
 
   private finishDuplicateIntelligentPanel(
@@ -9794,6 +10394,7 @@ private __antennaPlaceableSeq = 0;
     const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
     const newRow = this.fieldDomainStore.addIntelligentPanel({
       ...(payload as any),
+      objectName: 'ris_panel',
       x: local.x,
       y: local.y,
       z: absPos.y,
@@ -9824,12 +10425,12 @@ private __antennaPlaceableSeq = 0;
   ): void {
     const payload = this.duplicateFieldRowPayload(oldRow as any);
     const absPos = clone.getAbsolutePosition();
-    const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
     const newRow = this.fieldDomainStore.addCandidateBs({
       ...(payload as any),
-      x: mathPos.x,
-      y: mathPos.y,
-      z: mathPos.z,
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
       ownerMeshId: clone.uniqueId,
     });
     const childMeshes = clone.getChildMeshes?.(false) ?? [];
@@ -9855,12 +10456,12 @@ private __antennaPlaceableSeq = 0;
   ): void {
     const payload = this.duplicateFieldRowPayload(oldRow as any);
     const absPos = clone.getAbsolutePosition();
-    const mathPos = this.toMathPositionFromSceneXYZ(absPos.x, absPos.y, absPos.z);
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
     const newRow = this.fieldDomainStore.addCandidateRis({
       ...(payload as any),
-      x: mathPos.x,
-      y: mathPos.y,
-      z: mathPos.z,
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
       ownerMeshId: clone.uniqueId,
     });
     const childMeshes = clone.getChildMeshes?.(false) ?? [];
@@ -10010,10 +10611,21 @@ private __antennaPlaceableSeq = 0;
     return null;
   }
 
+  private isActivelyDraggingNode(
+    target: TransformNode | AbstractMesh | null | undefined
+  ): boolean {
+    if (!this.isObjectDragging || !this.movePointerDragOwner || !target) return false;
+    if (target === this.movePointerDragOwner) return true;
+    if (target.uniqueId === this.movePointerDragOwner.uniqueId) return true;
+    const owner = this.resolveSceneObjectOwner(target as any);
+    return !!owner && owner.uniqueId === this.movePointerDragOwner.uniqueId;
+  }
+
   private applyObstacleRowToScene(row: ObstacleFieldRow): void {
     let target: any =
       this.getSceneTargetByFieldRow(row) ?? this.resolveObstacleMeshFromRow(row);
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     const isLandscape = this.isLandscapeFieldRowTarget(target);
     const isExtrudedBuilding = this.isExtrudedPolygonBuilding(row, target);
@@ -10148,6 +10760,7 @@ private __antennaPlaceableSeq = 0;
   private applyZoneRowToScene(row: ZoneFieldRow): void {
     const target = this.getSceneTargetByFieldRow(row);
     if (!target || !(target instanceof AbstractMesh)) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     const rowX = Number(row.x);
     const rowY = Number(row.y);
@@ -10156,12 +10769,10 @@ private __antennaPlaceableSeq = 0;
     target.position.x = scenePos.x;
     target.position.z = scenePos.z;
 
-    const bounds = this.getWorldBoundsInfo(target);
-    const currentSizeX = bounds.sizeX || 1;
-    const currentSizeZ = bounds.sizeZ || 1;
-
-    const nextScaleX = target.scaling.x * (row.length / currentSizeX);
-    const nextScaleZ = target.scaling.z * (row.width / currentSizeZ);
+    // 用未旋轉的本地尺寸，避免每次同步都拿世界 AABB（旋轉後會變大）把縮放越乘越大。
+    const plan = this.readLocalScaledPlanSize(target);
+    const nextScaleX = plan.x > 0 ? target.scaling.x * (row.length / plan.x) : target.scaling.x;
+    const nextScaleZ = plan.z > 0 ? target.scaling.z * (row.width / plan.z) : target.scaling.z;
 
     target.scaling.x = Number.isFinite(nextScaleX) ? nextScaleX : target.scaling.x;
     target.scaling.z = Number.isFinite(nextScaleZ) ? nextScaleZ : target.scaling.z;
@@ -10174,6 +10785,7 @@ private __antennaPlaceableSeq = 0;
   private applyObserveRowToScene(row: ObserveFieldRow): void {
     const target = this.getSceneTargetByFieldRow(row);
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     const zHeight =
       (row as any).z ?? (row as any).height ?? target.position.y;
@@ -10197,6 +10809,7 @@ private __antennaPlaceableSeq = 0;
       target = this.getSceneTargetByFieldRow(row);
     }
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     this.applyStoredYaw(target, row.angle, (angle) => {
       this.fieldDomainStore.updateExistingBs(row.id, { angle });
@@ -10224,6 +10837,7 @@ private __antennaPlaceableSeq = 0;
       target = this.getSceneTargetByFieldRow(row);
     }
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     this.applyStoredYaw(target, row.angle, (angle) => {
       this.fieldDomainStore.updateIntelligentPanel(row.id, { angle });
@@ -10251,16 +10865,20 @@ private __antennaPlaceableSeq = 0;
       target = this.getSceneTargetByFieldRow(row);
     }
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
-    // [Step2A][CandidateBsSync] Apply position (row.position is Math/canonical)
+    // 與基站相同：列上的 x/y 是地板局部座標，z 是世界高度。
     this.applyStoredYaw(target, row.angle, (angle) => {
       this.fieldDomainStore.updateCandidateBs(row.id, { angle });
     });
-    const z = row.height ?? row.z ?? 0;
-    const mathPosition = { x: row.x, y: row.y, z };
-    const scenePosition = this.toScenePositionFromMath(mathPosition);
-    const scenePos = new Vector3(scenePosition.x, scenePosition.y, scenePosition.z);
-        target.position.copyFrom(scenePos);
+    const rowX = Number(row.x);
+    const rowY = Number(row.y);
+    const rowZ = Number(row.z ?? row.height ?? 0);
+    const scenePos = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+    if (this.isScenePosNearTarget(target, scenePos, 0.08)) {
+      return;
+    }
+    target.position.copyFrom(new Vector3(scenePos.x, scenePos.y, scenePos.z));
 
     
   }
@@ -10280,31 +10898,8 @@ private __antennaPlaceableSeq = 0;
       target = this.getSceneTargetByFieldRow(row);
     }
 
-    /* ---------- fallback for candidate objects ---------- */
-    if (!target && this.scene) {
-      const meshes = this.scene.meshes;
-      for (const m of meshes) {
-        const meta: any = (m as any)?.metadata;
-        if (!meta) continue;
-        if (
-          meta.itemId === 'antenna_placeable' &&
-          row.category === 'candidateBs'
-        ) {
-          target = m;
-          break;
-        }
-        if (
-          meta.itemId === 'ris_placeable' &&
-          row.category === 'candidateRis'
-        ) {
-          target = m;
-          break;
-        }
-      }
-    }
-    /* ---------------------------------------------------- */
-
     if (!target) return;
+    if (this.isActivelyDraggingNode(target)) return;
 
     this.applyStoredYaw(target, (row as { angle?: number }).angle, (angle) => {
       if (row.category === 'ue') this.fieldDomainStore.updateUe(row.id, { angle });
@@ -10636,8 +11231,10 @@ private __antennaPlaceableSeq = 0;
     };
     const local = this.sceneWorldToFloorLocalRow(scenePos.x, scenePos.z);
     const angleDeg = this.degFromRad(target.rotation?.y ?? 0);
-    const length = this.roundFieldNum(bounds.sizeX);
-    const width = this.roundFieldNum(bounds.sizeZ);
+    const resizing = reason === 'scale' || reason === 'manual';
+    const plan = resizing ? this.readLocalScaledPlanSize(target) : null;
+    const length = plan ? this.roundFieldNum(plan.x) : row.length;
+    const width = plan ? this.roundFieldNum(plan.z) : row.width;
     const x = this.roundFieldNum(local.x);
     const y = this.roundFieldNum(local.y);
 
@@ -10799,18 +11396,15 @@ private __antennaPlaceableSeq = 0;
       });
     }
 
-    // [Step2A][CandidateBsSync] Scene -> Math (canonical backend-facing)
-    const scenePos = {
-      x: target.position.x,
-      y: target.position.y,
-      z: target.position.z,
-    };
-    const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
+    const absPos = target.getAbsolutePosition
+      ? target.getAbsolutePosition()
+      : target.position;
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
 
     this.fieldDomainStore.updateCandidateBs(row.id, {
-      x: mathPos.x,
-      y: mathPos.y,
-      z: mathPos.z,
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
       angle: this.getObstacleAngleDeg(target),
     });
 
@@ -10830,18 +11424,15 @@ private __antennaPlaceableSeq = 0;
       });
     }
 
-    // [Step2A][CandidateRisSync] Scene -> Math (canonical backend-facing)
-    const scenePos = {
-      x: target.position.x,
-      y: target.position.y,
-      z: target.position.z,
-    };
-    const mathPos = this.toMathPositionFromSceneXYZ(scenePos.x, scenePos.y, scenePos.z);
+    const absPos = target.getAbsolutePosition
+      ? target.getAbsolutePosition()
+      : target.position;
+    const local = this.sceneWorldToFloorLocalRow(absPos.x, absPos.z);
 
     this.fieldDomainStore.updateCandidateRis(row.id, {
-      x: mathPos.x,
-      y: mathPos.y,
-      z: mathPos.z,
+      x: local.x,
+      y: local.y,
+      z: absPos.y,
       angle: this.getObstacleAngleDeg(target),
     });
 
@@ -10925,6 +11516,7 @@ private __antennaPlaceableSeq = 0;
     }
 
   ngOnInit(): void {
+    this.installBrowserContextMenuBlock();
         void firstValueFrom(this.obstacleMasterService.getObstacles()).catch((err) => {
       console.warn('[EditScene][ObstacleMaterial] preload failed', err);
     });
@@ -10934,8 +11526,8 @@ private __antennaPlaceableSeq = 0;
   ngAfterViewInit(): void {
     // Subscribe to field domain store for panel→scene sync
     this.fieldSceneSyncSub = this.fieldDomainStore.state$.subscribe((state: FieldDomainState) => {
-      if (this.isApplyingFieldStoreToScene) return;
-      if (this.isGizmoDragging) return;
+    if (this.isApplyingFieldStoreToScene) return;
+    if (this.isGizmoDragging || this.isObjectDragging) return;
 
       this.syncFieldRowsToScene(state);
     });
@@ -11032,6 +11624,7 @@ private __antennaPlaceableSeq = 0;
   }
 
   ngOnDestroy(): void {
+    this.removeBrowserContextMenuBlock();
     this.fieldSceneSyncSub?.unsubscribe();
     this.detachMovePointerDragBehavior();
 
@@ -11336,28 +11929,14 @@ private __antennaPlaceableSeq = 0;
                     return;
         }
 
-        // 結果模式：停用障礙物發光、點擊釘選、hover 高亮與右鍵選單（保留熱力圖 hover）
+        // 結果模式：不開右鍵選單、不做 hover 高亮，但點選物件要能切換常駐高光。
+        // 熱力圖 hover 由另一個 observer 處理。
         if (!this.isEditMode()) {
           if (pointerInfo.type === PointerEventTypes.POINTERDOWN && pointerInfo.event.button === 0) {
             if (this.isMenuVisible) {
               this.closeContextMenu();
             }
-            return;
-          }
-
-          if (pointerInfo.type === PointerEventTypes.POINTERMOVE) {
-            if (
-              this.hoveredOwnerUniqueId !== null ||
-              this.pinnedOwnerUniqueId !== null ||
-              this.hoveredPickMesh !== null
-            ) {
-              this.hoveredOwnerUniqueId = null;
-              this.hoveredAntennaOwnerUniqueId = null;
-              this.hoveredPickMesh = null;
-              this.clearPinnedHighlight();
-              this.ensureHighlightLayer();
-              this.updateHighlight();
-            }
+            this.onResultModeObjectClick();
           }
           return;
         }
@@ -11441,8 +12020,10 @@ private __antennaPlaceableSeq = 0;
 
       // Prevent default browser context menu
       canvas.oncontextmenu = (e: MouseEvent) => {
-                e.preventDefault();
+        e.preventDefault();
+        return false;
       };
+      this.installBrowserContextMenuBlock();
 
 
       // Render Loop
@@ -12307,6 +12888,20 @@ private __antennaPlaceableSeq = 0;
       }
       this.recomputeActiveCardVM();
 
+      if (this.isPlaceableMarkerNode(ownerNode)) {
+        if (this.transformControlMode === 'gizmo' && this.gizmoManager) {
+          this.gizmoManager.attachToMesh(null);
+          this.transformControlMode = null;
+        }
+        const verticalDrag = !!(pi.event as MouseEvent).altKey || this.altHeld;
+        if (this.guardEditWrite('pointer:phase2EditObserver enterDrag')) {
+          this.enterDragMode(ownerNode, verticalDrag);
+        }
+        this.phase2LastClickAt = 0;
+        this.phase2LastClickPickId = null;
+        return;
+      }
+
       // Gizmo mode: switch target only (no drag)
       if (this.transformControlMode === 'gizmo') {
         const attachedUid = this.gizmoManager?.attachedMesh?.uniqueId ?? null;
@@ -12825,11 +13420,32 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
     return owner;
   }
 
+  private isPlaceableMarkerNode(node: AbstractMesh | TransformNode | null | undefined): boolean {
+    if (!node) return false;
+    const meta = (node as any).metadata ?? {};
+    const type = String(meta.type ?? '');
+    const category = String(meta.category ?? '');
+    return (
+      type === 'antenna_placeable' ||
+      type === 'ris_placeable' ||
+      category === 'candidateBs' ||
+      category === 'candidateRis'
+    );
+  }
+
   private phase2AttachGizmo(
     target: AbstractMesh | TransformNode | null
   ): void {
     if (!this.guardEditWrite('phase2AttachGizmo')) return;
     if (!this.gizmoManager) return;
+
+    if (target && this.isPlaceableMarkerNode(target)) {
+      this.gizmoManager.attachToMesh(null);
+      this.gizmoManager.rotationGizmoEnabled = false;
+      this.gizmoManager.scaleGizmoEnabled = false;
+      this.transformControlMode = null;
+      return;
+    }
 
     if (!target) {
       this.detachMovePointerDragBehavior();
@@ -13046,6 +13662,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
       ? new PointerDragBehavior({ dragAxis: new Vector3(0, 1, 0) })
       : new PointerDragBehavior({ dragPlaneNormal: new Vector3(0, 1, 0) });
     drag.detachCameraControls = true;
+    drag.dragDeltaRatio = 1;
     // Owners may have a non-trivial local rotation (e.g. terminals/antennas with
     // DEFAULT_*_ROT). Without this, Babylon rotates the drag plane/axis by the
     // owner orientation and the drag direction becomes off-plane.
@@ -13102,6 +13719,7 @@ if (shot?.mode === 'observeZone' || shot?.mode === 'customZone') {
 
   /** Right-click menu: open gizmo (rotate+scale only), detach drag. Delegates to phase2AttachGizmo for gizmo policy. */
   private enterGizmoMode(owner: AbstractMesh): void {
+    if (this.isPlaceableMarkerNode(owner)) return;
         this.transformControlMode = 'gizmo';
     this.detachMovePointerDragBehavior();
     this.phase2AttachGizmo(owner);
@@ -13325,6 +13943,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       ...defaults,
       ...antennaFlat,
       antennaName: antennaFlat.antennaName || 'antenna',
+      objectName: 'antenna',
     });
 
     
@@ -13554,6 +14173,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       ...defaults,
       ...antennaFlat,
       antennaName: antennaFlat.antennaName || 'antenna',
+      objectName: 'antenna',
     });
 
     
@@ -13631,6 +14251,20 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       const owner = entry.ownerNode as TransformNode;
       if (!owner || owner.isDisposed()) continue;
       const meta = (owner.metadata ??= {});
+      if (entry.category === 'candidateBs' || entry.category === 'candidateRis') {
+        const legacyBase = Number(meta.visualBaseScale);
+        const previousScale = 0.65;
+        const previousPatched = previousScale * (1.27 / 2.8);
+        const largeGeomScale = this.PLACEABLE_MARKER_VISUAL_SCALE * (1.27 / 2.8);
+        if (Math.abs(legacyBase - previousScale) < 0.04) {
+          meta.visualBaseScale = this.PLACEABLE_MARKER_VISUAL_SCALE;
+        } else if (
+          Math.abs(legacyBase - previousPatched) < 0.04 ||
+          legacyBase > this.PLACEABLE_MARKER_VISUAL_SCALE + 0.05
+        ) {
+          meta.visualBaseScale = largeGeomScale;
+        }
+      }
       const base = Number(meta.visualBaseScale);
       if (!Number.isFinite(base) || base <= 0) continue;
 
@@ -13782,6 +14416,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       ...defaults,
       ...antennaFlat,
       antennaName: antennaFlat.antennaName || 'WiFi AP',
+      objectName: 'das_antenna',
     });
 
     this.attachFieldRowMetadata(owner, existingBsRow.id);
@@ -14074,6 +14709,28 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
   }
 
   /**
+   * 這些物件的縮放是遠距可視倍率，不是實體碰撞尺寸。
+   * 拖曳夾限要夾錨點，不能夾放大後的包圍盒。
+   */
+  private isVisualScaledActor(
+    owner: AbstractMesh | TransformNode | null | undefined
+  ): boolean {
+    if (!owner) return false;
+    const meta = (owner as any).metadata ?? {};
+    const category = String(meta.category ?? '') as RegistryCategory;
+    if (this.MODEL_VISIBLE_CATEGORIES.has(category)) return true;
+    const type = String(meta.type ?? '');
+    return (
+      type === 'antenna' ||
+      type === 'terminal' ||
+      type === 'ris' ||
+      type === 'intelligentPanel' ||
+      type === 'antenna_placeable' ||
+      type === 'ris_placeable'
+    );
+  }
+
+  /**
    * 以 absolutePosition 目標做硬牆夾限（PointerDragBehavior.validateDrag 用）。
    * 直接改寫 target，讓物件在邊界停住，不會先超出再彈回。
    */
@@ -14085,30 +14742,31 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     const floor = this.getFloorBoundsForFieldRows();
     if (!floor) return;
 
-    owner.computeWorldMatrix(true);
-    const world = this.getWorldBoundsInfo(owner);
+    this.refreshMeshWorldBounds(owner);
     const abs = owner.getAbsolutePosition();
-    const offsetX = world.centerX - abs.x;
-    const offsetZ = world.centerZ - abs.z;
-    const halfX = Math.max(0, world.sizeX * 0.5);
-    const halfZ = Math.max(0, world.sizeZ * 0.5);
+    // 基站／RIS／手機／可放置標記的縮放是給遠看用的，包圍盒會比地圖還大。
+    // 若拿這個視覺尺寸去夾限，半寬超過地板時會被吸到地圖中心，拖曳就會亂跑。
+    const visualOnly = this.isVisualScaledActor(owner);
+    const world = visualOnly ? null : this.getWorldBoundsInfo(owner);
+    const offsetX = world ? world.centerX - abs.x : 0;
+    const offsetZ = world ? world.centerZ - abs.z : 0;
+    const halfX = world ? Math.max(0, world.sizeX * 0.5) : 0;
+    const halfZ = world ? Math.max(0, world.sizeZ * 0.5) : 0;
 
-    const minCenterX = floor.floorMin.x + halfX;
-    const maxCenterX = floor.floorMax.x - halfX;
-    const minCenterZ = floor.floorMin.z + halfZ;
-    const maxCenterZ = floor.floorMax.z - halfZ;
+    const floorW = floor.floorMax.x - floor.floorMin.x;
+    const floorD = floor.floorMax.z - floor.floorMin.z;
+    const insetX = halfX * 2 <= floorW ? halfX : 0;
+    const insetZ = halfZ * 2 <= floorD ? halfZ : 0;
+    const minCenterX = floor.floorMin.x + insetX;
+    const maxCenterX = floor.floorMax.x - insetX;
+    const minCenterZ = floor.floorMin.z + insetZ;
+    const maxCenterZ = floor.floorMax.z - insetZ;
 
     const proposedCenterX = absoluteTarget.x + offsetX;
     const proposedCenterZ = absoluteTarget.z + offsetZ;
 
-    const clampCenterX =
-      minCenterX <= maxCenterX
-        ? Math.min(Math.max(proposedCenterX, minCenterX), maxCenterX)
-        : (floor.floorMin.x + floor.floorMax.x) * 0.5;
-    const clampCenterZ =
-      minCenterZ <= maxCenterZ
-        ? Math.min(Math.max(proposedCenterZ, minCenterZ), maxCenterZ)
-        : (floor.floorMin.z + floor.floorMax.z) * 0.5;
+    const clampCenterX = Math.min(Math.max(proposedCenterX, minCenterX), maxCenterX);
+    const clampCenterZ = Math.min(Math.max(proposedCenterZ, minCenterZ), maxCenterZ);
 
     absoluteTarget.x += clampCenterX - proposedCenterX;
     absoluteTarget.z += clampCenterZ - proposedCenterZ;
@@ -14586,6 +15244,20 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     };
   }
 
+  /** 本地軸向的實際長寬（不含旋轉後的世界 AABB），給分區縮放同步用。 */
+  private readLocalScaledPlanSize(target: AbstractMesh): { x: number; z: number } {
+    const bb = target.getBoundingInfo()?.boundingBox;
+    if (!bb) {
+      return { x: 0, z: 0 };
+    }
+    const localX = Math.abs(bb.maximum.x - bb.minimum.x);
+    const localZ = Math.abs(bb.maximum.z - bb.minimum.z);
+    return {
+      x: localX * Math.abs(target.scaling?.x || 1),
+      z: localZ * Math.abs(target.scaling?.z || 1),
+    };
+  }
+
   /**
    * Inverse of applyObstacleRowToScene scale sync: derive row length/width/height from
    * fieldSyncRefBounds and current mesh scaling (local axes), not world AABB.
@@ -14760,7 +15432,7 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
     }
     if (isNameBasedFieldRowId(rowId)) {
       const base = rowId.replace(/_\d{3}$/i, '');
-      const registryNames = new Set(['antenna', 'antenna_placeable', 'ris', 'ris_panel', 'ris_placeable', 'phone', 'ue']);
+      const registryNames = new Set(['antenna', 'das_antenna', 'antenna_placeable', 'ris', 'ris_panel', 'ris_placeable', 'phone', 'ue']);
       return !registryNames.has(base);
     }
     return (
@@ -15242,6 +15914,20 @@ private async ensureAntennaTemplateLoaded(): Promise<void> {
       const rowZ = typeof row.startHeight === 'number' ? row.startHeight : 0;
 
       const scenePos = this.floorRowToSceneWorld(rowX, rowY, rowZ);
+
+      // 列上存的是包圍盒中心。原點不在中心時，若直接寫 position 會每次同步都再偏一段，物件就越拖越遠。
+      if (typeof target.getAbsolutePosition === 'function' && typeof target.setAbsolutePosition === 'function') {
+        this.refreshMeshWorldBounds(target);
+        const bounds = this.getWorldBoundsInfo(target);
+        const dx = scenePos.x - bounds.centerX;
+        const dz = scenePos.z - bounds.centerZ;
+        if (Math.abs(dx) < 0.05 && Math.abs(dz) < 0.05) {
+          return;
+        }
+        const abs = target.getAbsolutePosition();
+        target.setAbsolutePosition(new Vector3(abs.x + dx, abs.y, abs.z + dz));
+        return;
+      }
 
       target.position.x = scenePos.x;
       target.position.z = scenePos.z;
@@ -16586,6 +17272,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     
     // 先卸載 hover 監聽與 tooltip，避免 reset 後版面變動觸發 POINTERMOVE 又顯示
     this.teardownHeatmapHoverUi();
+    this.clearSuggestedInstallMarkers();
 
     // ★ 正確方式：呼叫 service 提供的 reset
     this.resultService.resetToEdit();
@@ -16716,6 +17403,385 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     this.setExistingBsVisible(this.viewFilters.showAntennas);
     this.setObserveZonesVisible(this.viewFilters.showObserveZones);
     this.setCustomRegionsVisible(this.viewFilters.showCustomRegions);
+    this.setSuggestedInstallsVisible('bs', this.viewFilters.showSuggestedBsInstalls !== false);
+    this.setSuggestedInstallsVisible('ris', this.viewFilters.showSuggestedRisInstalls !== false);
+  }
+
+  /**
+   * 規劃模式進入結果頁時，從可放置基站／RIS 標記裡隨機抽幾處當成選定位置。
+   * 選定的標記加上光柱、地面脈衝圈與編號標籤；沒選到的淡化。
+   */
+  private refreshSuggestedInstallMarkers(): void {
+    this.clearSuggestedInstallMarkers();
+    if (this.goalMode !== 'planning' || !this.scene) return;
+
+    const entriesOf = (category: RegistryCategory) =>
+      [...this.sceneObjectRegistry.values()].filter(
+        (entry) => entry.category === category && entry.ownerNode
+      );
+    const bsEntries = entriesOf('candidateBs');
+    const risEntries = entriesOf('candidateRis');
+    const pickedBs = new Set(this.pickRandomSubset(bsEntries).map((entry) => entry.rowId));
+    const pickedRis = new Set(this.pickRandomSubset(risEntries).map((entry) => entry.rowId));
+    const picks: SuggestedInstallPick[] = [];
+
+    let bsSeq = 0;
+    for (const entry of bsEntries) {
+      if (!pickedBs.has(entry.rowId)) {
+        this.dimUnselectedPlaceable(entry.ownerNode);
+        continue;
+      }
+      bsSeq += 1;
+      const pick: SuggestedInstallPick = {
+        kind: 'bs',
+        fieldRowId: entry.rowId,
+        seq: bsSeq,
+        txPowerDbm: this.randomSuggestedTxPowerDbm(),
+      };
+      picks.push(pick);
+      this.decorateSuggestedMarker(entry.ownerNode, pick);
+    }
+
+    let risSeq = 0;
+    for (const entry of risEntries) {
+      if (!pickedRis.has(entry.rowId)) {
+        this.dimUnselectedPlaceable(entry.ownerNode);
+        continue;
+      }
+      risSeq += 1;
+      const pick: SuggestedInstallPick = {
+        kind: 'ris',
+        fieldRowId: entry.rowId,
+        seq: risSeq,
+        txPowerDbm: null,
+        ...this.buildMockRisSuggestion(entry.rowId, risSeq),
+      };
+      picks.push(pick);
+      this.decorateSuggestedMarker(entry.ownerNode, pick);
+    }
+
+    this.suggestedInstalls.set(picks);
+    this.ensureSuggestedBeaconAnimation();
+    this.setSuggestedInstallsVisible('bs', this.viewFilters.showSuggestedBsInstalls !== false);
+    this.setSuggestedInstallsVisible('ris', this.viewFilters.showSuggestedRisInstalls !== false);
+  }
+
+  private clearSuggestedInstallMarkers(): void {
+    for (const [mat, colors] of this.suggestedMarkerMaterialBaseline) {
+      mat.diffuseColor = colors.diffuse;
+      mat.emissiveColor = colors.emissive;
+    }
+    this.suggestedMarkerMaterialBaseline.clear();
+
+    for (const node of this.suggestedBeaconNodes) {
+      try {
+        node.dispose(false, true);
+      } catch {}
+    }
+    this.suggestedBeaconNodes = [];
+    this.suggestedBeaconRings = [];
+    this.suggestedBeaconLabels = [];
+    if (this.suggestedBeaconObserver && this.scene) {
+      this.scene.onBeforeRenderObservable.remove(this.suggestedBeaconObserver);
+    }
+    this.suggestedBeaconObserver = null;
+
+    for (const entry of this.sceneObjectRegistry.values()) {
+      if (entry.category !== 'candidateBs' && entry.category !== 'candidateRis') continue;
+      if (!entry.ownerNode) continue;
+      this.stampSuggestedInstallMeta(entry.ownerNode, null);
+      entry.ownerNode.setEnabled?.(true);
+      for (const mesh of entry.ownerNode.getChildMeshes?.(false) ?? []) {
+        if ((mesh.metadata as any)?.suggestDimmed) {
+          mesh.visibility = 1;
+          mesh.metadata = { ...(mesh.metadata ?? {}), suggestDimmed: false };
+        }
+      }
+    }
+    this.suggestedInstalls.set([]);
+  }
+
+  private setSuggestedInstallsVisible(kind: 'bs' | 'ris', visible: boolean): void {
+    const category: RegistryCategory = kind === 'bs' ? 'candidateBs' : 'candidateRis';
+    const selected = new Set(
+      this.suggestedInstalls().filter((pick) => pick.kind === kind).map((pick) => pick.fieldRowId)
+    );
+    for (const entry of this.sceneObjectRegistry.values()) {
+      if (entry.category !== category || !selected.has(entry.rowId)) continue;
+      entry.ownerNode?.setEnabled?.(visible);
+    }
+  }
+
+  private dimUnselectedPlaceable(owner: TransformNode | AbstractMesh): void {
+    for (const mesh of owner.getChildMeshes?.(false) ?? []) {
+      mesh.visibility = 0.3;
+      mesh.metadata = { ...(mesh.metadata ?? {}), suggestDimmed: true };
+    }
+  }
+
+  private buildMockRisSuggestion(
+    rowId: string,
+    seq: number
+  ): Pick<SuggestedInstallPick, 'risName' | 'profileName' | 'insHorizontal' | 'insVertical'> {
+    const row = this.fieldDomainStore.snapshot.candidateRis?.find((r) => r.id === rowId) as any;
+    const catalog = this.risCatalogService.risApiCatalog as readonly any[];
+    const rowRisId = Number(row?.risId ?? row?.risID);
+    const model =
+      catalog.find((item) => Number(item?.risID ?? item?.risId) === rowRisId) ??
+      (catalog.length ? catalog[Math.floor(Math.random() * catalog.length)] : null);
+    const angles = [0, 90, 180, 270];
+    const horizontal = Number(row?.insHorizontal ?? row?.installHorizontalAngle);
+    const vertical = Number(row?.insVertical ?? row?.installVerticalAngle);
+    return {
+      risName: String(model?.risName ?? model?.name ?? '').trim() || 'YTTEK_v1',
+      profileName: `P00100${seq}`,
+      insHorizontal: Number.isFinite(horizontal)
+        ? horizontal
+        : angles[Math.floor(Math.random() * angles.length)],
+      insVertical: Number.isFinite(vertical) ? vertical : 0,
+    };
+  }
+
+  private decorateSuggestedMarker(
+    owner: TransformNode | AbstractMesh,
+    pick: SuggestedInstallPick
+  ): void {
+    const scene = this.scene;
+    if (!scene) return;
+
+    const isBs = pick.kind === 'bs';
+    const color = isBs ? Color3.FromHexString('#FFB020') : Color3.FromHexString('#E040FB');
+    const tag = `${pick.kind}_${pick.seq}`;
+
+    this.forEachPlaceableMaterial(owner, (mat) => {
+      if (!this.suggestedMarkerMaterialBaseline.has(mat)) {
+        this.suggestedMarkerMaterialBaseline.set(mat, {
+          diffuse: mat.diffuseColor.clone(),
+          emissive: mat.emissiveColor.clone(),
+        });
+      }
+      mat.diffuseColor = color.clone();
+      mat.emissiveColor = color.scale(0.7);
+    });
+    this.stampSuggestedInstallMeta(owner, pick);
+
+    const root = new TransformNode(`suggest_beacon_${tag}`, scene);
+    root.parent = owner;
+
+    const beamMat = new StandardMaterial(`suggest_beam_mat_${tag}`, scene);
+    beamMat.diffuseColor = Color3.Black();
+    beamMat.specularColor = Color3.Black();
+    beamMat.emissiveColor = color;
+    beamMat.alpha = 0.32;
+    beamMat.disableLighting = true;
+    beamMat.backFaceCulling = false;
+
+    const beamHeight = 6;
+    const beam = MeshBuilder.CreateCylinder(
+      `suggest_beam_${tag}`,
+      { height: beamHeight, diameterTop: 0.08, diameterBottom: 0.45, tessellation: 24 },
+      scene
+    );
+    beam.parent = root;
+    beam.position.y = beamHeight / 2;
+    beam.material = beamMat;
+    beam.isPickable = false;
+
+    const ringMat = new StandardMaterial(`suggest_ring_mat_${tag}`, scene);
+    ringMat.diffuseColor = Color3.Black();
+    ringMat.specularColor = Color3.Black();
+    ringMat.emissiveColor = color;
+    ringMat.disableLighting = true;
+    ringMat.alpha = 0.9;
+
+    const pinBaseDiameter = this.PLACEABLE_MARKER_BASE_RADIUS_M * 2;
+    const ring = MeshBuilder.CreateTorus(
+      `suggest_ring_${tag}`,
+      { diameter: pinBaseDiameter * 1.15, thickness: 0.018, tessellation: 48 },
+      scene
+    );
+    ring.parent = root;
+    ring.position.y = 0.03;
+    ring.material = ringMat;
+    ring.isPickable = false;
+
+    const label = this.createSuggestedLabel(
+      tag,
+      isBs ? `建議基站 ${pick.seq}` : `建議 RIS ${pick.seq}`,
+      isBs ? '#FFB020' : '#E040FB',
+      isBs ? '#1a1200' : '#ffffff'
+    );
+    label.parent = root;
+    const labelBaseY = this.PLACEABLE_MARKER_STEM_HEIGHT_M + 0.6;
+    label.position.y = labelBaseY + this.SUGGEST_LABEL_HEIGHT_M / 2;
+
+    this.suggestedBeaconNodes.push(root);
+    this.suggestedBeaconRings.push({ ring, mat: ringMat, phase: Math.random() * Math.PI * 2 });
+    this.suggestedBeaconLabels.push({ plane: label, baseY: labelBaseY });
+  }
+
+  /** 字牌在畫面上的高度。貼圖字約佔高度的 59%，18px 時字體大約 11px。 */
+  private readonly SUGGEST_LABEL_HEIGHT_M = 0.28;
+  private readonly SUGGEST_LABEL_PX = 18;
+  private suggestedBeaconLabels: { plane: Mesh; baseY: number }[] = [];
+
+  private updateSuggestedLabelScale(): void {
+    const camera = this.scene?.activeCamera;
+    if (!camera || !this.engine) return;
+    const fov = (camera as any).fov ?? 0.8;
+    const renderH = Math.max(1, this.engine.getRenderHeight());
+    for (const item of this.suggestedBeaconLabels) {
+      const plane = item.plane;
+      if (plane.isDisposed() || !plane.isEnabled()) continue;
+      const parentScale = (plane.parent as TransformNode | null)?.absoluteScaling?.y || 1;
+      const dist = Vector3.Distance(camera.globalPosition, plane.getAbsolutePosition());
+      const worldPerPx = (2 * dist * Math.tan(fov / 2)) / renderH;
+      const worldH = this.SUGGEST_LABEL_PX * worldPerPx;
+      const s = worldH / (this.SUGGEST_LABEL_HEIGHT_M * parentScale);
+      plane.scaling.set(s, s, s);
+      plane.position.y = item.baseY + (this.SUGGEST_LABEL_HEIGHT_M * s) / 2;
+    }
+  }
+
+  private createSuggestedLabel(tag: string, text: string, bg: string, fg: string): Mesh {
+    const scene = this.scene!;
+    const w = 1024;
+    const h = 320;
+    const tex = new DynamicTexture(`suggest_label_tex_${tag}`, { width: w, height: h }, scene, true);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, w, h);
+    const r = 90;
+    ctx.beginPath();
+    ctx.moveTo(r, 8);
+    ctx.lineTo(w - r, 8);
+    ctx.arcTo(w - 8, 8, w - 8, r, r - 8);
+    ctx.lineTo(w - 8, h - r);
+    ctx.arcTo(w - 8, h - 8, w - r, h - 8, r - 8);
+    ctx.lineTo(r, h - 8);
+    ctx.arcTo(8, h - 8, 8, h - r, r - 8);
+    ctx.lineTo(8, r);
+    ctx.arcTo(8, 8, r, 8, r - 8);
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.stroke();
+    ctx.font = 'bold 190px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const maxTextW = w - 120;
+    const measured = ctx.measureText(text).width;
+    if (measured > maxTextW) {
+      const size = Math.floor(190 * (maxTextW / measured));
+      ctx.font = `bold ${size}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+    }
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = fg === '#ffffff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.35)';
+    ctx.strokeText(text, w / 2, h / 2 + 8);
+    ctx.fillStyle = fg;
+    ctx.fillText(text, w / 2, h / 2 + 8);
+    tex.update();
+
+    const mat = new StandardMaterial(`suggest_label_mat_${tag}`, scene);
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.emissiveTexture = tex;
+    mat.opacityTexture = tex;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+
+    const labelH = this.SUGGEST_LABEL_HEIGHT_M;
+    const plane = MeshBuilder.CreatePlane(
+      `suggest_label_${tag}`,
+      { width: labelH * (w / h), height: labelH },
+      scene
+    );
+    plane.material = mat;
+    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    plane.isPickable = false;
+    plane.renderingGroupId = 2;
+    return plane;
+  }
+
+  private ensureSuggestedBeaconAnimation(): void {
+    if (!this.scene || this.suggestedBeaconObserver || !this.suggestedBeaconRings.length) return;
+    this.suggestedBeaconObserver = this.scene.onBeforeRenderObservable.add(() => {
+      const t = performance.now() / 1000;
+      for (const item of this.suggestedBeaconRings) {
+        const p = ((t * 0.8 + item.phase) % 1 + 1) % 1;
+        const s = 1 + p * 0.15;
+        item.ring.scaling.set(s, 1, s);
+        item.mat.alpha = 0.95 * (1 - p);
+      }
+      this.updateSuggestedLabelScale();
+    });
+  }
+
+  private pickRandomSubset<T>(rows: T[]): T[] {
+    if (rows.length <= 1) return rows.slice();
+    const count = Math.max(1, Math.min(rows.length - 1, Math.ceil(rows.length / 2)));
+    const copy = rows.slice();
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const swap = copy[i];
+      copy[i] = copy[j];
+      copy[j] = swap;
+    }
+    return copy.slice(0, count);
+  }
+
+  private randomSuggestedTxPowerDbm(): number {
+    const snapshot = this.planningGoalSnapshot;
+    const radio = snapshot?.duplexMode === 'FDD' ? snapshot?.fddConfig : snapshot?.tddConfig;
+    const input = this.completeCalcResult?.input ?? this.lastCompleteCalcResult?.input;
+    const range = input?.bsSetting?.txPowerRange;
+    const toDbm = (v: unknown) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return NaN;
+      return radio?.txPowerUnit === 'mW' ? (n > 0 ? 10 * Math.log10(n) : NaN) : n;
+    };
+    let min = radio ? toDbm(radio.txPowerMin) : NaN;
+    let max = radio ? toDbm(radio.txPowerMax) : NaN;
+    if (!Number.isFinite(min)) min = Array.isArray(range) ? Number(range[0]) : Number(input?.powerMinRange);
+    if (!Number.isFinite(max)) max = Array.isArray(range) ? Number(range[1]) : Number(input?.powerMaxRange);
+    if (!Number.isFinite(min)) min = 0;
+    if (!Number.isFinite(max)) max = 10;
+    if (max < min) {
+      const swap = min;
+      min = max;
+      max = swap;
+    }
+    const value = min + Math.random() * (max - min);
+    return Math.round(value * 10) / 10;
+  }
+
+  private forEachPlaceableMaterial(
+    owner: TransformNode | AbstractMesh,
+    visit: (mat: StandardMaterial) => void
+  ): void {
+    const meshes: AbstractMesh[] = [];
+    if ((owner as AbstractMesh).material) meshes.push(owner as AbstractMesh);
+    for (const child of owner.getChildMeshes?.(true) ?? []) meshes.push(child);
+    for (const mesh of meshes) {
+      if (mesh.material instanceof StandardMaterial) visit(mesh.material);
+    }
+  }
+
+  private stampSuggestedInstallMeta(
+    owner: TransformNode | AbstractMesh,
+    pick: SuggestedInstallPick | null
+  ): void {
+    const patch = {
+      suggestedInstall: !!pick,
+      suggestedTxPower: pick?.txPowerDbm ?? null,
+      suggestedPick: pick ?? null,
+    };
+    owner.metadata = { ...(owner.metadata ?? {}), ...patch };
+    for (const mesh of owner.getChildMeshes?.(false) ?? []) {
+      mesh.metadata = { ...(mesh.metadata ?? {}), ...patch };
+    }
   }
 
   private setRegistryCategoryVisible(category: RegistryCategory, visible: boolean): void {
@@ -17714,7 +18780,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     visible: boolean;
     screenX?: number;
     screenY?: number;
-    tooltipKind?: 'heatmap' | 'bs' | 'antenna' | 'ue';
+    tooltipKind?: 'heatmap' | 'bs' | 'antenna' | 'ue' | 'ris';
     ueContentKind?: 'quality' | 'coverage' | 'strength' | 'rate' | null;
     positionX?: number;
     positionY?: number;
@@ -17728,6 +18794,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     txPowerUnit?: string;
     signalQuality?: number | null;
     latency?: number | null;
+    risName?: string;
+    profileName?: string;
+    insHorizontal?: number | null;
+    insVertical?: number | null;
   }): void {
     this.ngZone.run(() => {
       const prev = this.heatmapTooltip();
@@ -17751,6 +18821,10 @@ get bsPerfWeightedAvgDlMbps(): number | null {
         signalQuality:
           patch.signalQuality !== undefined ? patch.signalQuality : prev.signalQuality,
         latency: patch.latency !== undefined ? patch.latency : prev.latency,
+        risName: patch.risName ?? prev.risName,
+        profileName: patch.profileName ?? prev.profileName,
+        insHorizontal: patch.insHorizontal !== undefined ? patch.insHorizontal : prev.insHorizontal,
+        insVertical: patch.insVertical !== undefined ? patch.insVertical : prev.insVertical,
       };
       this.heatmapTooltip.set(next);
       this.cdr.detectChanges();
@@ -17918,16 +18992,18 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private pickSceneObjectForHeatmapTooltip(scene: Scene): {
-    kind: 'bs' | 'antenna' | 'ue';
+    kind: 'bs' | 'antenna' | 'ue' | 'ris';
     owner: TransformNode | AbstractMesh;
     pickedMesh: AbstractMesh;
   } | null {
     const pick = scene.pick(scene.pointerX, scene.pointerY, (mesh) => {
-      if (!mesh?.isPickable) return false;
+      if (!mesh?.isPickable || !mesh.isEnabled()) return false;
       if (this.isHeatmapPlaneMesh(mesh)) return false;
       const meta = (mesh as any)?.metadata ?? {};
       const t = meta.type;
-      return t === 'antenna' || t === 'terminal';
+      const suggested =
+        (t === 'antenna_placeable' || t === 'ris_placeable') && meta.suggestedInstall === true;
+      return t === 'antenna' || t === 'terminal' || suggested;
     });
 
     const pickedMesh = pick?.pickedMesh as AbstractMesh | undefined;
@@ -17943,8 +19019,12 @@ get bsPerfWeightedAvgDlMbps(): number | null {
     if (type === 'terminal') {
       return { kind: 'ue', owner, pickedMesh };
     }
-    if (type === 'antenna') {
+    if (type === 'ris_placeable') {
+      return { kind: 'ris', owner, pickedMesh };
+    }
+    if (type === 'antenna' || type === 'antenna_placeable') {
       const isChildAntenna =
+        type === 'antenna' &&
         owner !== pickedMesh &&
         pickedMesh !== owner &&
         (owner as any)?.metadata?.type === 'antenna';
@@ -18075,6 +19155,9 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private resolveBsTxPowerFromOwner(owner: TransformNode | AbstractMesh): number | null {
+    const suggested = Number((owner as any)?.metadata?.suggestedTxPower);
+    if (Number.isFinite(suggested)) return suggested;
+
     const fieldRowId = (owner as any)?.metadata?.fieldRowId;
     if (fieldRowId) {
       const row =
@@ -18115,7 +19198,7 @@ get bsPerfWeightedAvgDlMbps(): number | null {
   }
 
   private buildObjectHeatmapTooltip(
-    hit: { kind: 'bs' | 'antenna' | 'ue'; owner: TransformNode | AbstractMesh; pickedMesh: AbstractMesh },
+    hit: { kind: 'bs' | 'antenna' | 'ue' | 'ris'; owner: TransformNode | AbstractMesh; pickedMesh: AbstractMesh },
     screen: { x: number; y: number }
   ): void {
     const abs =
@@ -18188,14 +19271,42 @@ get bsPerfWeightedAvgDlMbps(): number | null {
       return;
     }
 
+    const suggestedPick = (hit.owner as any)?.metadata?.suggestedPick as SuggestedInstallPick | null;
+    if (hit.kind === 'ris') {
+      this.pushHeatmapTooltip({
+        visible: true,
+        screenX: screen.x,
+        screenY: screen.y,
+        tooltipKind: 'ris',
+        ueContentKind: null,
+        objectName: `建議 RIS 安裝位置 ${suggestedPick?.seq ?? ''}`.trim(),
+        ...coords,
+        risName: suggestedPick?.risName ?? '—',
+        profileName: suggestedPick?.profileName ?? '—',
+        insHorizontal: suggestedPick?.insHorizontal ?? null,
+        insVertical: suggestedPick?.insVertical ?? null,
+        txPower: null,
+        unit: '',
+        valueLabel: '',
+        value: 0,
+        connectionTarget: '',
+        signalQuality: null,
+        latency: null,
+      });
+      return;
+    }
+
     const txPower = this.resolveBsTxPowerFromOwner(hit.owner);
+    const suggested = (hit.owner as any)?.metadata?.suggestedInstall === true;
     this.pushHeatmapTooltip({
       visible: true,
       screenX: screen.x,
       screenY: screen.y,
       tooltipKind: hit.kind,
       ueContentKind: null,
-      objectName: hit.kind === 'antenna' ? '天線' : '基站',
+      objectName: suggested
+        ? `建議基站安裝位置 ${suggestedPick?.seq ?? ''}`.trim()
+        : (hit.kind === 'antenna' ? '天線' : '基站'),
       ...coords,
       txPower,
       txPowerUnit: 'dBm',
@@ -23756,6 +24867,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
 
     this.resultService.setResultMvp(RESULT_MVP_MOCK);
     this.rightPanelType = null;
+    this.refreshSuggestedInstallMarkers();
   }
 
   /**
@@ -24669,6 +25781,7 @@ private analyzeCompleteCalcResult(completeRes: any): {
       this.isSimulationDone = true;
       this.resultService.setResultMvp(RESULT_MVP_MOCK);
       this.rightPanelType = null;
+      this.refreshSuggestedInstallMarkers();
       
           } catch (err) {
       console.error('[SIM_API_PHASE3][flow failed]', err);

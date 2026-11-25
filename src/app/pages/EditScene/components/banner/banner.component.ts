@@ -9,6 +9,8 @@ export interface ViewFilters {
   showAntennas: boolean;
   showObserveZones: boolean;
   showCustomRegions: boolean;
+  showSuggestedBsInstalls: boolean;
+  showSuggestedRisInstalls: boolean;
 }
                        
 export interface DynamicRange {
@@ -48,6 +50,8 @@ export class BannerComponent implements OnInit, OnChanges {
   @Input() hasObserveZones = false;
   @Input() hasCustomRegions = false;
   @Input() hasObstacles = false;
+  /** 規劃模式結果頁才顯示「建議候選基站安裝位置」。 */
+  @Input() showSuggestedInstallOption = false;
   @Input() resultProtocol: '5G' | 'Wi-Fi' = '5G';
   @Input() resultProtocolOptions: Array<'5G' | 'Wi-Fi'> = ['5G'];
   @Input() externalDynamicRange: DynamicRange | null = null;
@@ -70,7 +74,9 @@ export class BannerComponent implements OnInit, OnChanges {
     showObstacles: true,
     showAntennas: true,
     showObserveZones: true,
-    showCustomRegions: true
+    showCustomRegions: true,
+    showSuggestedBsInstalls: true,
+    showSuggestedRisInstalls: true,
   };
 
   coverageThreshold = "rsrp_minus_120";
@@ -302,7 +308,7 @@ export class BannerComponent implements OnInit, OnChanges {
      *
      * ⚠️ 不需要 100% 精準，只要是合理的最大寬度即可
      */
-    const menuWidth = 220;
+    const menuWidth = 280;
     /**
      * === 水平位置（left）計算 ===
      *

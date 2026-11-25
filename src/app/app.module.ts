@@ -52,6 +52,9 @@ import { OverallAreaPlanningDialogComponent } from './components/modals/overall-
 import { OverallQualityTargetDialogComponent } from 'src/app/components/modals/overall-quality-target-dialog/overall-quality-target-dialog.component';
 import { OverallStrengthTargetDialogComponent } from 'src/app/components/modals/overall-strength-target-dialog/overall-strength-target-dialog.component';
 import { OverallThroughputTargetDialogComponent } from 'src/app/components/modals/overall-throughput-target-dialog/overall-throughput-target-dialog.component';
+import { AreaPlanningGoalListDialogComponent } from 'src/app/components/modals/area-planning-goal-list-dialog/area-planning-goal-list-dialog.component';
+import { ObserveAreaGoalDialogComponent } from 'src/app/components/modals/observe-area-goal-dialog/observe-area-goal-dialog.component';
+import { UeDelayTargetDialogComponent } from 'src/app/components/modals/ue-delay-target-dialog/ue-delay-target-dialog.component';
 
 // Pages
 import { EditSceneComponent } from './pages/EditScene/EditScene.component';
@@ -127,6 +130,9 @@ import { NgxEchartsModule } from 'ngx-echarts';
     OverallQualityTargetDialogComponent,
     OverallStrengthTargetDialogComponent,
     OverallThroughputTargetDialogComponent,
+    AreaPlanningGoalListDialogComponent,
+    ObserveAreaGoalDialogComponent,
+    UeDelayTargetDialogComponent,
 
     // ✅ EditScene 右側三個 panel components
     EditFilePanelComponent,

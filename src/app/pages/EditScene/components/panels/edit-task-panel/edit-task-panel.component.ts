@@ -1,10 +1,14 @@
 import { Component, EventEmitter, Input, Output, OnInit, OnChanges, SimpleChanges } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
+import { AreaPlanningGoalListDialogComponent, AreaPlanningGoalListResult } from 'src/app/components/modals/area-planning-goal-list-dialog/area-planning-goal-list-dialog.component';
+import { ObserveAreaGoalRow } from 'src/app/components/modals/observe-area-goal-dialog/observe-area-goal-dialog.component';
 import { OverallAreaPlanningDialogComponent } from 'src/app/components/modals/overall-area-planning-dialog/overall-area-planning-dialog.component';
-import { OverallQualityTargetDialogComponent } from 'src/app/components/modals/overall-quality-target-dialog/overall-quality-target-dialog.component';
-import { OverallStrengthTargetDialogComponent } from 'src/app/components/modals/overall-strength-target-dialog/overall-strength-target-dialog.component';
-import { OverallThroughputTargetDialogComponent } from 'src/app/components/modals/overall-throughput-target-dialog/overall-throughput-target-dialog.component';
+import { OverallQualityRow, OverallQualityTargetDialogComponent } from 'src/app/components/modals/overall-quality-target-dialog/overall-quality-target-dialog.component';
+import { OverallStrengthRow, OverallStrengthTargetDialogComponent } from 'src/app/components/modals/overall-strength-target-dialog/overall-strength-target-dialog.component';
+import { OverallThroughputRow, OverallThroughputTargetDialogComponent } from 'src/app/components/modals/overall-throughput-target-dialog/overall-throughput-target-dialog.component';
+import { UeDelayTargetDialogComponent, UeDelayTargetResult } from 'src/app/components/modals/ue-delay-target-dialog/ue-delay-target-dialog.component';
 import { AlertService } from 'src/app/services/alert.service';
+import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 
 /** Task Panel 內部用的型別 */
 type PlanningModeType = 'current' | 'whole' | 'ue' | 'area';
@@ -15,6 +19,7 @@ type ObjectiveTargetState = {
   threshold?: number;
   ulMbps?: number;
   dlMbps?: number;
+  rows?: unknown[];
 };
 
 type WholeObjectivesState = {
@@ -28,6 +33,7 @@ type UeObjectivesState = {
   coverage: ObjectiveTargetState;
   sinr: ObjectiveTargetState;
   throughput: ObjectiveTargetState;
+  delay: ObjectiveTargetState;
 };
 
 export interface PlanningModeCommittedEvent {
@@ -47,11 +53,13 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   constructor(
     private dialog: MatDialog,
     private alertService: AlertService,
+    private fieldDomainStore: FieldDomainStoreService,
   ) {
     this.lastCommittedPlanningMode = this.selectedPlanningMode;
   }
 
   @Input() initialPlanningSnapshot: any | null = null;
+  @Input() goalMode: GoalMode = 'simulation';
   @Output() planningModeCommitted = new EventEmitter<PlanningModeCommittedEvent>();
   @Output() planningSnapshotChange = new EventEmitter<any>();
 
@@ -87,9 +95,10 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   };
 
   ueObjectives: UeObjectivesState = {
-    coverage: { enabled: true, ratio: 0.95 },
+    coverage: { enabled: false, ratio: 0.95 },
     sinr: { enabled: false, ratio: 0.95, threshold: 15 },
-    throughput: { enabled: false, ratio: 0.95, ulMbps: 250, dlMbps: 350 },
+    throughput: { enabled: false, ratio: 0.95, ulMbps: 5, dlMbps: 5 },
+    delay: { enabled: false, ratio: 0.95, threshold: 5 },
   };
 
   areaObjectives: WholeObjectivesState = {
@@ -98,6 +107,8 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     rsrp: { enabled: false, ratio: 0.95, threshold: -90 },
     throughput: { enabled: false, ratio: 0.95, ulMbps: 250, dlMbps: 350 },
   };
+
+  observeAreaPlans: Record<string, ObserveAreaGoalRow[]> = {};
 
   openFieldSections = {
     target: true,
@@ -143,6 +154,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       wholeObjectives: JSON.parse(JSON.stringify(this.wholeObjectives)),
       ueObjectives: JSON.parse(JSON.stringify(this.ueObjectives)),
       areaObjectives: JSON.parse(JSON.stringify(this.areaObjectives)),
+      observeAreaPlans: JSON.parse(JSON.stringify(this.observeAreaPlans)),
       duplexMode: this.tddConfig.duplexMode,
       tddConfig: JSON.parse(JSON.stringify(this.tddConfig)),
       fddConfig: JSON.parse(JSON.stringify(this.fddConfig)),
@@ -187,6 +199,10 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       this.ueObjectives = {
         ...this.ueObjectives,
         ...clone.ueObjectives,
+        delay: {
+          ...this.ueObjectives.delay,
+          ...(clone.ueObjectives.delay ?? {}),
+        },
       };
     }
 
@@ -195,6 +211,10 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
         ...this.areaObjectives,
         ...clone.areaObjectives,
       };
+    }
+
+    if (clone.observeAreaPlans && typeof clone.observeAreaPlans === 'object') {
+      this.observeAreaPlans = clone.observeAreaPlans;
     }
 
     if (clone.tddConfig) {
@@ -383,6 +403,11 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   ngOnInit(): void {
     if (this.initialPlanningSnapshot) {
       this.restoreFromSnapshot(this.initialPlanningSnapshot);
+    } else if (this.goalMode === 'planning' && this.selectedPlanningMode === 'current') {
+      this.selectedPlanningMode = 'whole';
+      this.lastCommittedPlanningMode = 'whole';
+      this.activeConfigTab = 'planning';
+      this.onDuplexModeChange(this.tddConfig.duplexMode);
     } else {
       // 依目前 duplexMode 初始化對應的頻寬候選
       this.onDuplexModeChange(this.tddConfig.duplexMode);
@@ -446,57 +471,211 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   }
 
   openOverallAreaPlanningDialog(): void {
-    
-    const dialogRef = this.dialog.open(OverallAreaPlanningDialogComponent, {
-      width: '760px',
-      disableClose: true,
-      panelClass: 'dt-mat-dialog-panel',
-      data: {
-        coveragePct: 95,
-      }
-    });
+    this.openCoverageDialog(this.wholeObjectives.coverage, '整體場域訊號覆蓋目標函數設定');
+  }
 
-    dialogRef.afterClosed().subscribe((result) => {
-            // TODO：之後你要把 result 寫回規劃目標表單/狀態 store 再做
+  openUeCoverageDialog(): void {
+    this.openCoverageDialog(this.ueObjectives.coverage, '行動終端訊號覆蓋目標函數設定');
+  }
+
+  openUeDelayDialog(): void {
+    const ref = this.dialog.open(UeDelayTargetDialogComponent, this.dialogConfig('560px', {
+      countPct: Math.round((Number(this.ueObjectives.delay.ratio) || 0) * 100),
+      delayMs: Number(this.ueObjectives.delay.threshold ?? 5),
+    }));
+
+    ref.afterClosed().subscribe((result: UeDelayTargetResult | null) => {
+      if (!result) return;
+      this.ueObjectives.delay.ratio = Number(result.countPct) / 100;
+      this.ueObjectives.delay.threshold = Number(result.delayMs);
+      this.emitPlanningSnapshot();
     });
   }
 
   openOverallQualityDialog(): void {
-        const ref = this.dialog.open(OverallQualityTargetDialogComponent, {
-      width: '760px',
-      disableClose: true,
-      panelClass: 'dt-mat-dialog-panel',
-      data: { rows: [{ areaPct: 95, op: '>=', qualityDb: 15 }] },
-    });
-    ref.afterClosed().subscribe(result => {
-          });
+    this.openQualityDialog(this.wholeObjectives.sinr, '整體場域訊號品質目標函數設定');
   }
 
   openOverallStrengthDialog(): void {
-        const ref = this.dialog.open(OverallStrengthTargetDialogComponent, {
-      width: '760px',
-      disableClose: true,
-      panelClass: 'dt-mat-dialog-panel',
-      data: { rows: [{ areaPct: 95, op: '>=', strengthDbm: -110 }] },
-    });
-    ref.afterClosed().subscribe(result => {
-          });
+    this.openStrengthDialog(this.wholeObjectives.rsrp, '整體場域訊號強度目標函數設定');
   }
 
   openOverallThroughputDialog(): void {
-        const ref = this.dialog.open(OverallThroughputTargetDialogComponent, {
-      width: '760px',
-      disableClose: true,
-      panelClass: 'dt-mat-dialog-panel',
-      data: {
-        rows: [
-          { areaPct: 95, ulDl: 'UL', op: '>=', mbps: 250 },
-          { areaPct: 95, ulDl: 'DL', op: '>=', mbps: 350 },
+    this.openThroughputDialog(this.wholeObjectives.throughput, '整體場域訊號傳輸速率目標函數設定');
+  }
+
+  openUeThroughputDialog(): void {
+    this.openThroughputDialog(
+      this.ueObjectives.throughput,
+      '行動終端訊號傳輸速率目標函數設定',
+      {
+        countLabel: '目標數量比(%)',
+        defaultUlMbps: 5,
+        defaultDlMbps: 5,
+        defaultRows: [
+          { areaPct: 95, ulDl: 'DL', op: '>=', mbps: 5 },
+          { areaPct: 95, ulDl: 'UL', op: '>=', mbps: 5 },
         ],
       },
+    );
+  }
+
+  openAreaGoalListDialog(): void {
+    const areas = [...this.fieldDomainStore.snapshot.observes]
+      .sort((a, b) => a.seq - b.seq)
+      .map((row) => ({
+        id: row.id,
+        seq: row.seq,
+        name: `觀測區域${row.seq}`,
+      }));
+
+    const ref = this.dialog.open(AreaPlanningGoalListDialogComponent, this.dialogConfig('640px', {
+      areas,
+      plans: JSON.parse(JSON.stringify(this.observeAreaPlans)),
+    }));
+
+    ref.afterClosed().subscribe((result: AreaPlanningGoalListResult | null) => {
+      if (!result) return;
+      for (const id of result.removedIds) {
+        this.fieldDomainStore.removeObserve(id);
+        delete this.observeAreaPlans[id];
+      }
+      const nextPlans: Record<string, ObserveAreaGoalRow[]> = {};
+      for (const plan of result.plans) {
+        nextPlans[plan.id] = plan.goals;
+      }
+      this.observeAreaPlans = nextPlans;
+      this.syncAreaObjectivesFromPlans();
+      this.emitPlanningSnapshot();
     });
-    ref.afterClosed().subscribe(result => {
-          });
+  }
+
+  private dialogConfig(width: string, data: unknown) {
+    return {
+      width,
+      maxWidth: '96vw',
+      disableClose: true,
+      autoFocus: false,
+      panelClass: 'dt-mat-dialog-panel',
+      data,
+    };
+  }
+
+  private openCoverageDialog(target: ObjectiveTargetState, title: string): void {
+    const ref = this.dialog.open(OverallAreaPlanningDialogComponent, this.dialogConfig('480px', {
+      title,
+      coveragePct: Math.round((Number(target.ratio) || 0) * 100),
+    }));
+
+    ref.afterClosed().subscribe((result: { coveragePct?: number } | null) => {
+      if (!result || result.coveragePct == null) return;
+      target.ratio = Number(result.coveragePct) / 100;
+      this.emitPlanningSnapshot();
+    });
+  }
+
+  private openQualityDialog(target: ObjectiveTargetState, title: string): void {
+    const rows = (target.rows as OverallQualityRow[] | undefined)?.length
+      ? target.rows
+      : [{ areaPct: Math.round((Number(target.ratio) || 0) * 100), op: '>=', qualityDb: Number(target.threshold ?? 15) }];
+
+    const ref = this.dialog.open(OverallQualityTargetDialogComponent, this.dialogConfig('760px', {
+      title,
+      rows: JSON.parse(JSON.stringify(rows)),
+    }));
+
+    ref.afterClosed().subscribe((result: OverallQualityRow[] | null) => {
+      if (!result?.length) return;
+      target.rows = result;
+      target.ratio = Number(result[0].areaPct) / 100;
+      target.threshold = Number(result[0].qualityDb);
+      this.emitPlanningSnapshot();
+    });
+  }
+
+  private openStrengthDialog(target: ObjectiveTargetState, title: string): void {
+    const rows = (target.rows as OverallStrengthRow[] | undefined)?.length
+      ? target.rows
+      : [{ areaPct: Math.round((Number(target.ratio) || 0) * 100), op: '>=', strengthDbm: Number(target.threshold ?? -110) }];
+
+    const ref = this.dialog.open(OverallStrengthTargetDialogComponent, this.dialogConfig('760px', {
+      title,
+      rows: JSON.parse(JSON.stringify(rows)),
+    }));
+
+    ref.afterClosed().subscribe((result: OverallStrengthRow[] | null) => {
+      if (!result?.length) return;
+      target.rows = result;
+      target.ratio = Number(result[0].areaPct) / 100;
+      target.threshold = Number(result[0].strengthDbm);
+      this.emitPlanningSnapshot();
+    });
+  }
+
+  private openThroughputDialog(
+    target: ObjectiveTargetState,
+    title: string,
+    options?: {
+      countLabel?: string;
+      defaultUlMbps?: number;
+      defaultDlMbps?: number;
+      defaultRows?: OverallThroughputRow[];
+    },
+  ): void {
+    const rows = (target.rows as OverallThroughputRow[] | undefined)?.length
+      ? target.rows
+      : (options?.defaultRows ?? [
+          { areaPct: Math.round((Number(target.ratio) || 0) * 100), ulDl: 'UL' as const, op: '>=' as const, mbps: Number(target.ulMbps ?? 250) },
+          { areaPct: Math.round((Number(target.ratio) || 0) * 100), ulDl: 'DL' as const, op: '>=' as const, mbps: Number(target.dlMbps ?? 350) },
+        ]);
+
+    const ref = this.dialog.open(OverallThroughputTargetDialogComponent, this.dialogConfig('960px', {
+      title,
+      countLabel: options?.countLabel,
+      defaultUlMbps: options?.defaultUlMbps,
+      defaultDlMbps: options?.defaultDlMbps,
+      rows: JSON.parse(JSON.stringify(rows)),
+    }));
+
+    ref.afterClosed().subscribe((result: OverallThroughputRow[] | null) => {
+      if (!result?.length) return;
+      target.rows = result;
+      target.ratio = Number(result[0].areaPct) / 100;
+      const ul = result.find((row) => row.ulDl === 'UL');
+      const dl = result.find((row) => row.ulDl === 'DL');
+      if (ul) target.ulMbps = Number(ul.mbps);
+      if (dl) target.dlMbps = Number(dl.mbps);
+      this.emitPlanningSnapshot();
+    });
+  }
+
+  private syncAreaObjectivesFromPlans(): void {
+    const goals = Object.values(this.observeAreaPlans).flat();
+    const first = (goal: ObserveAreaGoalRow['goal']) => goals.find((row) => row.goal === goal);
+    const coverage = first('coverage');
+    const quality = first('quality');
+    const strength = first('strength');
+    const throughput = first('throughput');
+
+    this.areaObjectives.coverage.enabled = !!coverage;
+    if (coverage) {
+      this.areaObjectives.coverage.ratio = Number(coverage.value) / 100;
+    }
+
+    this.areaObjectives.sinr.enabled = !!quality;
+    if (quality) {
+      this.areaObjectives.sinr.threshold = Number(quality.value);
+    }
+
+    this.areaObjectives.rsrp.enabled = !!strength;
+    if (strength) {
+      this.areaObjectives.rsrp.threshold = Number(strength.value);
+    }
+
+    this.areaObjectives.throughput.enabled = !!throughput;
+    if (throughput) {
+      this.areaObjectives.throughput.dlMbps = Number(throughput.value);
+    }
   }
 
 

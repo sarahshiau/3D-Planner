@@ -6,9 +6,11 @@ export interface AntennaSettingsRowLike {
   seq?: number;
 
   antennaInstallation?: 'custom' | 'ceiling' | 'wall';
+  installation?: string;
   antennaTheta?: number;
   antennaPhi?: number;
   antennaGain?: number;
+  antennaAngleMode?: 'system' | 'custom';
 }
 
 export interface AntennaSettingsConfirmPayload {
@@ -17,6 +19,7 @@ export interface AntennaSettingsConfirmPayload {
   theta: number;
   phi: number;
   gain: number;
+  angleMode: 'system' | 'custom';
 }
 
 @Component({
@@ -27,6 +30,9 @@ export interface AntennaSettingsConfirmPayload {
 export class AntennaSettingsModalComponent implements OnChanges {
   @Input() visible = false;
   @Input() row: AntennaSettingsRowLike | null = null;
+  @Input() variant: 'full' | 'placeable' = 'full';
+  /** 一般基站天線序號，標題顯示為 No.{基站}.{天線}。 */
+  @Input() antennaNo = 1;
   @Input() zIndexBase = 4100;
 
   @Output() close = new EventEmitter<void>();
@@ -43,6 +49,7 @@ export class AntennaSettingsModalComponent implements OnChanges {
   constructor(private readonly fb: FormBuilder) {
     this.form = this.fb.group({
       installation: ['custom', [Validators.required]],
+      angleMode: ['system', [Validators.required]],
       theta: [0, [Validators.required]],
       phi: [0, [Validators.required]],
       gain: [0, [Validators.required]],
@@ -57,7 +64,11 @@ export class AntennaSettingsModalComponent implements OnChanges {
 
   get title(): string {
     const seq = this.row?.seq;
-    return seq != null ? `天線【No.${seq}】參數設定` : '天線參數設定';
+    if (this.variant === 'placeable') {
+      return seq != null ? `可安裝無線基站位置【No.${seq}】天線參數設定` : '可安裝無線基站位置 天線參數設定';
+    }
+    const no = Number.isFinite(this.antennaNo) && this.antennaNo > 0 ? Math.floor(this.antennaNo) : 1;
+    return seq != null ? `天線【No.${seq}.${no}】參數設定` : '天線參數設定';
   }
 
   onBackdropClick(): void {
@@ -79,6 +90,7 @@ export class AntennaSettingsModalComponent implements OnChanges {
     const payload: AntennaSettingsConfirmPayload = {
       rowId: this.row.id,
       installation: raw.installation,
+      angleMode: raw.angleMode === 'custom' ? 'custom' : 'system',
       theta: Number(raw.theta),
       phi: Number(raw.phi),
       gain: Number(raw.gain),
@@ -90,13 +102,21 @@ export class AntennaSettingsModalComponent implements OnChanges {
   patchFormFromRow(row: AntennaSettingsRowLike): void {
     this.form.patchValue(
       {
-        installation: row.antennaInstallation ?? 'custom',
+        installation: this.toInstallationOption(row.antennaInstallation ?? row.installation),
+        angleMode: row.antennaAngleMode === 'custom' ? 'custom' : 'system',
         theta: row.antennaTheta ?? 0,
         phi: row.antennaPhi ?? 0,
         gain: row.antennaGain ?? 0,
       },
       { emitEvent: false }
     );
+  }
+
+  private toInstallationOption(value: unknown): 'custom' | 'ceiling' | 'wall' {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (raw === 'ceiling' || raw === '吸頂') return 'ceiling';
+    if (raw === 'wall' || raw === 'hanging' || raw === '壁掛') return 'wall';
+    return 'custom';
   }
 }
 

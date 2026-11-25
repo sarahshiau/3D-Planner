@@ -1,38 +1,46 @@
 /* =========================================================
-   Digital-Twin UI - Modal Dialog Base Styles
-   Match existing "Manage Modal" look:
-   - war-room translucent glass card + blur
-   - cyan glass highlight
-   - thin mint border
-   - white text
+   Digital-Twin UI - Planning Dialog Base Styles
+   與「規劃目標」面板共用同一套深色卡片 + 薄荷綠強調色
    ========================================================= */
 
-/* Optional: if you want all MatDialog panels to have no default padding */
+@use '../../../styles/form-controls' as fc;
+
 :host {
-  display: block;
-}
-
-/* ------------- Card container ------------- */
-.dt-modal-card {
-  width: 760px;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - 80px);
-
-  background: var(--war-glass, linear-gradient(90deg, rgba(73,119,132,.55), rgba(10,23,47,.65)));
-  border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
-  border-radius: 6px;
-  overflow: hidden;
-
-  color: var(--war-text, rgba(255, 255, 255, 0.95));
-  font-size: 13px;
-
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(14px);
-
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-height: calc(100vh - 48px);
+
+  --dlg-accent: #5ee6c8;
+  --dlg-accent-soft: rgba(94, 230, 200, 0.14);
+  --dlg-accent-ring: rgba(94, 230, 200, 0.32);
+  --dlg-divider: rgba(255, 255, 255, 0.07);
+  --dlg-field-bg: rgba(0, 0, 0, 0.3);
+  --dlg-field-border: rgba(255, 255, 255, 0.14);
+  --dlg-field-border-hover: rgba(255, 255, 255, 0.26);
+  --dlg-text: rgba(255, 255, 255, 0.94);
+  --dlg-text-muted: rgba(255, 255, 255, 0.6);
+  --dlg-danger: #ff8a8a;
+  --dlg-field-h: 36px;
+}
+
+/* ------------- Card ------------- */
+/* 底色與框線由 theme-shared.scss 的全站彈窗玻璃樣式提供 */
+.dt-modal-card {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  max-height: calc(100vh - 48px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+
+  color: var(--dlg-text);
+  font-size: 13px;
 }
 
 /* ------------- Header ------------- */
@@ -40,41 +48,58 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-
-  padding: 10px 16px;
-  background: rgba(255, 255, 255, 0.08);
-  border-bottom: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
+  gap: 12px;
+  padding: 16px 18px 14px 20px;
+  border-bottom: 1px solid var(--dlg-divider);
 }
 
 .dt-modal-title {
-  font-size: 15px;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
   letter-spacing: 0.2px;
+
+  &::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--dlg-accent);
+  }
 }
 
 .dt-close-btn {
-  border: none;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 18px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
+  color: var(--dlg-text-muted);
+  font-size: 20px;
   line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover {
-    background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
   }
 }
 
 /* ------------- Body ------------- */
 .dt-modal-body {
-  padding: 14px 16px 10px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  flex: 1;
-
-  /* inner panel feeling */
-  background: rgba(255, 255, 255, 0.03);
+  padding: 18px 20px 12px;
 }
 
 /* ------------- Footer ------------- */
@@ -83,174 +108,141 @@
   justify-content: flex-end;
   align-items: center;
   gap: 10px;
-
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
-  background: rgba(255, 255, 255, 0.02);
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--dlg-divider);
 }
 
 /* ------------- Toolbar ------------- */
 .dt-toolbar {
   display: flex;
   justify-content: flex-end;
-  padding: 0 0 10px 0;
+  padding: 0 0 12px;
 }
 
-/* ------------- Buttons ------------- */
+/* ------------- Buttons（與管理彈窗一致） ------------- */
 .dt-btn {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 3px;
-
-  border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.95);
-  cursor: pointer;
-  user-select: none;
-
-  &:hover {
-    background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
-    border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
-    box-shadow: 0 0 7px rgba(128, 255, 232, 0.42);
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
+  @include fc.btn-outline;
+  min-width: 72px;
 }
 
 .dt-btn-primary {
-  /* keep same shape; slightly stronger emphasis */
-  border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
-  font-weight: 600;
+  @include fc.btn-primary;
 }
 
 .dt-btn-danger {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 3px;
+  @include fc.btn-danger;
+}
 
-  border: 1px solid rgba(255, 140, 140, 0.9);
-  background: var(--war-danger-soft, rgba(255, 140, 140, 0.16));
-  color: rgba(255, 255, 255, 0.95);
-  cursor: pointer;
-
-  &:hover {
-    background: rgba(255, 140, 140, 0.24);
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
+.dt-modal-footer .dt-btn {
+  min-width: 80px;
 }
 
 /* ------------- Inputs / Selects ------------- */
-.dt-input,
-.dt-select {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 3px;
-
-  border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.95);
-
-  outline: none;
-
-  &:focus {
-    border-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
-    box-shadow: 0 0 0 2px var(--war-accent-soft, rgba(128, 255, 232, 0.16));
-  }
+.dt-input {
+  @include fc.field;
+  @include fc.no-spin;
+  width: 100%;
+  max-width: 100%;
 }
 
 .dt-select {
-  cursor: pointer;
-
-  option {
-    /* dropdown list uses browser UI; this helps on some browsers */
-    color: #000;
-  }
+  @include fc.select;
+  width: 100%;
+  max-width: 100%;
 }
 
 /* ------------- Grid layout for "rows" dialogs ------------- */
-/* default 3-col + action */
-.dt-grid-head {
-  display: grid;
-  grid-template-columns: 1.2fr 0.7fr 1fr 90px;
-  gap: 10px;
-  align-items: center;
-
-  padding: 8px 10px;
-  margin-bottom: 10px;
-
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
-}
-
-.dt-grid-row {
-  display: grid;
-  grid-template-columns: 1.2fr 0.7fr 1fr 90px;
-  gap: 10px;
-  align-items: center;
-
-  padding: 6px 10px;
-  margin-bottom: 10px;
-
-  background: rgba(10, 23, 47, 0.58);
-  border: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
-}
-
-/* ------------- Utility: field line (if you use single row) ------------- */
-.dt-field-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-}
-
-.dt-field-label {
-  min-width: 140px;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-/* ------------- MatDialog container tweak (optional but recommended) ------------- */
-/* If you see extra padding around your dialog, add panelClass to dialog.open and target it here.
-   Example:
-   this.dialog.open(..., { panelClass: 'dt-mat-dialog-panel' })
-*/
-/* MatDialog container tweak */
-.dt-mat-dialog-panel {
-  /* 讓 overlay 內容不要被白底包住 */
-  .mat-mdc-dialog-container {
-    padding: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-
-  /* 真正的白底來源（surface） */
-  .mat-mdc-dialog-surface {
-    background: transparent !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-    overflow: visible !important; /* 讓卡片陰影不被裁切 */
-  }
-}
-
-/* ------------- 下拉選單------------- */
 .dt-grid-head,
 .dt-grid-row {
   display: grid;
-  grid-template-columns: 1fr 90px 1fr 90px; // 中間條件欄位窄一點
+  grid-template-columns: minmax(0, 1.2fr) minmax(88px, 0.7fr) minmax(0, 1fr) 76px;
   gap: 12px;
   align-items: center;
+  min-width: 0;
 }
 
-.dt-select {
-  width: 80px;          // 下拉窄
-  height: 36px;
-  padding: 0 8px;
+/* theme-shared.scss 以 [class*='row'] !important 強制底色，這裡需同樣用 !important 才蓋得過 */
+.dt-grid-head {
+  padding: 0 12px 8px;
+  margin-bottom: 8px;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--dlg-divider) !important;
+  color: var(--dlg-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.dt-grid-head > div {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.dt-grid-row {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03) !important;
+  border: 1px solid var(--dlg-divider) !important;
+  transition: border-color 0.15s ease;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.14) !important;
+  }
+}
+
+.dt-grid-row > :last-child {
+  justify-self: stretch;
+  width: 100%;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.dt-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--dlg-text-muted);
+}
+
+/* ------------- Single field line ------------- */
+.dt-field-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+
+.dt-field-label {
+  min-width: 130px;
+  color: var(--dlg-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dt-field-line .dt-input {
+  flex: 1 1 180px;
+  width: auto;
+  max-width: 220px;
+}
+
+/* ------------- Unit beside input ------------- */
+.value-with-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+
+  .dt-input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+
+.unit {
+  flex: 0 0 auto;
+  min-width: 28px;
+  color: var(--dlg-text-muted);
+  font-size: 13px;
 }

@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 
-type Op = '>=' | '>' | '<=' | '<' | '=';
+type Op = '>=' | '<=';
 
 export interface OverallQualityRow {
   areaPct: number;     // 目標面積比 (%)
@@ -11,6 +11,7 @@ export interface OverallQualityRow {
 }
 
 export interface OverallQualityDialogData {
+  title?: string;
   rows?: OverallQualityRow[];
 }
 
@@ -23,12 +24,16 @@ export class OverallQualityTargetDialogComponent {
   private dialogRef = inject<MatDialogRef<OverallQualityTargetDialogComponent>>(MatDialogRef);
   public data = inject<OverallQualityDialogData>(MAT_DIALOG_DATA);
 
-  opOptions: Op[] = ['>=', '>', '<=', '<', '='];
+  title = '整體場域訊號品質目標函數設定';
+  opOptions: Op[] = ['>=', '<='];
 
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    
+    if (this.data?.title) {
+      this.title = this.data.title;
+    }
+
     const initRows: OverallQualityRow[] =
       this.data?.rows?.length
         ? this.data.rows
@@ -40,7 +45,7 @@ export class OverallQualityTargetDialogComponent {
   private createRow(r?: Partial<OverallQualityRow>): FormGroup {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
-      op: new FormControl<Op>((r?.op ?? '>=' as const), { nonNullable: true }),
+      op: new FormControl<Op>(r?.op === '<=' ? '<=' : '>=', { nonNullable: true }),
       qualityDb: new FormControl<number>(r?.qualityDb ?? 15, { nonNullable: true }),
     });
   }

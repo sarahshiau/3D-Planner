@@ -1,12 +1,12 @@
 <div class="dt-modal-card">
   <div class="dt-modal-header">
-    <div class="dt-modal-title">整體場域訊號品質目標函數設定</div>
+    <div class="dt-modal-title">{{ title }}</div>
     <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
   </div>
 
   <div class="dt-modal-body">
     <div class="dt-toolbar">
-      <button type="button" class="dt-btn" (click)="onAdd()">新增</button>
+      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">新增</button>
     </div>
 
     <div class="dt-grid-head">
@@ -16,8 +16,7 @@
       <div></div>
     </div>
 
-    <div formArrayName="rows">
-      <div class="dt-grid-row" *ngFor="let fg of rows.controls; let i = index">
+    <div class="dt-grid-row" *ngFor="let fg of rows.controls; let i = index">
         <input class="dt-input" type="number" [formControl]="fg.controls.areaPct" />
 
         <select class="dt-select" [formControl]="fg.controls.op">
@@ -26,9 +25,8 @@
 
         <input class="dt-input" type="number" [formControl]="fg.controls.qualityDb" />
 
-        <button type="button" class="dt-btn" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
+        <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
       </div>
-    </div>
   </div>
   <div class="dt-modal-footer">
     <button type="button" class="dt-btn" (click)="onCancel()">取消</button>

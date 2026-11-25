@@ -9,12 +9,15 @@ import { FormArray, FormControl, FormGroup } from '@angular/forms';
 })
 export class OverallAreaPlanningDialogComponent {
   private dialogRef = inject<MatDialogRef<OverallAreaPlanningDialogComponent>>(MatDialogRef);
-  public data = inject<{ coveragePct?: number }>(MAT_DIALOG_DATA);
+  public data = inject<{ coveragePct?: number; title?: string }>(MAT_DIALOG_DATA);
 
+  title = '整體場域訊號覆蓋目標函數設定';
   coveragePct: number = 95;
 
   constructor() {
-    
+    if (this.data?.title) {
+      this.title = this.data.title;
+    }
     if (typeof this.data?.coveragePct === 'number') {
       this.coveragePct = this.data.coveragePct;
     }

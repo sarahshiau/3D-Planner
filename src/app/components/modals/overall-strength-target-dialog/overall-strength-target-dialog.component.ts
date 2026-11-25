@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 
-type Op = '>=' | '>' | '<=' | '<' | '=';
+type Op = '>=' | '<=';
 
 export interface OverallStrengthRow {
   areaPct: number;        // 目標面積比 (%)
@@ -11,6 +11,7 @@ export interface OverallStrengthRow {
 }
 
 export interface OverallStrengthDialogData {
+  title?: string;
   rows?: OverallStrengthRow[];
 }
 
@@ -23,12 +24,16 @@ export class OverallStrengthTargetDialogComponent {
   private dialogRef = inject<MatDialogRef<OverallStrengthTargetDialogComponent>>(MatDialogRef);
   public data = inject<OverallStrengthDialogData>(MAT_DIALOG_DATA);
 
-  opOptions: Op[] = ['>=', '>', '<=', '<', '='];
+  title = '整體場域訊號強度目標函數設定';
+  opOptions: Op[] = ['>=', '<='];
 
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    
+    if (this.data?.title) {
+      this.title = this.data.title;
+    }
+
     const initRows: OverallStrengthRow[] =
       this.data?.rows?.length
         ? this.data.rows
@@ -40,7 +45,7 @@ export class OverallStrengthTargetDialogComponent {
   private createRow(r?: Partial<OverallStrengthRow>): FormGroup {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
-      op: new FormControl<Op>((r?.op ?? '>=' as const), { nonNullable: true }),
+      op: new FormControl<Op>(r?.op === '<=' ? '<=' : '>=', { nonNullable: true }),
       strengthDbm: new FormControl<number>(r?.strengthDbm ?? -110, { nonNullable: true }),
     });
   }

@@ -43,8 +43,9 @@
   <app-top-bar></app-top-bar>
   <!-- ✅ 常駐 Babylon Canvas：不會因 stage 切換被銷毀 -->
   <div #babylonHost class="babylon-host" [class.is-edit]="true" (click)="onCanvasClick()"
+       (contextmenu)="$event.preventDefault()"
        [style.cursor]="placementMode !== 'none' ? 'crosshair' : ''">
-    <canvas #renderCanvas class="shared-canvas"></canvas>
+    <canvas #renderCanvas class="shared-canvas" (contextmenu)="$event.preventDefault()"></canvas>
     <!-- Plotly Colorbar Overlay -->
     <div class="plotly-colorbar-host">
       <div #plotlyColorbarHost></div>
@@ -123,6 +124,7 @@
               [hasObserveZones]="hasObserveZones"
               [hasCustomRegions]="hasCustomRegions"
               [hasObstacles]="hasObstacles"
+              [showSuggestedInstallOption]="goalMode === 'planning'"
               (saveClick)="openSaveConfirm('banner')"
               (saveResultClick)="storeResultAfterConfirm()">
             </app-banner>
@@ -947,6 +949,9 @@
 
               <app-edit-task-panel
                 *ngIf="rightPanelType === 'task'"
+                [goalMode]="goalMode"
+                [initialPlanningSnapshot]="planningGoalSnapshot"
+                (planningSnapshotChange)="onPlanningSnapshotChange($event)"
                 (planningModeCommitted)="onPlanningModeCommitted($event)">
               </app-edit-task-panel>
 
@@ -961,6 +966,7 @@
                 (obstacleGeometryEdit)="onObstacleGeometryEdit($event)"
                 (gpsOriginLatLonEdit)="onGpsOriginLatLonEdited()"
                 [coordInputMode]="coordInputMode"
+                [goalMode]="goalMode"
                 (coordInputModeChange)="setCoordInputMode($event)"
                 (sectionCollapsed)="onSectionCollapsed($event)"
                 (networkTypeChange)="onFieldNetworkTypeChange($event)">
@@ -991,6 +997,8 @@
           [gpsOriginLat]="fieldSettingsState.gpsOriginLat"
           [gpsOriginLon]="fieldSettingsState.gpsOriginLon"
           [gpsOriginAlt]="fieldSettingsState.gpsOriginAlt"
+          [suggestedInstalls]="suggestedInstalls()"
+          [planningSnapshot]="planningGoalSnapshot"
           (downloadReport)="onDownloadReport()"
           (panelChange)="handleRightPanelChange($event)"
           (saveProject)="onRightSidebarSaveProject()"
@@ -1010,11 +1018,12 @@
      *ngIf="isMenuVisible"
      [style.left.px]="menuPosition.x"
      [style.top.px]="menuPosition.y"
-     (click)="$event.stopPropagation()">
+     (click)="$event.stopPropagation()"
+     (contextmenu)="$event.preventDefault()">
 
   <div class="menu-header" (mousedown)="onMenuHeaderMouseDown($event)" (click)="$event.stopPropagation()">
     <div class="menu-title-block">
-      <span class="menu-title">物件參數調整</span>
+      <span class="menu-title">{{ isPlaceableContextMenu && isPropertiesMode ? '位置設定' : '物件參數調整' }}</span>
       <span class="menu-subtitle" *ngIf="isPropertiesMode || selectedMesh">{{ getContextMenuDisplayId() }}</span>
     </div>
     <button class="menu-close-btn" (click)="onMenuHeaderClose($event)">✕</button>
@@ -1152,7 +1161,7 @@
         </app-coord-input>
       </div>
       
-      <div class="property-group" *ngIf="propertiesOmitsSize">
+      <div class="property-group" *ngIf="propertiesOmitsSize && !propertiesOmitsRotation">
         <label>旋轉</label>
         <div class="transform-row">
           <div class="axis-input">
@@ -1204,8 +1213,8 @@
       
       <!-- 確定/取消按鈕組 -->
       <div class="action-buttons">
-        <button class="confirm-btn" (click)="confirmChanges()">確定</button>
         <button class="cancel-btn" (click)="cancelChanges()">取消</button>
+        <button class="confirm-btn" (click)="confirmChanges()">確定</button>
       </div>
     </div>
   </div>
@@ -1233,6 +1242,7 @@
 <app-intelligent-panel-settings-modal
   [visible]="risSettingsOpen"
   [row]="risSettingsTarget"
+  [variant]="risSettingsVariant"
   [zIndexBase]="4100"
   (close)="closeRisSettings()"
   (confirm)="onConfirmRisSettings($event)">
@@ -1241,6 +1251,8 @@
 <app-antenna-settings-modal
   [visible]="antennaSettingsOpen"
   [row]="antennaSettingsTarget"
+  [variant]="antennaSettingsVariant"
+  [antennaNo]="antennaSettingsAntennaNo"
   [zIndexBase]="4100"
   (close)="closeAntennaSettings()"
   (confirm)="onConfirmAntennaSettings($event)">
@@ -1307,6 +1319,25 @@
         <span class="value">
           {{ heatmapTooltip().txPower != null ? (heatmapTooltip().txPower | number:'1.1-1') + ' ' + heatmapTooltip().txPowerUnit : '—' }}
         </span>
+      </div>
+    </ng-container>
+
+    <ng-container *ngIf="heatmapTooltip().tooltipKind === 'ris'">
+      <div class="tooltip-row">
+        <span class="label">所選RIS:</span>
+        <span class="value">{{ heatmapTooltip().risName || '—' }}</span>
+      </div>
+      <div class="tooltip-row">
+        <span class="label">建議配置:</span>
+        <span class="value">{{ heatmapTooltip().profileName || '—' }}</span>
+      </div>
+      <div class="tooltip-row">
+        <span class="label">安裝水平角:</span>
+        <span class="value">{{ heatmapTooltip().insHorizontal != null ? heatmapTooltip().insHorizontal + '°' : '—' }}</span>
+      </div>
+      <div class="tooltip-row">
+        <span class="label">安裝垂直角:</span>
+        <span class="value">{{ heatmapTooltip().insVertical != null ? heatmapTooltip().insVertical + '°' : '—' }}</span>
       </div>
     </ng-container>
 

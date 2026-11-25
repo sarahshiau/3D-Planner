@@ -24,6 +24,7 @@ export interface IntelligentPanelSettingsRowLike {
   installVerticalAngle?: number;
   insHorizontal?: number;
   insVertical?: number;
+  installation?: string;
 }
 
 export interface RisSelectOption {
@@ -53,6 +54,7 @@ export interface IntelligentPanelSettingsConfirmPayload {
   profileId: number | null;
   installHorizontalAngle: number;
   installVerticalAngle: number;
+  installation?: 'custom' | 'ceiling' | 'wall';
 }
 
 @Component({
@@ -63,6 +65,7 @@ export interface IntelligentPanelSettingsConfirmPayload {
 export class IntelligentPanelSettingsModalComponent implements OnChanges {
   @Input() visible = false;
   @Input() row: IntelligentPanelSettingsRowLike | null = null;
+  @Input() variant: 'full' | 'placeable' = 'full';
   @Input() zIndexBase = 4200;
 
   @Output() close = new EventEmitter<void>();
@@ -97,6 +100,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       profileId: [null, [Validators.required]],
       installHorizontalAngle: [0, [Validators.required]],
       installVerticalAngle: [0, [Validators.required]],
+      installation: ['wall'],
     });
 
     this.form.get('risId')?.valueChanges.subscribe((risId: number | null) => {
@@ -119,6 +123,9 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['variant'] || changes['visible']) {
+      this.applyVariantValidators();
+    }
     if ((changes['visible'] || changes['row']) && this.visible && this.row) {
       this.patchFormFromRow(this.row);
     }
@@ -130,6 +137,9 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
 
   get title(): string {
     const seq = this.row?.seq;
+    if (this.variant === 'placeable') {
+      return seq != null ? `可安裝智慧反射面板位置【No.${seq}】參數設定` : '可安裝智慧反射面板位置 參數設定';
+    }
     return seq != null ? `智慧反射面板【No.${seq}】參數設定` : '智慧反射面板參數設定';
   }
 
@@ -155,6 +165,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       profileId: raw.profileId != null ? Number(raw.profileId) : null,
       installHorizontalAngle: Number(raw.installHorizontalAngle),
       installVerticalAngle: Number(raw.installVerticalAngle),
+      installation: raw.installation,
     };
 
             this.confirm.emit(payload);
@@ -167,6 +178,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
         profileId: row.profileId ?? row.profileID ?? null,
         installHorizontalAngle: row.installHorizontalAngle ?? row.insHorizontal ?? 0,
         installVerticalAngle: row.installVerticalAngle ?? row.insVertical ?? 0,
+        installation: this.toInstallationOption(row.installation, 'wall'),
       },
       { emitEvent: false },
     );
@@ -294,10 +306,10 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       return;
     }
 
-    this.selectedRisFrequencyText = (selected.frequency ?? []).join(', ');
+    this.selectedRisFrequencyText = this.formatSpecList(selected.frequency, ' ~ ');
     this.selectedRisManufacturer = selected.manufacturer ?? '';
     this.selectedRisMaterial = selected.material ?? '';
-    this.selectedRisElementNumberText = (selected.elementNumber ?? []).join(', ');
+    this.selectedRisElementNumberText = this.formatSpecList(selected.elementNumber, ' X ');
     this.selectedRisEnergy = selected.risEnergy ?? null;
     this.selectedRisCost = selected.risCost ?? null;
   }
@@ -324,5 +336,39 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     this.selectedProfileIncVerticalText = '';
     this.selectedProfileRefHorizontal = null;
     this.selectedProfileRefVertical = null;
+  }
+
+  private applyVariantValidators(): void {
+    const profile = this.form.get('profileId');
+    const horizontal = this.form.get('installHorizontalAngle');
+    const vertical = this.form.get('installVerticalAngle');
+    if (this.variant === 'placeable') {
+      profile?.clearValidators();
+      horizontal?.clearValidators();
+      vertical?.clearValidators();
+    } else {
+      profile?.setValidators([Validators.required]);
+      horizontal?.setValidators([Validators.required]);
+      vertical?.setValidators([Validators.required]);
+    }
+    profile?.updateValueAndValidity({ emitEvent: false });
+    horizontal?.updateValueAndValidity({ emitEvent: false });
+    vertical?.updateValueAndValidity({ emitEvent: false });
+  }
+
+  private toInstallationOption(value: unknown, fallback: 'custom' | 'ceiling' | 'wall'): 'custom' | 'ceiling' | 'wall' {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (raw === 'ceiling' || raw === '吸頂') return 'ceiling';
+    if (raw === 'wall' || raw === 'hanging' || raw === '壁掛') return 'wall';
+    if (raw === 'custom' || raw === 'customized' || raw === '自訂') return 'custom';
+    return fallback;
+  }
+
+  private formatSpecList(values: Array<number | string> | null | undefined, separator: string): string {
+    const items = (values ?? []).map((value) => String(value).trim()).filter((value) => value.length > 0);
+    if (this.variant === 'placeable' && items.length >= 2) {
+      return `${items[0]}${separator}${items[items.length - 1]}`;
+    }
+    return items.join(', ');
   }
 }

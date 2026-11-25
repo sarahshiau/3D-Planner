@@ -821,11 +821,16 @@
   left: auto;
   right: auto;
   bottom: auto;
+  min-width: 260px;
 
   /* ✅ 重要：解除 .dropdown-menu 的 left:0 / top:calc(...) 影響 */
   inset: auto;
 
   /* z-index 交給 TS（inline style），這裡不再硬寫 */
+  .checkbox-item {
+    font-size: 12px;
+    white-space: nowrap;
+  }
 }
 
 .slice-height-select { width: 50px; }

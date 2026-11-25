@@ -1,16 +1,16 @@
 <div class="dt-modal-card">
   <div class="dt-modal-header">
-    <div class="dt-modal-title">整體場域訊號傳輸速率目標函數設定</div>
+    <div class="dt-modal-title">{{ title }}</div>
     <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
   </div>
 
   <div class="dt-modal-body">
     <div class="dt-toolbar">
-      <button type="button" class="dt-btn" (click)="onAdd()">新增</button>
+      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">新增</button>
     </div>
 
     <div class="dt-grid-head dt-grid-head-throughput">
-      <div>目標面積比(%)</div>
+      <div>{{ countLabel }}</div>
       <div>UL/DL</div>
       <div>條件</div>
       <div>速率(Mbps)</div>
@@ -32,7 +32,7 @@
 
       <button
         type="button"
-        class="dt-btn"
+        class="dt-btn dt-btn-danger"
         (click)="onRemove(i)"
         [disabled]="isRemoveDisabled(i)">
         刪除

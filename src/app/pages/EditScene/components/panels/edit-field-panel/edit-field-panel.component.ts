@@ -101,6 +101,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   @Input() pendingSettingsOpenAction: 'ris' | 'ue' | null = null;
   /** 與物件參數、結果頁 hover 共用的座標顯示方式。 */
   @Input() coordInputMode: CoordInputMode = 'relative';
+  @Input() goalMode: 'simulation' | 'planning' = 'simulation';
 
   /** 已成功依 pending 開啟對應 modal 後通知父層將 pendingSettingsOpenAction 清為 null */
   @Output() settingsActionConsumed = new EventEmitter<void>();
@@ -154,6 +155,15 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
     { id: 'observe', title: '場域內觀測區域位置', count: 0, opened: false },
     { id: 'pathloss', title: '場域內無線訊號衰減模型', count: 0, opened: false, mode: 'dialog' as 'accordion' | 'dialog' },
   ];
+
+  private static readonly PLANNING_ONLY_SECTION_IDS = new Set(['availableBs', 'availablePanel']);
+
+  get visibleFieldSettingSections() {
+    if (this.goalMode === 'planning') return this.fieldSettingSections;
+    return this.fieldSettingSections.filter(
+      (s) => !EditFieldPanelComponent.PLANNING_ONLY_SECTION_IDS.has(s.id),
+    );
+  }
 
   toggleFieldSettingSection(section: any) {
     if (section.mode === 'dialog') {

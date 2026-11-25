@@ -470,6 +470,35 @@
                   </div>
                 </div>
               </div>
+
+              <ng-container *ngIf="!isSimulationModeEffective()">
+                <ng-container *ngIf="settingPlanningGoals().length > 0; else noPlanningGoal">
+                  <div
+                    class="goal-card"
+                    *ngFor="let goal of settingPlanningGoals()"
+                    [ngClass]="goal.status">
+                    <div class="goal-card-head">
+                      <span class="label">規劃目標</span>
+                      <span class="goal-status" [ngClass]="goal.status">{{ goal.statusText }}</span>
+                    </div>
+                    <div class="goal-title">{{ goal.title }}</div>
+                    <div class="info-item">
+                      <span class="label">設定條件</span>
+                      <span class="value">{{ goal.condition }}</span>
+                    </div>
+                    <div class="info-item">
+                      <span class="label">規劃結果</span>
+                      <span class="value">{{ goal.result }}</span>
+                    </div>
+                  </div>
+                </ng-container>
+                <ng-template #noPlanningGoal>
+                  <div class="info-item">
+                    <span class="label">規劃目標</span>
+                    <span class="value">尚未設定規劃目標</span>
+                  </div>
+                </ng-template>
+              </ng-container>
             </div>
           </div>
 
@@ -488,15 +517,33 @@
         </div>
 
         <div *ngSwitchCase="'object'" class="full-layout">
-          <div class="result-header">
+          <div class="result-header object-panel-header">
             <div class="object-segment-tabs">
               <button
+                type="button"
+                class="object-segment-btn"
+                (click)="objectSourceMode.set('existing')"
+                [class.active]="objectSourceMode() === 'existing'">
+                既有元件
+              </button>
+              <button
+                type="button"
+                class="object-segment-btn"
+                (click)="objectSourceMode.set('planned')"
+                [class.active]="objectSourceMode() === 'planned'">
+                建議規劃元件
+              </button>
+            </div>
+            <div class="object-segment-tabs">
+              <button
+                type="button"
                 class="object-segment-btn"
                 (click)="activeObjectTab.set('bs')"
                 [class.active]="activeObjectTab() === 'bs'">
                 基站
               </button>
               <button
+                type="button"
                 class="object-segment-btn"
                 (click)="activeObjectTab.set('ris')"
                 [class.active]="activeObjectTab() === 'ris'">
@@ -518,23 +565,10 @@
               </div>
             </ng-container>
 
-            <div class="object-sub-tabs" *ngIf="activeObjectTab() === 'bs'">
-              <div class="object-protocol-hint" *ngIf="isSimulationModeEffective()">
-                目前顯示：{{ resultProtocolSignal() === 'Wi-Fi' ? 'Wi-Fi AP (apList)' : '5G 基站 (bsList)' }}
-              </div>
-              <!-- <button
-                class="object-sub-btn"
-                (click)="bsViewMode.set('existing')"
-                [class.active]="bsViewMode() === 'existing'">
-                顯示既有基站
-              </button> -->
-              <button
-                *ngIf="!isSimulationModeEffective()"
-                class="object-sub-btn"
-                (click)="bsViewMode.set('planned')"
-                [class.active]="bsViewMode() === 'planned'">
-                顯示建議規劃基站
-              </button>
+            <div
+              class="object-protocol-hint"
+              *ngIf="isSimulationModeEffective() && objectSourceMode() === 'existing' && activeObjectTab() === 'bs'">
+              目前顯示：{{ resultProtocolSignal() === 'Wi-Fi' ? 'Wi-Fi AP (apList)' : '5G 基站 (bsList)' }}
             </div>
 
             <div class="object-card-list">

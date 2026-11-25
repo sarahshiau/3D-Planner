@@ -221,7 +221,8 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   private isApplyingFieldStoreToScene = false;
   private isApplyingSceneToFieldStore = false;
   private altHeld = false;
-  private readonly HL_COLOR_PINNED = new Color3(1.0, 1.0, 0.45);
+  /** 戰情室統一強調色 --war-accent: rgb(128, 255, 232) */
+  private readonly HL_COLOR_PINNED = new Color3(128 / 255, 1, 232 / 255);
   private pendingExtraModelFile: File | null = null;
   private placementCounter = 1;
   private baseModelRoot: TransformNode | null = null;
@@ -2829,11 +2830,15 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    this.highlightLayer = new HighlightLayer('glbmap_hl_main', this.scene);
+    // Babylon 7.x 的 HighlightLayer 只在建構時讀取 blur 大小，事後設定 blurHorizontalSize 不會生效。
+    this.highlightLayer = new HighlightLayer('glbmap_hl_main', this.scene, {
+      mainTextureRatio: 1,
+      blurTextureSizeRatio: 0.5,
+      blurHorizontalSize: 4,
+      blurVerticalSize: 4,
+    });
     this.highlightLayer.outerGlow = true;
     this.highlightLayer.innerGlow = true;
-    this.highlightLayer.blurHorizontalSize = 1.2;
-    this.highlightLayer.blurVerticalSize = 1.2;
   }
 
   private isHighlightDisabledMesh(mesh: AbstractMesh | null | undefined): boolean {

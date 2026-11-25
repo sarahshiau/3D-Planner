@@ -1,48 +1,53 @@
 /* src/app/pages/EditScene/panels/edit-task-panel/edit-task-panel.component.scss */
 
 @use '../../../../../../styles/panel-shared' as shared;
+@use '../../../../../../styles/form-controls' as fc;
 
-/* 讓右側 panel 本體吃到共用 panel 外觀 */
 :host {
   display: block;
   height: 100%;
   min-height: 0;
 
-  /* ===== [RS][TOKENS] baseline = Result panel ===== */
-  --rs-panel-bg: rgba(20, 20, 24, 0.92);
-  --rs-layout-bg: rgb(29 29 35 / 70%);
+  --tp-panel-bg: rgba(20, 20, 24, 0.92);
+  --tp-body-bg: rgb(29 29 35 / 70%);
+  --tp-card-bg: rgba(255, 255, 255, 0.035);
+  --tp-card-border: rgba(255, 255, 255, 0.08);
+  --tp-divider: rgba(255, 255, 255, 0.06);
 
-  --rs-surface-soft: rgba(255, 255, 255, 0.03);
-  --rs-surface-hover: rgba(255, 255, 255, 0.06);
-  --rs-surface-active: rgba(255, 255, 255, 0.14);
+  --tp-field-bg: rgba(0, 0, 0, 0.28);
+  --tp-field-bg-hover: rgba(0, 0, 0, 0.36);
+  --tp-field-border: rgba(255, 255, 255, 0.14);
+  --tp-field-border-hover: rgba(255, 255, 255, 0.26);
 
-  --rs-border-panel: rgba(255, 255, 255, 0.08);
-  --rs-border-card: rgba(255, 255, 255, 0.05);
-  --rs-border-divider: rgba(255, 255, 255, 0.10);
-  --rs-border-hover: rgba(255, 255, 255, 0.20);
-  --rs-border-active: rgba(255, 255, 255, 0.25);
+  --tp-accent: #5ee6c8;
+  --tp-accent-soft: rgba(94, 230, 200, 0.14);
+  --tp-accent-ring: rgba(94, 230, 200, 0.32);
 
-  --rs-r-panel: 12px;
-  --rs-r-card: 8px;
+  --tp-text: rgba(255, 255, 255, 0.94);
+  --tp-text-muted: rgba(255, 255, 255, 0.62);
+  --tp-text-faint: rgba(255, 255, 255, 0.4);
 
-  --rs-pad-panel: 12px 14px;
-  --rs-pad-section: 16px;
-  --rs-pad-card: 12px;
+  --tp-radius: 10px;
+  --tp-field-h: 34px;
 
-  --rs-text-primary: #fff;
-  --rs-text-weak: rgba(255,255,255,0.6);
+  color: var(--tp-text);
+}
+
+/* theme-shared.scss 對所有 class 含 "row" 的元素強制加底色與框線，面板內不套用 */
+:host [class*='row'] {
+  background: transparent !important;
+  border: 0 !important;
 }
 
 /* ============================
-   右側 Task Panel（規劃目標）
+   面板骨架
    ============================ */
 
 .task-panel {
   height: 100%;
   display: flex;
   flex-direction: column;
-
-  background: var(--rs-panel-bg);
+  background: var(--tp-panel-bg);
 }
 
 .task-section {
@@ -50,777 +55,531 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  margin-bottom: 0;
 }
 
 .task-section-header {
   height: 56px;
+  flex: 0 0 auto;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 0 40px;
-
-  background: var(--rs-panel-bg);
-  border-bottom: 1px solid var(--rs-border-panel);
+  border-bottom: 1px solid var(--tp-card-border);
 }
 
 .task-section-title {
   font-size: 16px;
   font-weight: 600;
-  color: var(--rs-text-primary);
 }
 
 .task-section-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-
-  margin-top: 0;
-  padding: var(--rs-pad-panel);
-  background: var(--rs-layout-bg);
+  padding: 14px 14px 40px;
+  background: var(--tp-body-bg);
 }
 
-/* 規劃目標 radio 列表 */
+/* ============================
+   規劃模式
+   ============================ */
 
-.planning-radio-list {
+.mode-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.planning-radio-item {
+.mode-option {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--tp-radius);
+  border: 1px solid transparent;
+  background: var(--tp-card-bg);
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 
-  padding: 10px 12px;
-  border-radius: var(--rs-r-card);
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
 
-  background: var(--rs-surface-soft);
-  border: 1px solid transparent; /* prevent hover shift */
+  &:hover {
+    background: rgba(255, 255, 255, 0.07);
+  }
 
-  transition: background 0.15s ease, border-color 0.15s ease;
+  &.is-active {
+    border-color: var(--tp-accent-ring);
+    background: var(--tp-accent-soft);
+
+    .mode-dot {
+      border-color: var(--tp-accent);
+
+      &::after {
+        transform: scale(1);
+      }
+    }
+
+    .mode-label {
+      font-weight: 600;
+      color: #fff;
+    }
+  }
 }
 
-.planning-radio-item:hover {
-  background: var(--rs-surface-active);
-  border-color: var(--rs-border-hover);
-}
-
-.planning-radio-item input[type='radio']:checked ~ .label-text {
-  color: var(--rs-text-primary);
-  font-weight: 600;
-}
-
-.planning-radio-item input[type='radio']:checked ~ .custom-radio {
-  border-color: var(--rs-border-active);
-}
-
-/* 隱藏原生 radio */
-.planning-radio-item input[type='radio'] {
-  display: none;
-}
-
-/* 自訂外框 */
-.custom-radio {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255,255,255,0.75);
-  border-radius: 50%;
-  display: inline-block;
+.mode-dot {
   position: relative;
-}
-
-/* 被選時加上內點 */
-.planning-radio-item input[type='radio']:checked + .custom-radio::after {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: #1ecb7b;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  position: absolute;
-  top: 1px;
-  left: 1px;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  transition: border-color 0.15s ease;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    background: var(--tp-accent);
+    transform: scale(0);
+    transition: transform 0.15s ease;
+  }
 }
 
-.label-text {
+.mode-label {
   font-size: 14px;
+  color: var(--tp-text);
 }
 
-.inline-input{
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
-}
-/* UE 上限 */
+/* ============================
+   詳細設定區
+   ============================ */
 
-.planning-inline-input {
+.detail-section {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--tp-divider);
+}
+
+.detail-title {
+  margin-bottom: 12px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tab-switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--tp-card-border);
+
+  button {
+    flex: 1 1 0;
+    height: 34px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--tp-text-muted);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      color: #fff;
+    }
+
+    &.active {
+      background: var(--tp-accent-soft);
+      color: var(--tp-accent);
+      box-shadow: inset 0 0 0 1px var(--tp-accent-ring);
+    }
+  }
+}
+
+.tab-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
+  gap: 14px;
 }
 
-.planning-inline-input .hint {
-  font-size: 12px;
-  opacity: 0.8;
+/* ============================
+   卡片與設定列
+   ============================ */
+
+.cfg-card {
+  padding: 4px 16px 8px;
+  border-radius: 12px;
+  background: var(--tp-card-bg);
+  border: 1px solid var(--tp-card-border);
 }
 
-.planning-inline-input input[type='number'] {
-  width: 80px;
-  padding: 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-
-/* 「以整體/UE/觀測區域為主」詳細設定 */
-
-.overall-planning-section {
-  margin-top: 16px;
-  padding: 10px;
-  border-top: 1px solid var(--rs-border-divider);
-  border-radius: 16px;
-  background: var(--rs-surface-soft);
-}
-
-.overall-title {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-/* 通用表單樣式 */
-
-.form-row {
-  margin-top: 8px;
-}
-
-.form-label {
-  display: block;
-  font-size: 12px;
-  opacity: 1;
-  color: var(--rs-text-weak);
-  margin-bottom: 4px;
-}
-
-.form-field {
-  font-size: 13px;
-}
-
-.checkbox-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-/* 5G TDD 區塊 */
-
-.tdd-section {
-  margin-top: 16px;
-  margin-bottom: 35px;
-  padding: var(--rs-pad-section);
-  border-radius: var(--rs-r-panel);
-
-  background: var(--rs-surface-soft);
-  border: 1px solid var(--rs-border-divider);
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.tdd-section .form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.field-line {
+.cfg-card-title {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 12px 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+
+  &::before {
+    content: '';
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--tp-accent);
+  }
 }
 
-.field-label {
-  width: 120px;
-  font-size: 12px;
-  opacity: 1;
-  color: var(--rs-text-weak);
-  flex-shrink: 0;
+.cfg-item {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--tp-divider);
 }
 
-/* 數字輸入 / 下拉選單 */
-.field-line input[type='number'],
-.field-line select {
+.cfg-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--tp-text-muted);
+}
+
+.cfg-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.range-sep {
+  color: var(--tp-text-faint);
+}
+
+/* ============================
+   表單元件
+   ============================ */
+
+%field-box {
+  box-sizing: border-box;
+  height: var(--tp-field-h);
+  border-radius: 8px;
+  border: 1px solid var(--tp-field-border);
+  background-color: var(--tp-field-bg);
+  color: var(--tp-text);
+  font-size: 13px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    border-color: var(--tp-field-border-hover);
+    background-color: var(--tp-field-bg-hover);
+  }
+}
+
+.input-group {
+  @extend %field-box;
+  display: flex;
+  align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
+  max-width: 260px;
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: var(--tp-accent);
+    box-shadow: 0 0 0 3px var(--tp-accent-soft);
+  }
+
+  &:has(input:disabled) {
+    opacity: 0.45;
+  }
+
+  input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0 12px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  .suffix {
+    flex: 0 0 auto;
+    min-width: 40px;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 10px;
+    border-left: 1px solid var(--tp-field-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--tp-text-muted);
+    font-size: 12px;
+  }
 }
 
-/* 單行 radio group */
-.radio-inline {
-  display: inline-flex;
+.input-group--short {
+  flex: 1 1 72px;
+  max-width: 120px;
+}
+
+.field-select {
+  @extend %field-box;
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 260px;
+  min-width: 0;
+  padding: 0 34px 0 12px;
+  outline: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23ffffff' stroke-opacity='.7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+
+  &:focus {
+    border-color: var(--tp-accent);
+    box-shadow: 0 0 0 3px var(--tp-accent-soft);
+  }
+
+  option {
+    background: #1b1f29;
+    color: #fff;
+  }
+}
+
+.select-group {
+  @extend %field-box;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  margin-right: 12px;
-  font-size: 13px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: var(--tp-accent);
+    box-shadow: 0 0 0 3px var(--tp-accent-soft);
+  }
+
+  .field-select {
+    height: 100%;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+
+    &:hover {
+      background-color: transparent;
+    }
+  }
+
+  .unit {
+    flex: 0 0 auto;
+    min-width: 40px;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 10px;
+    border-left: 1px solid var(--tp-field-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--tp-text-muted);
+    font-size: 12px;
+  }
 }
 
-.small-btn{
-  padding: 0.1,5rem 0.5rem;
-  white-space: nowrap;
-  border-radius: 0.5rem;
+/* 分段切換（取代原生 radio） */
+.seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--tp-field-border);
+}
 
-  background: rgba(174, 183, 255, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-
-  font-size: 0.875rem;
+.seg-opt {
+  position: relative;
   cursor: pointer;
 
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 14px;
+    border-radius: 6px;
+    color: var(--tp-text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  &:hover span {
+    color: #fff;
+  }
+
+  input:checked + span {
+    background: var(--tp-accent-soft);
+    color: var(--tp-accent);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--tp-accent-ring);
+  }
+
+  input:focus-visible + span {
+    outline: 2px solid var(--tp-accent);
+    outline-offset: 1px;
+  }
+}
+
+/* 勾選框 */
+.check {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.25);
+  cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 
   &:hover {
-    background: rgba(174, 183, 255, 0.35);
-    border-color: rgba(255, 255, 255, 0.35);
+    border-color: rgba(255, 255, 255, 0.75);
+  }
+
+  &:checked {
+    border-color: var(--tp-accent);
+    background: var(--tp-accent);
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 5px;
+      top: 1px;
+      width: 5px;
+      height: 10px;
+      border: solid #0f1a20;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--tp-accent);
+    outline-offset: 2px;
   }
 }
 
-.dt-select {
-  color: #111;            // 文字顏色改深色
-  background-color: #fff; // 背景白底
-}
-
-.dt-select option {
-  color: #111;
-  background-color: #fff;
-}
-
-/* ================================
-   Planning Panel Revamp
-   ================================ */
-
-.overall-planning-section {
-  margin-top: 16px;
-}
-
-.planning-context-title {
-  margin: 18px;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #ffffff;
-}
-
-.sub-filter-section {
-  margin-bottom: 14px;
-}
-
-.filter-capsule.secondary {
+.check-line {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.filter-capsule.secondary button {
-  appearance: none;
-  border: 0;
-  outline: none;
-  cursor: pointer;
-
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-
-  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.filter-capsule.secondary button:hover {
-  color: #ffffff;
-}
-
-.filter-capsule.secondary button.active {
-  background: rgba(90, 165, 255, 0.24);
-  color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(90, 165, 255, 0.18) inset;
-}
-
-.planning-tab-panel {
-  padding: 18px;
-  margin-bottom: 50px;
-  border-radius: 16px;
-  background: rgba(13, 18, 30, 0.72);
-  border: 2px solid rgba(90, 165, 255, 0.24);
-}
-
-.planning-tab-content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.form-label {
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
-  padding-top: 8px;
-}
-
-.form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.checkbox-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
-  min-height: 36px;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 14px;
-}
-
-.small-btn {
-  min-width: 56px;
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  cursor: pointer;
-  background: rgba(90, 165, 255, 0.18);
-  color: #ffffff;
   font-size: 13px;
-  font-weight: 600;
+  cursor: pointer;
 }
 
-.small-btn:hover {
-  background: rgba(90, 165, 255, 0.28);
-}
+/* ============================
+   欲強化項目
+   ============================ */
 
-.inline-input,
-.dt-select {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
-}
-
-.inline-input.small {
-  width: 92px;
-}
-
-.field-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-height: 36px;
-}
-
-.field-label {
-  min-width: 130px;
-  color: rgba(255, 255, 255, 0.88);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.radio-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.section-title {
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.unit {
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 13px;
-}
-
-@media (max-width: 900px) {
-  .form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .form-label {
-    padding-top: 0;
-  }
-
-  .field-label {
-    min-width: 110px;
-  }
-
-  .filter-capsule.secondary {
-    width: 100%;
-    display: flex;
-  }
-
-  .filter-capsule.secondary button {
-    flex: 1 1 0;
-    padding: 0 10px;
-  }
-}
-
-/* ================================
-   Planning/RADIO Layout Split
-   ================================ */
-
-.planning-context-title {
-  text-align: center;
-}
-
-.sub-filter-section {
-  display: flex;
-  justify-content: center;
-}
-
-.planning-tab-content.planning-layout {
-  gap: 14px;
-}
-
-.planning-tab-content.planning-layout .form-row {
-  grid-template-columns: 220px minmax(0, 1fr);
-}
-
-.planning-tab-content.planning-layout .checkbox-line {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 10px;
-  row-gap: 6px;
-}
-
-.planning-tab-content.planning-layout .checkbox-line input[type='checkbox'] {
-  margin: 0;
-}
-
-.checkbox-text {
-  line-height: 1.4;
-  min-width: 0;
-}
-
-.planning-tab-content.planning-layout .checkbox-line .small-btn {
-  justify-self: end;
-  white-space: nowrap;
-}
-
-.planning-tab-content.radio-layout {
-  gap: 14px;
-}
-
-.radio-settings-panel .form-row {
-  grid-template-columns: 190px minmax(260px, 1fr);
-  align-items: start;
-}
-
-.radio-settings-panel .form-field {
-  min-width: 0;
-}
-
-.radio-layout .field-line {
-  flex-wrap: nowrap;
-  align-items: center;
-}
-
-.radio-layout .field-label {
-  min-width: 160px;
-}
-
-.radio-layout .field-line input[type='number'],
-.radio-layout .field-line .inline-input,
-.radio-layout .field-line select,
-.radio-layout .field-line .dt-select {
-  min-width: 120px;
-}
-
-.radio-layout .radio-inline {
-  white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  .planning-tab-content.planning-layout .form-row,
-  .radio-settings-panel .form-row {
-    grid-template-columns: 1fr;
-  }
-
-  .radio-layout .field-line {
-    flex-wrap: wrap;
-  }
-
-  .radio-layout .field-label {
-    min-width: 110px;
-  }
-
-  .planning-tab-content.planning-layout .checkbox-line {
-    grid-template-columns: 18px minmax(0, 1fr);
-  }
-
-  .planning-tab-content.planning-layout .checkbox-line .small-btn {
-    grid-column: 2;
-    justify-self: start;
-  }
-}
-
-/* ===== radio tab 專屬 layout ===== */
-
-.planning-tab-content.radio-layout {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.radio-settings-title {
-  margin-bottom: 18px;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.4;
-  align-items: center;
-}
-
-.radio-settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.radio-settings-body .form-row {
-  display: grid;
-  grid-template-columns: 190px minmax(260px, 1fr);
-  gap: 18px;
-}
-
-.radio-settings-body .form-label {
-  padding-top: 0;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.radio-settings-body .form-field {
-  min-width: 0;
-}
-
-.radio-settings-body .field-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.radio-settings-body .inline-input,
-.radio-settings-body .dt-select {
-  min-width: 96px;
-  max-width: 100%;
-}
-
-.radio-settings-body .dt-select {
-  width: 100%;
-}
-
-.radio-settings-body .field-line .dt-select {
-  flex: 1 1 auto;
-}
-
-.radio-settings-body .field-line .inline-input {
-  flex: 0 0 auto;
-}
-
-.radio-settings-body .unit {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-.radio-settings-body .radio-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-/* 避免舊的 tdd-section 規則干擾 */
-.form-row.tdd-section {
-  display: block;
-}
-
-.form-row.tdd-section > .form-label {
-  display: none;
-}
-
-@media (max-width: 900px) {
-  .radio-settings-body .form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-    align-items: start;
-  }
-
-  .radio-settings-body .field-line {
-    flex-wrap: wrap;
-  }
-}
-
-/* ===== planning tab 專屬 layout ===== */
-
-.planning-tab-content.planning-layout {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.planning-row {
-  display: grid;
-  grid-template-columns: 150px minmax(320px, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.planning-row-label {
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
-  padding-top: 8px;
-}
-
-.planning-row-content {
-  min-width: 0;
-}
-
-/* 限制欲強化項目區塊寬度，不要撐滿右側 */
-.planning-row-content.objective-list {
-  max-width: 520px;
-}
-
-/* 欲強化項目列表 */
 .objective-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  padding-bottom: 8px;
 }
 
 .objective-item {
   display: grid;
-  grid-template-columns: 20px 190px auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
-  row-gap: 8px;
-  min-height: 36px;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 14px;
-}
+  padding: 10px 12px;
+  border-radius: var(--tp-radius);
+  border: 1px solid var(--tp-card-border);
+  background: rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 
-.objective-item input[type='checkbox'] {
-  margin: 0;
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+
+  &.is-checked {
+    border-color: var(--tp-accent-ring);
+    background: rgba(94, 230, 200, 0.06);
+  }
 }
 
 .objective-text {
-  max-width: 260px;
-  display: inline-block;
-  line-height: 1.5;
-}
-
-.objective-item .small-btn {
-  justify-self: start;
-  white-space: nowrap;
-}
-
-/* 發射源 / RIS 數量控制列 */
-.mode-control-group {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-
-.mode-control-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  white-space: nowrap;
-  color: rgba(255, 255, 255, 0.92);
+  min-width: 0;
   font-size: 14px;
+  line-height: 1.45;
 }
 
-.mode-text {
-  white-space: nowrap;
+/* ============================
+   按鈕
+   ============================ */
+
+.ghost-btn {
+  @include fc.btn-outline;
+  @include fc.btn-sm;
 }
 
-.mode-number {
-  width: 88px;
-  min-width: 88px;
+.primary-btn {
+  @include fc.btn-primary;
+  margin-bottom: 12px;
 }
 
-/* 小尺寸時才允許往下疊 */
+/* ============================
+   窄版
+   ============================ */
+
 @media (max-width: 900px) {
-  .planning-row {
+  .cfg-item {
     grid-template-columns: 1fr;
-    gap: 8px;
+    row-gap: 8px;
   }
-
-  .planning-row-label {
-    padding-top: 0;
-  }
-
-  .objective-item {
-    grid-template-columns: 20px minmax(180px, 1fr) auto;
-  }
-
-  .mode-control-group {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-  }
-}
-
-/* 避免舊通用規則干擾 planning-layout */
-.planning-tab-content.planning-layout .mode-control-item {
-  display: inline-flex;
-}
-
-.planning-tab-content.planning-layout .objective-item {
-  display: grid;
 }

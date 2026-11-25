@@ -40,31 +40,21 @@
           </div>
         </div>
 
-        <div class="form-row">
-          <div class="label-cell">垂直面角度 θ</div>
-          <div class="field-cell field-cell--range">
-            <input
-              class="text-input text-input--sm"
-              type="number"
-              formControlName="theta"
-            />
-            <span class="unit">deg</span>
+        <div class="form-row" *ngIf="variant === 'full'">
+          <div class="label-cell">天線角度</div>
+          <div class="field-cell">
+            <label class="radio-inline">
+              <input type="radio" formControlName="angleMode" value="system" />
+              系統規劃
+            </label>
+            <label class="radio-inline">
+              <input type="radio" formControlName="angleMode" value="custom" />
+              自訂
+            </label>
           </div>
         </div>
 
-        <div class="form-row">
-          <div class="label-cell">水平面角度 φ</div>
-          <div class="field-cell field-cell--range">
-            <input
-              class="text-input text-input--sm"
-              type="number"
-              formControlName="phi"
-            />
-            <span class="unit">deg</span>
-          </div>
-        </div>
-
-        <div class="form-row">
+        <div class="form-row" *ngIf="variant === 'full'">
           <div class="label-cell">發射增益</div>
           <div class="field-cell field-cell--range">
             <input

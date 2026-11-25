@@ -1,0 +1,23 @@
+@use '../_modal-dialog-base.scss';
+
+.area-list-head,
+.area-list-row {
+  grid-template-columns: minmax(0, 1.4fr) 140px 90px;
+}
+
+.area-list-head > div:nth-child(2),
+.area-list-head > div:nth-child(3) {
+  text-align: center;
+}
+
+.area-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.area-list-row > .dt-btn {
+  justify-self: center;
+  width: auto;
+  min-width: 72px;
+}

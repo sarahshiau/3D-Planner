@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 
-type Op = '>=' | '>' | '<=' | '<' | '=';
+type Op = '>=' | '<=';
 type UlDl = 'UL' | 'DL';
 
 export interface OverallThroughputRow {
@@ -13,6 +13,10 @@ export interface OverallThroughputRow {
 }
 
 export interface OverallThroughputDialogData {
+  title?: string;
+  countLabel?: string;
+  defaultUlMbps?: number;
+  defaultDlMbps?: number;
   rows?: OverallThroughputRow[];
 }
 
@@ -25,27 +29,43 @@ export class OverallThroughputTargetDialogComponent {
   private dialogRef = inject<MatDialogRef<OverallThroughputTargetDialogComponent>>(MatDialogRef);
   public data = inject<OverallThroughputDialogData>(MAT_DIALOG_DATA);
 
-  opOptions: Op[] = ['>=', '>', '<=', '<', '='];
+  title = '整體場域訊號傳輸速率目標函數設定';
+  countLabel = '目標面積比(%)';
+  private defaultUlMbps = 250;
+  private defaultDlMbps = 350;
+  opOptions: Op[] = ['>=', '<='];
   ulDlOptions: UlDl[] = ['UL', 'DL'];
 
   rows = new FormArray<FormGroup>([]);
 
   constructor() {
-    
+    if (this.data?.title) {
+      this.title = this.data.title;
+    }
+    if (this.data?.countLabel) {
+      this.countLabel = this.data.countLabel;
+    }
+    if (this.data?.defaultUlMbps != null) {
+      this.defaultUlMbps = this.data.defaultUlMbps;
+    }
+    if (this.data?.defaultDlMbps != null) {
+      this.defaultDlMbps = this.data.defaultDlMbps;
+    }
+
   const initRows =
     this.data?.rows?.length
       ? this.data.rows
       : [
-          { areaPct: 95, ulDl: 'UL' as const, op: '>=' as const, mbps: 250 },
-          { areaPct: 95, ulDl: 'DL' as const, op: '>=' as const, mbps: 350 },
+          { areaPct: 95, ulDl: 'UL' as const, op: '>=' as const, mbps: this.defaultUlMbps },
+          { areaPct: 95, ulDl: 'DL' as const, op: '>=' as const, mbps: this.defaultDlMbps },
         ];
 
   // ✅ 保證至少有 UL + DL 各一列（即使 data 傳進來缺一種）
   const hasUL = initRows.some(r => r.ulDl === 'UL');
   const hasDL = initRows.some(r => r.ulDl === 'DL');
 
-  if (!hasUL) initRows.unshift({ areaPct: 95, ulDl: 'UL' as const, op: '>=' as const, mbps: 250 });
-  if (!hasDL) initRows.push({ areaPct: 95, ulDl: 'DL' as const, op: '>=' as const, mbps: 350 });
+  if (!hasUL) initRows.unshift({ areaPct: 95, ulDl: 'UL' as const, op: '>=' as const, mbps: this.defaultUlMbps });
+  if (!hasDL) initRows.push({ areaPct: 95, ulDl: 'DL' as const, op: '>=' as const, mbps: this.defaultDlMbps });
 
   initRows.forEach(r => this.rows.push(this.createRow(r)));
 
@@ -55,8 +75,8 @@ export class OverallThroughputTargetDialogComponent {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
       ulDl: new FormControl<UlDl>((r?.ulDl ?? 'UL' as const), { nonNullable: true }),
-      op: new FormControl<Op>((r?.op ?? '>=' as const), { nonNullable: true }),
-      mbps: new FormControl<number>(r?.mbps ?? 250, { nonNullable: true }),
+      op: new FormControl<Op>(r?.op === '<=' ? '<=' : '>=', { nonNullable: true }),
+      mbps: new FormControl<number>(r?.mbps ?? this.defaultUlMbps, { nonNullable: true }),
     });
   }
 
@@ -77,10 +97,10 @@ export class OverallThroughputTargetDialogComponent {
     
     // 刪除後若某一種缺了，補回一列（確保固定 UL/DL 兩列存在）
     if (this.countByUlDl('UL') === 0) {
-      this.rows.insert(0, this.createRow({ areaPct: 95, ulDl: 'UL', op: '>=', mbps: 250 }));
+      this.rows.insert(0, this.createRow({ areaPct: 95, ulDl: 'UL', op: '>=', mbps: this.defaultUlMbps }));
           }
     if (this.countByUlDl('DL') === 0) {
-      this.rows.push(this.createRow({ areaPct: 95, ulDl: 'DL', op: '>=', mbps: 350 }));
+      this.rows.push(this.createRow({ areaPct: 95, ulDl: 'DL', op: '>=', mbps: this.defaultDlMbps }));
           }
   }
 

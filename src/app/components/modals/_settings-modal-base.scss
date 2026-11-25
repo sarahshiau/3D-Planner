@@ -1,0 +1,208 @@
+/* 物件「參數設定」類彈窗共用樣式（基站 / RIS / 天線 / 基礎物件 / 分區衰減） */
+
+@use '../../../styles/form-controls' as fc;
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 底色由 theme-shared.scss 的全站彈窗玻璃樣式提供 */
+.modal-card {
+  width: 560px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+
+  color: fc.$fc-text;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+
+.modal-card--narrow {
+  width: 520px;
+}
+
+.modal-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px 10px 20px;
+  border-bottom: 1px solid rgba(205, 219, 232, 0.3);
+}
+
+.modal-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.close-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 20px 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 255, 232, 0.42) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(128, 255, 232, 0.42);
+    border-radius: 6px;
+  }
+}
+
+/* ---------- 表單列 ---------- */
+
+.form-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+/* theme-shared.scss 以 [class*='row'] !important 強制底色，這裡需同樣用 !important 才蓋得過 */
+.form-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 16px;
+  min-height: 48px;
+  padding: 6px 0;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+
+  &:last-child {
+    border-bottom: 0 !important;
+  }
+}
+
+.label-cell {
+  color: fc.$fc-text-muted;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.field-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.field-cell--readonly {
+  color: fc.$fc-text;
+  font-weight: 500;
+}
+
+.text-input {
+  @include fc.field;
+  @include fc.no-spin;
+  flex: 0 1 240px;
+  width: 240px;
+}
+
+.text-input--sm {
+  flex: 0 1 140px;
+  width: 140px;
+}
+
+.select-input {
+  @include fc.select;
+  flex: 0 1 280px;
+  width: 280px;
+}
+
+.unit {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: fc.$fc-text-muted;
+  font-size: 12px;
+}
+
+.radio-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+
+  input[type='radio'],
+  input[type='checkbox'] {
+    @include fc.choice-accent;
+  }
+}
+
+/* ---------- Footer ---------- */
+
+.modal-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid rgba(205, 219, 232, 0.3);
+}
+
+.modal-footer--right {
+  justify-content: flex-end;
+}
+
+.view-btn {
+  @include fc.btn-outline;
+  min-width: 80px;
+}
+
+.primary-btn {
+  @include fc.btn-primary;
+  min-width: 80px;
+}
+
+@media (max-width: 640px) {
+  .form-row {
+    grid-template-columns: 1fr;
+    row-gap: 6px;
+  }
+
+  .text-input,
+  .select-input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}

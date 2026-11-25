@@ -7,7 +7,7 @@
     <div class="field-accordion">
     <div
         class="field-accordion-item"
-        *ngFor="let section of fieldSettingSections">
+        *ngFor="let section of visibleFieldSettingSections">
         <!-- 可點擊的標題列：
             一般項目 = 展開 / 收合
             pathloss  = 打開衰減模型視窗 -->
@@ -306,41 +306,51 @@
                 </div>
 
                 <!-- 長 / 寬 / 角度 -->
-                <div class="field-line">
+                <div class="field-line field-line--dims">
                 <span class="field-label">尺寸</span>
+                <div class="dim-group">
                 <ng-container *ngIf="isCylinderObstacle(obs); else boxDimensions">
-                  <span>直徑</span>
-                  <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [ngModel]="obs.length"
-                    (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  <label class="dim-field">
+                    <span>直徑</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [ngModel]="obs.length"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  </label>
                 </ng-container>
                 <ng-template #boxDimensions>
-                  <span>長</span>
-                  <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.length"
-                    (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
-                  <span>寬</span>
-                  <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.width"
-                    (ngModelChange)="onObstacleDimensionChange(obs, 'width', $event)" />
+                  <label class="dim-field">
+                    <span>長</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [(ngModel)]="obs.length"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  </label>
+                  <label class="dim-field">
+                    <span>寬</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [(ngModel)]="obs.width"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'width', $event)" />
+                  </label>
                 </ng-template>
-                <span>角度</span>
-                <input
-                    type="number"
-                    class="inline-input small"
-                    (click)="stopCardClickPropagation($event)"
-                    [(ngModel)]="obs.angle"
-                    (ngModelChange)="onObstacleFieldChange(obs, 'angle', $event)" />
+                <label class="dim-field">
+                  <span>角度</span>
+                  <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [(ngModel)]="obs.angle"
+                      (ngModelChange)="onObstacleFieldChange(obs, 'angle', $event)" />
+                </label>
                 <span class="unit">度</span>
+                </div>
                 </div>
 
                 <!-- 材質 下拉 -->
@@ -448,17 +458,6 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onCandidateBsPositionChange(item, $event)">
                 </app-coord-input>
-                <div class="field-line">
-                  <span class="field-label">旋轉</span>
-                  <input
-                    type="number"
-                    class="inline-input small"
-                    step="1"
-                    (click)="stopCardClickPropagation($event)"
-                    [ngModel]="item.angle ?? 0"
-                    (ngModelChange)="onActorYawChange('candidateBs', item.id, $event)" />
-                  <span class="unit">度</span>
-                </div>
             </div>
             </ng-container>
             
@@ -552,17 +551,6 @@
                   (modeChange)="onCoordInputModeChange($event)"
                   (relativeChange)="onCandidateRisPositionChange(item, $event)">
                 </app-coord-input>
-                <div class="field-line">
-                  <span class="field-label">旋轉</span>
-                  <input
-                    type="number"
-                    class="inline-input small"
-                    step="1"
-                    (click)="stopCardClickPropagation($event)"
-                    [ngModel]="item.angle ?? 0"
-                    (ngModelChange)="onActorYawChange('candidateRis', item.id, $event)" />
-                  <span class="unit">度</span>
-                </div>
             </div>
             </ng-container>
             

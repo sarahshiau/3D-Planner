@@ -1,12 +1,12 @@
 <div class="dt-modal-card">
   <div class="dt-modal-header">
-    <div class="dt-modal-title">整體場域訊號強度目標函數設定</div>
+    <div class="dt-modal-title">{{ title }}</div>
     <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
   </div>
 
   <div class="dt-modal-body">
     <div class="dt-toolbar">
-      <button type="button" class="dt-btn" (click)="onAdd()">新增</button>
+      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">新增</button>
     </div>
 
     <div class="dt-grid-head">
@@ -25,7 +25,7 @@
 
       <input class="dt-input" type="number" [formControl]="fg.controls.strengthDbm" />
 
-      <button type="button" class="dt-btn" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
+      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
     </div>
   </div>
 

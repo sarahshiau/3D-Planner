@@ -114,12 +114,33 @@ html, body { height: 100%; margin: 0; color: var(--dt-text); background: var(--d
 }
 
 /* 只影響你自己的 dialog */
-.dt-mat-dialog-panel .mat-mdc-dialog-surface {
+.cdk-overlay-pane.dt-mat-dialog-panel {
+  max-width: calc(100vw - 32px) !important;
+}
+
+.dt-mat-dialog-panel .mat-mdc-dialog-container,
+.dt-mat-dialog-panel .mat-mdc-dialog-surface,
+.dt-mat-dialog-panel .mdc-dialog__surface {
   --mdc-dialog-container-color: transparent;
   --mdc-dialog-container-shadow: none;
 
+  padding: 0 !important;
+  background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;
+}
+
+.dt-mat-dialog-panel .mdc-dialog__container {
+  height: auto !important;
+}
+
+.dt-mat-dialog-panel .mat-mdc-dialog-surface,
+.dt-mat-dialog-panel .mdc-dialog__surface {
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+  max-height: calc(100vh - 48px) !important;
+  overflow: hidden !important;
 }
 
 /* ===== War-room shared surfaces for project-management / management panels ===== */

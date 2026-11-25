@@ -221,4 +221,18 @@
       (change)="onViewFilterChange()">
     <span>顯示自訂分區</span>
   </label>
+
+  <label class="checkbox-item" *ngIf="showSuggestedInstallOption">
+    <input type="checkbox"
+      [(ngModel)]="viewFilters.showSuggestedBsInstalls"
+      (change)="onViewFilterChange()">
+    <span>顯示建議候選基站安裝位置</span>
+  </label>
+
+  <label class="checkbox-item" *ngIf="showSuggestedInstallOption">
+    <input type="checkbox"
+      [(ngModel)]="viewFilters.showSuggestedRisInstalls"
+      (change)="onViewFilterChange()">
+    <span>顯示建議智慧反射面板安裝位置</span>
+  </label>
 </div>
