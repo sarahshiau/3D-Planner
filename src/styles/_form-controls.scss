@@ -44,8 +44,8 @@ $fc-field-bg: rgba(255, 255, 255, 0.06);
 }
 
 /* 一般按鈕：查看 / 編輯 / 取消 / 設定 */
-@mixin btn-outline {
-  @include btn-base;
+@mixin btn-outline($with-base: true) {
+  @if $with-base { @include btn-base; }
   border: 1px solid $fc-line;
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
@@ -57,8 +57,8 @@ $fc-field-bg: rgba(255, 255, 255, 0.06);
 }
 
 /* 主要按鈕：新增 / 確定 */
-@mixin btn-primary {
-  @include btn-base;
+@mixin btn-primary($with-base: true) {
+  @if $with-base { @include btn-base; }
   border: 1px solid transparent;
   background: $fc-accent;
   color: #08121c;
@@ -70,8 +70,8 @@ $fc-field-bg: rgba(255, 255, 255, 0.06);
 }
 
 /* 刪除 */
-@mixin btn-danger {
-  @include btn-base;
+@mixin btn-danger($with-base: true) {
+  @if $with-base { @include btn-base; }
   border: 1px solid $fc-danger-line;
   background: rgba(255, 0, 0, 0.06);
   color: $fc-danger-text;

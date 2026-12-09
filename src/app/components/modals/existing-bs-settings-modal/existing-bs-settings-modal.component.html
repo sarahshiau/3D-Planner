@@ -10,7 +10,7 @@
     (click)="$event.stopPropagation()"
   >
     <div class="modal-header">
-      <div class="modal-title">{{ title }}</div>
+      <div class="modal-title">{{ title | translate }}</div>
       <button
         class="close-btn"
         type="button"
@@ -24,7 +24,7 @@
     <div class="modal-body">
       <form class="form-grid" [formGroup]="form">
         <div class="form-row">
-          <div class="label-cell">發射功率</div>
+          <div class="label-cell">{{ '發射功率' | translate }}</div>
           <div class="field-cell">
             <input
               class="text-input text-input--sm"
@@ -44,7 +44,7 @@
 
         <ng-container *ngIf="!isWifiMode">
           <div class="form-row">
-            <div class="label-cell">中心頻率</div>
+            <div class="label-cell">{{ '中心頻率' | translate }}</div>
             <div class="field-cell field-cell--range">
               <input
                 class="text-input text-input--sm"
@@ -56,7 +56,7 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">子載波間距</div>
+            <div class="label-cell">{{ '子載波間距' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
@@ -66,7 +66,7 @@
                   *ngFor="let opt of subcarrierSpacingOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
               <span class="unit">kHz</span>
@@ -74,7 +74,7 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">頻寬</div>
+            <div class="label-cell">{{ '頻寬' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
@@ -84,7 +84,7 @@
                   *ngFor="let opt of filteredBandwidthOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
               <span class="unit">MHz</span>
@@ -92,56 +92,56 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">上行資料串流層數</div>
+            <div class="label-cell">{{ '上行資料串流層數' | translate }}</div>
             <div class="field-cell">
               <select
                 class="select-input text-input--sm"
                 formControlName="ulLayers"
               >
                 <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">下行資料串流層數</div>
+            <div class="label-cell">{{ '下行資料串流層數' | translate }}</div>
             <div class="field-cell">
               <select
                 class="select-input text-input--sm"
                 formControlName="dlLayers"
               >
                 <option *ngFor="let opt of layerOptions" [ngValue]="opt.value">
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">上行調變能力</div>
+            <div class="label-cell">{{ '上行調變能力' | translate }}</div>
             <div class="field-cell">
               <select class="select-input" formControlName="ulModulation">
                 <option
                   *ngFor="let opt of modulationOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">下行調變能力</div>
+            <div class="label-cell">{{ '下行調變能力' | translate }}</div>
             <div class="field-cell">
               <select class="select-input" formControlName="dlModulation">
                 <option
                   *ngFor="let opt of modulationOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
@@ -150,21 +150,21 @@
 
         <ng-container *ngIf="isWifiMode">
           <div class="form-row">
-            <div class="label-cell">WiFi協定</div>
+            <div class="label-cell">{{ 'WiFi協定' | translate }}</div>
             <div class="field-cell">
               <select class="select-input" formControlName="wifiProtocol">
                 <option
                   *ngFor="let opt of wifiProtocolOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">頻寬</div>
+            <div class="label-cell">{{ '頻寬' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
@@ -174,7 +174,7 @@
                   *ngFor="let opt of wifiBandwidthOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
               <span class="unit">MHz</span>
@@ -182,7 +182,7 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">通道編號</div>
+            <div class="label-cell">{{ '通道編號' | translate }}</div>
             <div class="field-cell">
               <select
                 class="select-input text-input--sm"
@@ -192,14 +192,14 @@
                   *ngFor="let opt of wifiChannelOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">空間串流</div>
+            <div class="label-cell">{{ '空間串流' | translate }}</div>
             <div class="field-cell">
               <select
                 class="select-input text-input--sm"
@@ -209,14 +209,14 @@
                   *ngFor="let opt of wifiMimoOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">防護區間長度</div>
+            <div class="label-cell">{{ '防護區間長度' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
@@ -226,7 +226,7 @@
                   *ngFor="let opt of guardIntervalOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
               <span class="unit">ns</span>
@@ -234,14 +234,14 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">調變能力</div>
+            <div class="label-cell">{{ '調變能力' | translate }}</div>
             <div class="field-cell">
               <select class="select-input" formControlName="wifiModulation">
                 <option
                   *ngFor="let opt of wifiModulationOptions"
                   [ngValue]="opt.value"
                 >
-                  {{ opt.label }}
+                  {{ opt.label | translate }}
                 </option>
               </select>
             </div>
@@ -249,7 +249,7 @@
         </ng-container>
 
         <div class="form-row">
-          <div class="label-cell">雜訊指數</div>
+          <div class="label-cell">{{ '雜訊指數' | translate }}</div>
           <div class="field-cell field-cell--range">
             <input
               class="text-input text-input--sm"
@@ -261,7 +261,7 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">天線種類</div>
+          <div class="label-cell">{{ '天線種類' | translate }}</div>
           <div class="field-cell">
             <label class="radio-inline">
               <input
@@ -269,7 +269,7 @@
                 formControlName="antennaMode"
                 value="default"
               />
-              <span>系統預設</span>
+              <span>{{ '系統預設' | translate }}</span>
             </label>
             <label class="radio-inline">
               <input
@@ -277,23 +277,24 @@
                 formControlName="antennaMode"
                 value="custom"
               />
-              <span>自訂</span>
+              <span>{{ '自訂' | translate }}</span>
             </label>
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">天線</div>
+          <div class="label-cell">{{ '天線' | translate }}</div>
           <div class="field-cell">
             <select
               class="select-input"
               formControlName="antennaId"
+              [attr.title]="selectedAntennaName"
               [disabled]="loadingAntennaOptions"
             >
               <option [ngValue]="null" disabled>
-                {{ loadingAntennaOptions ? '載入中...' : '請選擇天線' }}
+                {{ (loadingAntennaOptions ? '載入中...' : '請選擇天線') | translate }}
               </option>
-              <option *ngFor="let opt of filteredAntennaOptions" [ngValue]="opt.id">
+              <option *ngFor="let opt of filteredAntennaOptions" [ngValue]="opt.id" [title]="opt.name">
                 {{ opt.name }}
               </option>
             </select>
@@ -301,14 +302,14 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">天線類型</div>
+          <div class="label-cell">{{ '天線類型' | translate }}</div>
           <div class="field-cell field-cell--readonly">
-            {{ form.get('antennaTypeLabel')?.value || '-' }}
+            {{ (form.get('antennaTypeLabel')?.value || '-') | translate }}
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">製造商</div>
+          <div class="label-cell">{{ '製造商' | translate }}</div>
           <div class="field-cell field-cell--readonly">
             {{ form.get('manufacturer')?.value || '-' }}
           </div>
@@ -317,9 +318,9 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
       <button class="primary-btn" type="button" (click)="onConfirm()">
-        確定
+        {{ '確定' | translate }}
       </button>
     </div>
   </div>

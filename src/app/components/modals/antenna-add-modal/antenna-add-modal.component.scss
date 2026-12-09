@@ -1,79 +1,23 @@
-/* ===== Backdrop / Overlay ===== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* ===== Modal Card ===== */
 .modal-card {
-  width: 760px;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - 80px);
-
-  background: rgba(15, 19, 35, 0.55);
-  border: 1px solid rgba(205, 219, 232, 0.45);
-  border-radius: 6px;
-  overflow: hidden;
-
-  color: #ffffff;
-  font-size: 13px;
-  letter-spacing: 0.2px;
-
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(6px);
-
-  display: flex;
-  flex-direction: column;
+  background: linear-gradient(90deg, rgba(73, 119, 132, 0.55) 0%, rgba(10, 23, 47, 0.72) 100%);
+  border-color: rgba(160, 230, 220, 0.42);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.modal-card--narrow {
-  width: 760px;
-}
-
-/* ===== Header ===== */
 .modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-
-  padding: 10px 16px;
-  background: var(--navbar-bg);
-  border-bottom: 1px solid rgba(205, 219, 232, 0.55);
+  background: rgba(15, 26, 51, 0.82);
+  border-bottom-color: rgba(160, 230, 220, 0.38);
 }
 
-.modal-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.close-btn {
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 18px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  line-height: 1;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.12);
-  }
-}
-
-/* ===== Body ===== */
 .modal-body {
   padding: 14px 16px;
 }
 
-/* 表單：左 label / 右 input */
 .form-grid {
-  border: 1px solid rgba(205, 219, 232, 0.35);
-  background: rgba(10, 14, 28, 0.12);
+  border: 1px solid rgba(160, 230, 220, 0.34);
+  background: rgba(10, 23, 47, 0.3);
 }
 
 .form-row {
@@ -89,7 +33,7 @@
 
 .label-cell {
   padding: 10px 12px;
-  background: rgba(205, 219, 232, 0.10);
+  background: rgba(128, 255, 232, 0.08);
   border-right: 1px solid rgba(205, 219, 232, 0.25);
   color: rgba(255, 255, 255, 0.92);
   white-space: nowrap;
@@ -102,10 +46,6 @@
   gap: 10px;
 }
 
-.field-cell--range {
-  gap: 8px;
-}
-
 .range-sep {
   opacity: 0.85;
 }
@@ -115,10 +55,15 @@
   height: 30px;
   padding: 0 8px;
   border-radius: 3px;
-  border: 1px solid rgba(205, 219, 232, 0.55);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(160, 230, 220, 0.34);
+  background: rgba(8, 17, 31, 0.36);
   color: rgba(255, 255, 255, 0.95);
   outline: none;
+
+  &:focus {
+    border-color: rgba(128, 255, 232, 0.9);
+    box-shadow: 0 0 0 1px rgba(128, 255, 232, 0.16);
+  }
 }
 
 .select-input {
@@ -135,28 +80,15 @@
   gap: 8px;
   user-select: none;
 
-  input[type='radio'] {
-    width: 16px;
-    height: 16px;
-    margin: 0;
-  }
-
   span {
     white-space: nowrap;
     color: rgba(255, 255, 255, 0.9);
   }
 }
 
-/* 場型檔案 */
-.file-input {
-  display: none;
-}
-
-.field-cell--file {
-  gap: 12px;
-}
-
 .file-name {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
   opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
@@ -166,16 +98,11 @@
 
 .link-btn {
   margin-left: 6px;
-  color: #9fd0ff;
+  color: rgba(128, 255, 232, 0.95);
   text-decoration: none;
   cursor: pointer;
-
-  &:hover {
-    text-decoration: underline;
-  }
 }
 
-/* ===== Footer ===== */
 .modal-footer {
   padding: 10px 16px 14px;
   border-top: 1px solid rgba(205, 219, 232, 0.35);
@@ -187,19 +114,26 @@
   justify-content: flex-end;
 }
 
-/* Buttons：沿用你現有 modal 的按鈕語氣 */
-.view-btn {
+.form-row + .form-row,
+.label-cell,
+.modal-footer {
+  border-color: rgba(160, 230, 220, 0.24);
+}
+
+.view-btn,
+.primary-btn {
   height: 30px;
   padding: 0 12px;
 
   border-radius: 3px;
-  border: 1px solid rgba(205, 219, 232, 0.7);
+  border: 1px solid rgba(160, 230, 220, 0.45);
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
   cursor: pointer;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(128, 255, 232, 0.14);
+    border-color: rgba(128, 255, 232, 0.72);
   }
 
   &:active {
@@ -209,100 +143,6 @@
 
 .primary-btn {
   min-width: 72px;
-  height: 30px;
-  padding: 0 12px;
-
-  border-radius: 3px;
-  border: 1px solid rgba(205, 219, 232, 0.7);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  cursor: pointer;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  &:active {
-    transform: translateY(1px);
-  }
-}
-
-
-.file-field {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.file-input {
-  display: none;
-}
-
-.file-name {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 320px; // 視你的欄位寬度可調
-}
-
-/* ===== War-room color alignment ===== */
-.modal-card {
-  background: linear-gradient(90deg, rgba(73, 119, 132, 0.55) 0%, rgba(10, 23, 47, 0.72) 100%);
-  border-color: rgba(160, 230, 220, 0.42);
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-.modal-header {
-  background: rgba(15, 26, 51, 0.82);
-  border-bottom-color: rgba(160, 230, 220, 0.38);
-}
-
-.form-grid {
-  background: rgba(10, 23, 47, 0.3);
-  border-color: rgba(160, 230, 220, 0.34);
-}
-
-.form-row + .form-row,
-.label-cell,
-.modal-footer {
-  border-color: rgba(160, 230, 220, 0.24);
-}
-
-.label-cell {
-  background: rgba(128, 255, 232, 0.08);
-}
-
-.text-input,
-.select-input {
-  background: rgba(8, 17, 31, 0.36);
-  border-color: rgba(160, 230, 220, 0.34);
-
-  &:focus {
-    border-color: rgba(128, 255, 232, 0.9);
-    box-shadow: 0 0 0 1px rgba(128, 255, 232, 0.16);
-  }
-}
-
-.view-btn,
-.primary-btn {
-  border-color: rgba(160, 230, 220, 0.45);
-  background: rgba(255, 255, 255, 0.06);
-
-  &:hover {
-    background: rgba(128, 255, 232, 0.14);
-    border-color: rgba(128, 255, 232, 0.72);
-  }
-}
-
-.primary-btn {
   background: rgba(128, 255, 232, 0.16);
   border-color: rgba(128, 255, 232, 0.68);
-}
-
-.link-btn {
-  color: rgba(128, 255, 232, 0.95);
 }

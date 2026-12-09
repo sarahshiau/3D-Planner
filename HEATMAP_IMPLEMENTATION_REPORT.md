@@ -648,7 +648,7 @@ export function buildResultPanelVm(evaluationFunc: any, resultOutput: any): Resu
 **在右侧面板中显示UE的信号品质（SINR）**：
 
 ```typescript
-// 文件引用：src/app/pages/EditScene/components/right-sidebar/right-sidebar.component.ts
+// 文件引用：src/app/features/planner/panels/right-sidebar/right-sidebar.component.ts
 
 'Signal Quality': this.objectPanelLabels.ue.signalQuality,
 ```

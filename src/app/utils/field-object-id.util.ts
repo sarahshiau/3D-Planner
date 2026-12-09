@@ -1,6 +1,6 @@
 /** 場域物件列 ID：物件名稱_三位數序號，例如 tree_001、antenna_001 */
 
-export const FIELD_OBJECT_ID_PATTERN = /^[a-z][a-z0-9]*_\d{3}$/;
+export const FIELD_OBJECT_ID_PATTERN = /^([a-z0-9]+(?:_[a-z0-9]+)*)_(\d{3,})$/;
 
 export function sanitizeFieldObjectName(value: string): string {
   const normalized = String(value ?? '').trim().toLowerCase();
@@ -25,7 +25,7 @@ export function fieldObjectNameFromRowId(rowId: string): string | null {
   if (!isNameBasedFieldRowId(rowId)) {
     return null;
   }
-  return rowId.replace(/_\d{3}$/i, '');
+  return rowId.slice(0, rowId.lastIndexOf('_'));
 }
 
 export function fieldRowIdHasObjectPrefix(rowId: string, prefixes: string[]): boolean {

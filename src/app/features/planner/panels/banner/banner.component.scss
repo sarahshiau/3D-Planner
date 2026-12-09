@@ -1,0 +1,661 @@
+/* 外層 Banner：透明，只負責在場景中上方置中，浮在 3D 地圖上 */
+
+.banner {
+  position: fixed;
+  top: calc(var(--topbar-height, 56px) + 8px);
+  left: 0px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+
+  /* ✅ 寬度跟內容走 */
+  width: max-content;
+
+  /* ✅ 但最大寬度 = 視窗可用寬度（扣掉 left 及安全邊距） */
+  max-width: calc(100vw - 24px);
+
+  background: transparent;
+  pointer-events: none;
+  z-index: 2;
+
+  /* ✅ 關鍵：不要 hidden，要能水平滾動 */
+  overflow-x: auto;
+  overflow-y: visible;
+
+  /* 可選：隱藏捲軸 */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.banner::-webkit-scrollbar {
+  display: none;
+}
+
+/* 中間的膠囊本體：看得到、可被點擊 */
+.capsule {
+  pointer-events: auto;     // 子元素恢復可點擊
+
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  padding: 5px 24px;
+  border-top-right-radius: 40px;
+  border-bottom-right-radius: 40px;
+
+  background: var(--navbar-bg);
+  border-bottom: 1px solid var(--border-default);
+
+  /* ⭐ 寬度跟視窗等比例縮放 */
+  width: clamp(360px, 45vw, 720px);
+}
+
+/* WP2: Header / Controls 結構殼（最小支撐） */
+.banner-header {
+  pointer-events: none; /* 外層不吃點擊 */
+}
+
+.banner-header .capsule {
+  pointer-events: auto; /* 膠囊可互動 */
+}
+
+/* RWD toggle 先給最基本可點樣式（不影響桌機） */
+.rwd-toggle-btn {
+  display: none;
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+/* 左側箭頭 */
+.arrow {
+  cursor: pointer;
+  font-size: 18px;
+  transition: all 0.2s ease;
+
+  &:hover {
+    transform: scale(1.2);
+    opacity: 0.8;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+}
+
+/* 中間標題 */
+.title {
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 1;                  // 讓 title 佔滿可用空間
+  text-align: center;       // 文字置中
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+
+  @media (max-width: 768px) {
+    gap: 4px;
+  }
+}
+
+.control-label {
+  font-size: 10px;
+  color: #aaa;
+  white-space: nowrap;
+  font-weight: 500;
+
+  @media (max-width: 768px) {
+    font-size: 10px;
+  }
+}
+
+.control-input {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #fff;
+  padding: 6px 8px;
+  font-size: 10px;
+  min-width: 80px;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  &:focus {
+    outline: none;
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(76, 125, 194, 0.5);
+    box-shadow: 0 0 8px rgba(76, 125, 194, 0.3);
+  }
+
+  &.small {
+    min-width: 40px;
+    padding: 5px 6px;
+    font-size: 10px;
+  }
+
+  // 移除數值輸入框的上下箭頭
+  &::-webkit-outer-spin-button,
+  &::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  &[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  @media (max-width: 768px) {
+    min-width: 60px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+}
+
+.control-select {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #fff;
+  padding: 6px 8px;
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aaa' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  background-size: 16px;
+  padding-right: 24px;
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  &:focus {
+    outline: none;
+    background-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(76, 125, 194, 0.5);
+    box-shadow: 0 0 8px rgba(76, 125, 194, 0.3);
+  }
+
+  option {
+    background: rgba(30, 40, 55, 0.95);
+    color: #fff;
+    padding: 8px;
+  }
+
+  @media (max-width: 768px) {
+    min-width: 90px;
+    font-size: 11px;
+  }
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  background: rgba(30, 40, 55, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  min-width: 180px;
+  z-index: 1001;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  max-height: 300px;
+  overflow-y: auto;
+
+  @media (max-width: 768px) {
+    min-width: 150px;
+  }
+
+  // 自訂滾動條
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+  }
+}
+
+.checkbox-item,
+.radio-item {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  font-size: 10px;
+  color: #ccc;
+  padding: 5px;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  input {
+    cursor: pointer;
+    accent-color: rgba(76, 125, 194, 0.8);
+
+    &:hover {
+      accent-color: rgba(76, 125, 194, 1);
+    }
+  }
+
+  span {
+    user-select: none;
+  }
+
+  @media (max-width: 768px) {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+}
+
+.dist-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+
+.compute-engine-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.compute-engine-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.compute-engine-capsule .capsule-btn {
+  border: none;
+  background: transparent;
+  color: #e6e6e6;
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  &.active {
+    background: rgba(76, 125, 194, 0.55);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.compute-engine-hint {
+  font-size: 10px;
+  color: rgba(255, 200, 120, 0.9);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dist-toolbar__left,
+.dist-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dist-toolbar__right .control-group {
+  gap: 6px;
+}
+
+.dist-toolbar .radio-item {
+  padding: 3px 6px;
+}
+
+.range-confirm-btn {
+  padding: 4px 10px;
+  background: rgba(76, 125, 194, 0.35);
+  border: 1px solid rgba(76, 125, 194, 0.6);
+  border-radius: 999px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(76, 125, 194, 0.55);
+    border-color: rgba(76, 125, 194, 0.8);
+    box-shadow: 0 2px 8px rgba(76, 125, 194, 0.3);
+  }
+
+  &:active {
+    background: rgba(76, 125, 194, 0.75);
+    border-color: rgba(76, 125, 194, 1);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+// 超小屏幕適配
+@media (max-width: 600px) {
+
+  .control-group {
+    gap: 3px;
+  }
+
+  .control-label {
+    font-size: 10px;
+  }
+
+  .control-input,
+  .control-select {
+    padding: 4px 6px;
+    font-size: 10px;
+    min-width: 50px;
+  }
+
+}
+
+/* ✅ Capsule 永遠同一排：禁止換行 */
+.capsule {
+  pointer-events: auto;
+
+  display: inline-flex;  /* shrink-to-fit 更直覺 */
+  align-items: center;
+  gap: 10px;
+
+  flex-wrap: nowrap;
+  white-space: nowrap;
+
+  width: max-content;    /* ✅ 內容多寬就多寬 */
+  overflow: visible;     /* ✅ 不在 capsule 裁切（裁切交給 banner 滾動） */
+}
+
+/* ✅ 控制項容器也禁止換行 */
+.capsule-controls {
+  pointer-events: auto;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+
+  flex-wrap: nowrap;
+  white-space: nowrap;
+
+  width: max-content;
+}
+
+/* 讓標題不要吃掉太多寬度，但仍同一排 */
+.title {
+  flex: 0 1 auto;
+  max-width: 260px;         /* 依你想要可調 200~360 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 控制群組緊湊化（可選但強烈建議） */
+.control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.control-label {
+  opacity: 0.9;
+  font-size: 10px;
+}
+
+/* select/input 更緊湊，減少撐寬 */
+.control-select,
+.control-input {
+  height: 28px;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+
+/* 小數字輸入更窄 */
+.control-input.small {
+  width: 50px;
+}
+
+.banner-header {
+  overflow: visible !important;
+}
+
+/* dropdown/menu 必須在 banner 上層且不被裁切 */
+.dropdown-menu {
+  z-index: calc(var(--topbar-z, 1000) + 1);
+}
+
+/* =========================================================
+   Project Actions (新增，不影響既有 capsule / toolbar)
+   ========================================================= */
+
+.project-actions {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: 0 0 auto;   // 不參與 title 的 flex 撐寬
+}
+
+/* 使用你現有 button 視覺語言，不改任何既有值 */
+.action-btn {
+  pointer-events: auto;
+  padding: 6px 14px;
+  border-radius: 25px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(120, 180, 255, 0.55);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+/* 垂直分隔線（獨立元素，不影響 layout 計算） */
+.v-sep {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 6px;
+  flex: 0 0 auto;
+}
+
+/* =========================================================
+   View icon dropdown anchored at the end
+   ========================================================= */
+
+.view-icon-wrapper {
+  position: relative;      /* ✅ 讓 menu 以 icon 為 anchor */
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* =========================================================
+   View icon button (ensure icon displays)
+   ========================================================= */
+
+.icon-square-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  pointer-events: auto;
+
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 18px 18px;
+
+  padding: 0;
+}
+
+.view-icon-btn {
+  background-image: url("/assets/icons/visiblebtn.png");
+}
+
+/* dropdown：由 TS 用 fixed 給 top/left */
+.view-dropdown-menu {
+  position: fixed !important;
+  z-index: 3005 !important;
+}
+
+/* =========================================================
+   View dropdown: positioned by TS (fixed) — DO NOT anchor to banner
+   ========================================================= */
+
+.view-dropdown-menu {
+  position: fixed;     /* 位置由 TS 的 [ngStyle] 給 top/left */
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  min-width: 260px;
+
+  /* ✅ 重要：解除 .dropdown-menu 的 left:0 / top:calc(...) 影響 */
+  inset: auto;
+
+  /* z-index 交給 TS（inline style），這裡不再硬寫 */
+  .checkbox-item {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+.slice-height-select { width: 50px; }
+
+.banner:lang(en) {
+  max-width: calc(100% - var(--planner-rail-width, 84px) - 8px);
+  overflow: visible;
+
+  .banner-header, .capsule, .capsule-controls {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .capsule, .capsule-controls, .dist-toolbar, .dist-toolbar__left, .dist-toolbar__right {
+    flex-wrap: wrap;
+    white-space: normal;
+    gap: 6px 10px;
+  }
+
+  .capsule {
+    padding: 7px 12px;
+    border-radius: 0 14px 14px 0;
+  }
+
+  .capsule-controls { display: contents; }
+
+  .control-select { padding-inline-end: 22px; }
+  .slice-height-select { width: auto; }
+
+  .dist-toolbar, .compute-engine-switch {
+    max-width: 100%;
+    box-sizing: border-box;
+    border-radius: 10px;
+  }
+
+  .control-label, .compute-engine-hint, .capsule-btn {
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  @media (max-width: 700px) {
+    .rwd-toggle-btn {
+      display: inline-flex;
+      gap: 5px;
+      align-items: center;
+      padding: 5px 8px;
+      border: 1px solid var(--border-default);
+      border-radius: 12px;
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .v-sep { display: none; }
+
+    .capsule-controls {
+      display: none;
+      flex-basis: 100%;
+      max-height: 52dvh;
+      overflow-y: auto;
+      padding-block-start: 6px;
+      border-top: 1px solid var(--border-default);
+
+      &.is-open { display: flex; }
+    }
+  }
+}
+
+.view-dropdown-menu:lang(en) {
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 16px));
+  min-width: 0;
+
+  .checkbox-item { white-space: normal; }
+}

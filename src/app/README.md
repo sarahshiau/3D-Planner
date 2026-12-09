@@ -31,11 +31,10 @@ src/app/
 
 | 路徑 | 元件 | 狀態 |
 |---|---|---|
-| `/` | → 轉跳 `/editscene` | — |
+| `/`、未知路徑 | 轉跳 `/project/new` | 舊 `/osmscene` 也使用此規則 |
 | `/editscene` | `EditSceneComponent` | 主要使用頁面 |
 | `/project/new` | `NewProjectComponent` | 新建專案入口 |
 | `/result` | `ComputeResultComponent` | 結果顯示 |
-| `/osmscene` | `osmSceneComponent` | 疑似 legacy，待確認 |
 | `/map-test` | `MapTestComponent` | 開發測試用 |
 | `/GLBmap` | `GLBmapComponent` | GLB 格式測試用 |
 
@@ -73,5 +72,5 @@ EditSceneComponent
 ## 已知注意事項
 
 - `EditScene.component.ts` 是 648 KB 的超重單體元件，包含場景渲染、UI 狀態、模擬流程等所有邏輯。任何改動前請完整閱讀。
-- `mocks/` 中的假資料部分仍被正式流程引用（如 `TASK_PAYLOAD_MOCK_DEFAULTS`），不可直接刪除。
+- 任務的相容預設值位於 [專案模組](features/planner/project/task-payload-defaults.ts)。
 - `src/` 目錄內有多個 `.zip` 備份檔（`app.zip`、`components.zip` 等），不影響編譯，但容易造成混淆。

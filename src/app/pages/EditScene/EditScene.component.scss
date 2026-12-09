@@ -1,7 +1,5 @@
 /* src/app/pages/EditScene/EditScene.component.scss */
 
-@use '../../../styles/form-controls' as fc;
-
 /* ==== 布局骨架 ==== */
 /* 確保 body 不會因為任何微小偏移產生捲軸 */
 :host {
@@ -26,12 +24,10 @@ app-top-bar {
   display: block;
 }
 
-
 /* 確保所有 Sidebar 和面板組件恢復點擊功能，並強化層級 */
 app-left-sidebar,
 app-right-sidebar,
-.left-panel,
-.right-panel {
+.left-panel {
   position: relative;   /* 必須定位 */
   z-index: 10;          /* 確保高於背景 */
   pointer-events: auto; /* 恢復滑鼠事件，讓按鈕可以點擊 */
@@ -44,6 +40,10 @@ app-right-sidebar,
   flex-direction: column;
   overflow: hidden;
   position: relative;
+}
+
+.main-layout:lang(en) > :is(app-left-sidebar, app-right-sidebar) {
+  height: calc(100dvh - 48px);
 }
 
 .scene-container {
@@ -228,7 +228,6 @@ app-right-sidebar,
   background: transparent;
 }
 
-
 /* MapScene 容器：撐滿 scene-container */
 .map-scene-host {
   position: absolute;
@@ -340,7 +339,6 @@ app-right-sidebar,
   background: rgba(0,0,0,0.2);
 }
 
-
 /* ==== 共用 panel 底樣式（左右 panel 共用） ==== */
 
 .panel-base {
@@ -351,21 +349,12 @@ app-right-sidebar,
 
 /* 共用的 panel header / title / body 樣式 */
 
-.panel-header {
-  margin-bottom: 8px;
-}
-
 .panel-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
   opacity: 0.9;
-}
-
-.panel-body {
-  font-size: 13px;
-  line-height: 1.5;
 }
 
 .plotly-colorbar-host {
@@ -402,13 +391,6 @@ app-right-sidebar,
 
 /* 左側「基本物件」按鈕網格 */
 
-.leftsidepatal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
-}
-
 .leftsidepatal-btn {
   padding: 8px;
   border-radius: 6px;
@@ -440,510 +422,6 @@ app-right-sidebar,
   object-fit: contain;
   background: #000;
   border-radius: 4px;
-}
-
-/* ==== 右側 panel：樣式跟左側一致，只是位置在右邊 ==== */
-
-.right-panel {
-  @extend .panel-base;
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: clamp(400px, 32vw, 480px);
-  border-radius: 5px 0 0 5px;
-  font-size: 14px;
-  z-index: 10;
-  overflow: auto;
-}
-
-/* ============================
-   右側 Task Panel（規劃目標）
-   ============================ */
-
-.task-panel {
-  /* 讓規劃目標區有一點內縮感 */
-  padding: 2px;
-}
-
-.task-section {
-  margin-bottom: 16px;
-}
-
-.task-section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.task-section-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.task-section-body {
-  margin-top: 12px;
-}
-
-/* ============================
-   規劃目標 radio 列表
-   ============================ */
-
-.planning-radio-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.planning-radio-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-/* 隱藏原生 radio */
-.planning-radio-item input[type='radio'] {
-  display: none;
-}
-
-/* 自訂外框 */
-.custom-radio {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  display: inline-block;
-  position: relative;
-}
-
-/* 被選時加上內點 */
-.planning-radio-item input[type='radio']:checked + .custom-radio::after {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: #1ecb7b;
-  border-radius: 50%;
-  position: absolute;
-  top: 2px;
-  left: 2px;
-}
-
-/* radio 文字 */
-.label-text {
-  font-size: 14px;
-}
-
-/* 小小 debug 區塊 */
-
-.planning-debug {
-  margin-top: 6px;
-  font-size: 11px;
-  opacity: 0.7;
-}
-
-/* ============================
-   數字輸入框（UE 上限）
-   ============================ */
-
-.planning-inline-input {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.planning-inline-input .hint {
-  font-size: 12px;
-  opacity: 0.8;
-}
-
-.planning-inline-input input[type='number'] {
-  width: 80px;
-  padding: 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-
-/* ============================
-   「以整體/UE/觀測區域為主」詳細設定區
-   ============================ */
-
-.overall-planning-section {
-  margin-top: 16px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-}
-
-.overall-title {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-/* 通用表單樣式 */
-
-.form-row {
-  margin-top: 8px;
-}
-
-.form-label {
-  display: block;
-  font-size: 12px;
-  opacity: 0.8;
-  margin-bottom: 4px;
-}
-
-.form-field {
-  font-size: 13px;
-}
-
-.checkbox-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.small-btn {
-  margin-left: auto;
-  padding: 2px 8px;
-  font-size: 12px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: transparent;
-  color: #fff;
-  cursor: pointer;
-}
-
-.inline-input {
-  width: 60px;
-  margin-left: 4px;
-}
-
-.hint-text {
-  margin-left: 8px;
-  font-size: 11px;
-  opacity: 0.7;
-}
-
-/* ============================
-   5G TDD 基站參數設定 區塊
-   ============================ */
-
-.tdd-section {
-  margin-top: 16px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.tdd-section .form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.field-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.field-label {
-  width: 120px;
-  font-size: 12px;
-  opacity: 0.85;
-  flex-shrink: 0;
-}
-
-.field-line input[type='number'],
-.field-line select {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
-}
-
-.inline-input.small {
-  width: 70px;
-  flex: 0 0 auto;
-}
-
-.unit {
-  font-size: 12px;
-  opacity: 0.8;
-}
-
-.radio-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 12px;
-  font-size: 13px;
-}
-
-/* ============================
-   場域設定：外層 Accordion 樣式
-   ============================ */
-
-.field-accordion {
-  margin-top: 8px;
-}
-
-.field-accordion-item + .field-accordion-item {
-  margin-top: 4px;
-}
-
-.field-accordion-header {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  background: rgba(10, 36, 74, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.field-accordion-title {
-  flex: 1;
-  text-align: left;
-}
-
-.field-accordion-count {
-  min-width: 24px;
-  padding: 2px 6px;
-  margin-left: 8px;
-  border-radius: 999px;
-  background: #2456a8;
-  font-size: 11px;
-  text-align: center;
-}
-
-.field-accordion-chevron {
-  margin-left: 8px;
-  font-size: 12px;
-  transition: transform 0.15s ease-out;
-}
-
-.field-accordion-chevron.open {
-  transform: rotate(180deg);
-}
-
-.field-accordion-body {
-  padding: 10px 12px;
-  background: rgba(8, 20, 44, 0.95);
-  border-radius: 0 0 4px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top: none;
-}
-
-.field-accordion-placeholder {
-  margin: 0;
-  font-size: 12px;
-  opacity: 0.8;
-}
-
-.field-line input[type='number'],
-.field-line input[type='text'],
-.field-line select {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-size: 13px;
-}
-
-.basic-field-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.obstacle-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.obstacle-item {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(8, 20, 44, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-}
-
-.obstacle-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.icon-btn {
-  border: none;
-  background: transparent;
-  color: #fff;
-  cursor: pointer;
-  font-size: 14px;
-  padding: 0 4px;
-}
-
-.simple-item-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.simple-item {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(8, 20, 44, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-}
-
-.simple-item-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-/* ============================
-   衰減模型設定 modal
-   ============================ */
-
-.pathloss-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
-}
-
-.pathloss-modal {
-  width: 760px;
-  max-width: 95%;
-  background: rgba(15, 19, 35, 0.5);
-  border-radius: 5px;
-  overflow: hidden;
-  color: #ffffff;
-  font-size: 13px;
-  box-shadow: 0 3px 4px rgba(89, 89, 89, 0.45);
-}
-
-.pathloss-modal-title-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px;
-  background: var(--navbar-bg);
-  color: #fff;
-}
-
-.pathloss-modal-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.modal-close-btn {
-  border: none;
-  background: transparent;
-  color: #fff;
-  font-size: 16px;
-  cursor: pointer;
-  padding: 0 4px;
-}
-
-.pathloss-modal-header-row,
-.pathloss-modal-body-row {
-  display: grid;
-  grid-template-columns: 2.2fr 3.2fr;
-  align-items: stretch;
-}
-
-.pathloss-modal-header-row {
-  border-bottom: 1px solid #cddbe8;
-}
-
-.ph-col-name,
-.ph-col-formula {
-  padding: 10px 16px;
-  border-right: 1px solid #cddbe8;
-}
-
-.ph-col-formula {
-  border-right: none;
-}
-
-.pathloss-modal-header-row .ph-col-name,
-.pathloss-modal-header-row .ph-col-formula {
-  font-weight: 600;
-}
-
-.ph-inline-label {
-  margin-bottom: 6px;
-}
-
-.ph-select {
-  width: 100%;
-  padding: 4px 6px;
-  border-radius: 2px;
-  border: 1px solid #b0b8c5;
-  font-size: 13px;
-}
-
-.ph-col-formula {
-  display: flex;
-}
-
-.ph-formula-text {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  font-size: 14px;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 16px 10px;
-}
-
-.primary-btn {
-  padding: 4px 12px;
-  border-radius: 25px;
-  border: 1px solid #1ecb7b;
-  background: #1ecb7b;
-  color: #04101d;
-  font-size: 12px;
-  cursor: pointer;
 }
 
 /* -------------------- Modal -------------------- */
@@ -1009,7 +487,7 @@ app-right-sidebar,
   inset: 0;
 }
 
-/* StageB owner: full screen editor */
+/* Full-screen editor */
 .babylon-host.is-edit {
   position: absolute;
   inset: 0;
@@ -1119,7 +597,7 @@ app-right-sidebar,
   z-index: 2;
 }
 
-.stage-b-project-toolbar {
+.editor-project-toolbar {
   position: absolute;
   top: 16px;
   left: 50%;
@@ -1138,17 +616,6 @@ app-right-sidebar,
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
   backdrop-filter: blur(12px);
   pointer-events: auto;
-}
-
-.toolbar-project-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-align: center;
 }
 
 .toolbar-btn {
@@ -1223,10 +690,7 @@ app-right-sidebar,
   background: rgba(46,77,119,0.8);
 }
 
-
-
 .cta-confirm{
-
 }
 
 /* 確保這些樣式在你的 SCSS 中是啟用的 */
@@ -1364,217 +828,6 @@ app-right-sidebar,
 
 .kv-row.muted {
   opacity: 0.6;
-}
-
-/* 用途：統計資訊 2x2 圖表排版與卡片樣式（確保圖表區域可視且一致） */
-.stats-grid {
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.stats-card {
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 10px;
-  padding: 20px;
-  min-height: 260px;
-}
-
-.stats-na {
-  height: 260px;
-  display: grid;
-  place-items: center;
-  opacity: 0.6;
-}
-
-/* 用途：僅在 charts(統計資訊)頁面放大左側 panel 寬度至 600px */
-.left-panel.left-panel--charts {
-  flex: 0 0 600px !important;
-  width: 600px !important;
-  min-width: 600px !important;
-  max-width: 600px !important;
-}
-
-/* ===== [RIGHT_CLICK_MENU:STYLES] ===== */
-/* Purpose: Floating context menu on right-click */
-/* ========================================== */
-.floating-menu {
-  position: fixed;
-  background: rgba(20, 24, 36, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  z-index: 20000; /* 高於左右 sidebar / panel，避免被蓋住 */
-  min-width: 140px;
-  backdrop-filter: blur(8px);
-  overflow: hidden;
-
-  .menu-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 14px;
-    background: #1e2433;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    cursor: move;
-    user-select: none;
-    color: #fff;
-  }
-
-  .menu-title-block {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .menu-title {
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.2;
-  }
-
-  .menu-subtitle {
-    font-size: 11px;
-    color: #9fb3d8;
-    opacity: 0.85;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .menu-close-btn {
-    background: none;
-    border: none;
-    color: #fff;
-    cursor: pointer;
-    font-size: 16px;
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.15s ease;
-
-    &:hover {
-      color: #ff6b6b;
-    }
-  }
-  
-  .menu-actions {
-    .menu-item {
-      padding: 10px 20px;
-      cursor: pointer;
-      color: #fff;
-      font-size: 13px;
-      transition: background-color 0.15s ease;
-      user-select: none;
-      
-      &:hover {
-        background: rgba(128, 255, 232, 0.1);
-        color: fc.$fc-accent;
-      }
-      
-      &:active {
-        background: rgba(128, 255, 232, 0.18);
-      }
-      
-      &:not(:last-child) {
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      }
-    }
-  }
-
-  /* ===== [PROPERTIES_PANEL] ===== */
-  .properties-panel {
-    display: flex;
-    flex-direction: column;
-    min-width: 340px;
-    max-width: 420px;
-    max-height: 680px;
-    overflow: hidden;
-  }
-
-  .properties-content {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 14px 16px 16px;
-    overflow-y: auto;
-    max-height: calc(680px - 56px);
-  }
-
-  .property-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    > label {
-      color: fc.$fc-text-muted;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-    }
-  }
-
-  /* theme-shared.scss 以 [class*='row'] !important 強制底色，這裡需同樣用 !important 才蓋得過 */
-  .transform-row {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    background: transparent !important;
-    border: 0 !important;
-
-    > .axis-label {
-      flex: 0 0 auto;
-      padding-bottom: 8px;
-      color: fc.$fc-text-muted;
-      font-size: 12px;
-    }
-  }
-
-  .axis-input {
-    flex: 1 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    .axis-label {
-      color: rgba(255, 255, 255, 0.5);
-      font-size: 11px;
-      font-weight: 600;
-    }
-  }
-
-  .property-input {
-    @include fc.field;
-    @include fc.no-spin;
-    width: 100%;
-  }
-
-  .action-buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 2px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-  }
-
-  .confirm-btn {
-    @include fc.btn-primary;
-    min-width: 80px;
-  }
-
-  .cancel-btn {
-    @include fc.btn-outline;
-    min-width: 80px;
-  }
 }
 
 /* Plotly heatmap host (hidden, development use only) */

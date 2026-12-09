@@ -1,7 +1,7 @@
-<div class="planner-modal-card" [ngClass]="'type-' + mode" role="dialog" aria-modal="true">
+<div appPlannerDialogFrame class="planner-modal-card" [ngClass]="'type-' + mode" role="dialog" aria-modal="true">
   <!-- Header -->
   <div class="planner-modal-header">
-    <div class="title">{{ data.title }}</div>
+    <div class="title">{{ data.title | translate }}</div>
 
     <!-- 右上角關閉（符合你們 modal 常見模式） -->
     <button
@@ -16,17 +16,17 @@
 
   <!-- Body -->
   <div class="planner-modal-body">
-    <div class="message">{{ data.message }}</div>
+    <div class="message">{{ data.message | translate }}</div>
   </div>
 
   <!-- Footer -->
   <div class="planner-modal-footer">
     <button *ngIf="isQuestionMode" class="danger-btn" type="button" (click)="close(false)">
-      {{ data.cancelText || 'Cancel' }}
+      {{ (data.cancelText || 'Cancel') | translate }}
     </button>
 
     <button class="view-btn" type="button" (click)="close(true)">
-      {{ data.confirmText || 'OK' }}
+      {{ (data.confirmText || 'OK') | translate }}
     </button>
   </div>
 </div>

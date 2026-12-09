@@ -1,32 +1,44 @@
-import { Injectable } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { inject, Injectable, signal } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
+import type { UiText } from '../utils/ui-text';
 
 @Injectable({
   providedIn: 'root'
 })
 export class TranslationService {
-  private defaultLang: 'zh' | 'en' = 'zh';
+  private readonly document = inject(DOCUMENT);
+  private readonly language = signal<'zh' | 'en'>('zh');
 
   constructor(private translate: TranslateService) {
-    const savedLang = (localStorage.getItem('lang') as 'zh' | 'en') || this.defaultLang;
+    this.translate.onLangChange.subscribe(({ lang }) => {
+      this.language.set(lang === 'en' ? 'en' : 'zh');
+      this.document.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant';
+      this.document.title = this.translate.instant('app.title');
+      localStorage.setItem('lang', lang);
+    });
+  }
 
-    this.translate.setDefaultLang(this.defaultLang);
-    this.translate.use(savedLang);
+  initialize() {
+    const lang = localStorage.getItem('lang') === 'en' ? 'en' : 'zh';
+    return firstValueFrom(this.translate.use(lang));
   }
 
   /** 取得目前語言 */
   get currentLang(): 'zh' | 'en' {
-    return this.translate.currentLang as 'zh' | 'en';
+    return this.language();
   }
 
   /** 切換語言並記錄在 localStorage */
   switchLang(lang: 'zh' | 'en') {
     this.translate.use(lang);
-    localStorage.setItem('lang', lang);
   }
 
   /** 取得翻譯文字（程式中使用） */
-  instant(key: string): string {
-    return this.translate.instant(key);
-  }
+  readonly instant: UiText = (key, params) => {
+    // Register the locale when a computed chart or results view formats a message.
+    this.language();
+    return this.translate.instant(key, params);
+  };
 }

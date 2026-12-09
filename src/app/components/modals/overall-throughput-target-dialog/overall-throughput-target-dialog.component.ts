@@ -36,7 +36,7 @@ export class OverallThroughputTargetDialogComponent {
   opOptions: Op[] = ['>=', '<='];
   ulDlOptions: UlDl[] = ['UL', 'DL'];
 
-  rows = new FormArray<FormGroup>([]);
+  rows = new FormArray<ReturnType<OverallThroughputTargetDialogComponent['createRow']>>([]);
 
   constructor() {
     if (this.data?.title) {
@@ -71,7 +71,7 @@ export class OverallThroughputTargetDialogComponent {
 
   }
 
-  private createRow(r?: Partial<OverallThroughputRow>): FormGroup {
+  private createRow(r?: Partial<OverallThroughputRow>) {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
       ulDl: new FormControl<UlDl>((r?.ulDl ?? 'UL' as const), { nonNullable: true }),

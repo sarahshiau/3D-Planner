@@ -46,6 +46,12 @@ export class ProjectDraftService {
     return data;
   }
 
+  consumeGisLaunch(): { meta: any; committed: CommittedMapData | null; history: any } {
+    const launch = { meta: this.projectMeta, committed: this.committedMap, history: this.historyDetailDraft };
+    this.clearPendingLaunch();
+    return launch;
+  }
+
   /**
    * 取得專案名稱
    * @returns 專案名稱，若未設定則返回預設值
@@ -64,9 +70,14 @@ export class ProjectDraftService {
     }
   }
 
-  clear(): void {
+  clearPendingLaunch(): void {
     this.committedMap = null;
     this.historyDetailDraft = null;
+    this.projectMeta = null;
+  }
+
+  clear(): void {
+    this.clearPendingLaunch();
     this.projectName = '工業技術研究院 中興院區';
   }
 }

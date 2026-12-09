@@ -1,8 +1,8 @@
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay pathloss-form" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card modal-card--narrow" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
 
     <div class="modal-header">
-      <div class="modal-title">編輯自訂無線衰減模型</div>
+      <div class="modal-title">{{ '編輯自訂無線衰減模型' | translate }}</div>
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
@@ -10,27 +10,27 @@
       <div class="formula-block">
         <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + floorPenetrationLoss - 28</div>
         <div class="formula-note">
-          f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2
+          {{ 'f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2' | translate }}
         </div>
       </div>
 
       <div class="form-grid">
         <div class="form-row">
-          <div class="label-cell">模型名稱</div>
+          <div class="label-cell">{{ '模型名稱' | translate }}</div>
           <div class="field-cell">
             <input class="text-input" type="text" [(ngModel)]="draft.name" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">距離功率損耗係數</div>
+          <div class="label-cell">{{ '距離功率損耗係數' | translate }}</div>
           <div class="field-cell">
             <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.distancePowerLoss" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">場域耗損係數</div>
+          <div class="label-cell">{{ '場域耗損係數' | translate }}</div>
           <div class="field-cell">
             <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.floorPenetrationLoss" />
           </div>
@@ -38,9 +38,9 @@
 
         <div class="form-row">
           <div class="label-cell">
-            模型檔案
+            {{ '模型檔案' | translate }}
             <a class="link-btn" href="javascript:void(0)" (click)="downloadTemplate()">
-              (範例檔案下載)
+              {{ '(範例檔案下載)' | translate }}
             </a>
           </div>
 
@@ -54,11 +54,11 @@
             />
 
             <button class="view-btn" type="button" (click)="fileInput.click()">
-              更換檔案
+              {{ '更換檔案' | translate }}
             </button>
 
             <span class="file-name">
-              {{ selectedFileName || '未選擇檔案' }}
+              {{  selectedFileName || ('未選擇檔案' | translate)  }}
             </span>
           </div>
         </div>
@@ -66,8 +66,8 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">確定</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
+      <button class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
 
   </div>

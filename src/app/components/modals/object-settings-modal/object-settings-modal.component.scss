@@ -1,8 +1,16 @@
-@use '../settings-modal-base';
 @use '../../../../styles/form-controls' as fc;
 
 .modal-card {
   width: 520px;
+}
+
+.obstacle-dimensions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+
+  label { display: grid; gap: 6px; }
+  input.text-input { width: 100%; min-width: 0; box-sizing: border-box; }
 }
 
 .color-trigger {

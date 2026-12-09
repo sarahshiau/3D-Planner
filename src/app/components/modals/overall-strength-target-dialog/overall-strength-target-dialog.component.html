@@ -1,36 +1,40 @@
-<div class="dt-modal-card">
-  <div class="dt-modal-header">
-    <div class="dt-modal-title">{{ title }}</div>
-    <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
-  </div>
+<app-planning-goal-dialog
+  [dialogTitle]="title"
+  (cancelled)="onCancel()"
+  (confirmed)="onConfirm()">
 
   <div class="dt-modal-body">
     <div class="dt-toolbar">
-      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">新增</button>
+      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">{{ '新增' | translate }}</button>
     </div>
 
     <div class="dt-grid-head">
-      <div>目標面積比(%)</div>
-      <div>條件</div>
-      <div>訊號強度(dBm)</div>
+      <div>{{ '目標面積比(%)' | translate }}</div>
+      <div>{{ '條件' | translate }}</div>
+      <div>{{ '訊號強度(dBm)' | translate }}</div>
       <div></div>
     </div>
 
     <div class="dt-grid-row" *ngFor="let fg of rows.controls; let i = index">
-      <input class="dt-input" type="number" [formControl]="fg.controls.areaPct" />
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '目標面積比(%)' | translate }}</span>
+        <input class="dt-input" type="number" [formControl]="fg.controls.areaPct" />
+      </label>
 
-      <select class="dt-select" [formControl]="fg.controls.op">
-        <option *ngFor="let op of opOptions" [value]="op">{{ op }}</option>
-      </select>
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '條件' | translate }}</span>
+        <select class="dt-select" [formControl]="fg.controls.op">
+          <option *ngFor="let op of opOptions" [value]="op">{{ op }}</option>
+        </select>
+      </label>
 
-      <input class="dt-input" type="number" [formControl]="fg.controls.strengthDbm" />
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '訊號強度(dBm)' | translate }}</span>
+        <input class="dt-input" type="number" [formControl]="fg.controls.strengthDbm" />
+      </label>
 
-      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
+      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">{{ '刪除' | translate }}</button>
     </div>
   </div>
 
-  <div class="dt-modal-footer">
-    <button type="button" class="dt-btn" (click)="onCancel()">取消</button>
-    <button type="button" class="dt-btn dt-btn-primary" (click)="onConfirm()">確定</button>
-  </div>
-</div>
+</app-planning-goal-dialog>

@@ -1,11 +1,9 @@
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { FormArray, FormControl, FormGroup } from '@angular/forms';
 
 @Component({
   selector: 'app-overall-area-planning-dialog',
   templateUrl: './overall-area-planning-dialog.component.html',
-  styleUrls: ['./overall-area-planning-dialog.component.scss'],
 })
 export class OverallAreaPlanningDialogComponent {
   private dialogRef = inject<MatDialogRef<OverallAreaPlanningDialogComponent>>(MatDialogRef);

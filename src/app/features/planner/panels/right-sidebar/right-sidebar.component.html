@@ -1,0 +1,650 @@
+<ng-container *ngIf="viewMode() === 'edit'; else resultTpl">
+  <ng-container *ngIf="editPanel as panel">
+    <div
+      *ngIf="active as panelType"
+      class="right-panel"
+      (mouseenter)="overlayPanelPointerEnter.emit()">
+      <ng-container *ngTemplateOutlet="panel; context: { $implicit: panelType }"></ng-container>
+    </div>
+  </ng-container>
+
+  <div class="rs rs--result-rail planner-rail planner-rail--right">
+    <div class="rs-icons">
+      <button
+        class="rs-icon-btn planner-rail__btn"
+        *ngFor="let btn of buttons"
+        [class.active]="active === btn.id"
+        (click)="select(btn.id)"
+        [title]="btn.title | translate"
+      >
+        <img [src]="btn.icon" [alt]="btn.title | translate" />
+        <span class="rs-icon-label planner-rail__label">{{ btn.title | translate }}</span>
+      </button>
+    </div>
+  </div>
+</ng-container>
+
+<ng-template #resultTpl>
+  <div class="rs-result-shell">
+    <div
+      class="rs-result-panel"
+      *ngIf="activeResult() as rid"
+      (mouseenter)="overlayPanelPointerEnter.emit()">
+      <div class="rs-panel-header">
+        <div class="rs-panel-title" style="flex: 1; text-align: center;">{{ getResultPanelTitle(rid) | translate }}</div>
+        <button class="rs-panel-close" type="button" (click)="closeResultPanel()">×</button>
+      </div>
+      <div class="rs-panel-body" [ngSwitch]="rid">
+        <ng-container *ngSwitchCase="'result'">
+        <div class="full-layout" *ngIf="!data.isSimulationModeEffective()">
+          <ng-container *ngIf="data.resultPanelVm as vm">
+            <div class="result-header">
+              <div class="filter-capsule">
+                <button (click)="currentFilter.set('all')" [class.active]="currentFilter() === 'all'">
+                  {{ '全部 (' | translate }}{{ data.resultPanelVm.counts.all }})
+                </button>
+                <button (click)="currentFilter.set('failed')" [class.active]="currentFilter() === 'failed'">
+                  {{ '未達標 (' | translate }}{{ data.resultPanelVm.counts.failed }})
+                </button>
+                <button (click)="currentFilter.set('passed')" [class.active]="currentFilter() === 'passed'">
+                  {{ '達標 (' | translate }}{{ data.resultPanelVm.counts.passed }})
+                </button>
+              </div>
+            </div>
+
+            <div class="result-scroll-area">
+              <ng-container *ngIf="data.resultPanelVm.groups.length > 0; else resultEmptyState">
+                <div class="signal-quality-group" *ngFor="let group of data.resultPanelVm.groups">
+                  <div class="bs-group-title">{{ group.title | translate }}</div>
+
+                  <div class="group-content">
+                    <div
+                      class="bs-card"
+                      *ngFor="let card of group.cards"
+                      [ngClass]="{
+                        'fail': card.status === 'failed',
+                        'pass': card.status === 'passed',
+                        'unknown': card.status === 'unknown'
+                      }">
+                      <div class="card-content">
+                        <div class="card-header-row">
+                          <span class="target-title">{{ '設定目標' | translate }} {{ card.order }}：{{ card.targetText | translate }}</span>
+                        </div>
+                        <div class="divider"></div>
+                        <div class="status-data-row">
+                          <span
+                            class="status-badge"
+                            [ngClass]="{
+                              'fail': card.status === 'failed',
+                              'pass': card.status === 'passed',
+                              'unknown': card.status === 'unknown'
+                            }">{{ card.statusText | translate }}</span>
+                          <div class="data-text">
+                            {{ card.messagePrefix | translate }} <span class="highlight-value">{{ card.actualValueText }}</span> {{ card.messageSuffix | translate }}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </ng-container>
+
+              <ng-template #resultEmptyState>
+                <div class="empty-state">{{ (data.resultPanelVm.emptyText || '尚未設定規劃目標') | translate }}</div>
+              </ng-template>
+            </div>
+          </ng-container>
+
+          <div class="pagination-footer">
+            <button [disabled]="true">〈</button>
+            <span class="page-num">1 / 1</span>
+            <button [disabled]="true">〉</button>
+          </div>
+        </div>
+        </ng-container>
+
+        <div *ngSwitchCase="'analysis'" class="full-layout">
+
+          <!-- 射線追蹤運算：射線分析 -->
+          <ng-container *ngIf="isRayTracingAnalysis(); else deepAnalysisTpl">
+            <div class="scroll-content analysis-scroll-content ray-analysis-scroll">
+              <div class="ray-analysis-table-wrap" *ngIf="data.rayPathRows().length > 0; else rayAnalysisEmpty">
+                <table class="ray-analysis-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>{{ '發射端' | translate }}</th>
+                      <th>{{ '接收端' | translate }}</th>
+                      <th>{{ '反射次數' | translate }}</th>
+                      <th>{{ '延遲 (ns)' | translate }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let row of data.rayPathRows()">
+                      <td>{{ row.index }}</td>
+                      <td>{{ row.tx }}</td>
+                      <td>{{ row.rx }}</td>
+                      <td>{{ row.reflectionCount }}</td>
+                      <td>{{ data.formatRayDelayNs(row.delayNs) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <ng-template #rayAnalysisEmpty>
+                <div class="empty-state">{{ '尚無射線路徑資料' | translate }}</div>
+              </ng-template>
+
+              <div class="ray-channel-charts">
+                <div class="ray-chart-card" *ngIf="rayCharts().cir as cir; else cirEmpty">
+                  <div
+                    echarts
+                    class="ray-chart-host"
+                    [options]="cir"
+                    [autoResize]="true">
+                  </div>
+                </div>
+                <ng-template #cirEmpty>
+                  <div class="ray-chart-card ray-chart-card--empty">
+                    <div class="ray-chart-placeholder">{{ '時域延遲響應 (CIR) 資料尚未提供' | translate }}</div>
+                  </div>
+                </ng-template>
+
+                <div class="ray-chart-card" *ngIf="rayCharts().cfr as cfr; else cfrEmpty">
+                  <div
+                    echarts
+                    class="ray-chart-host"
+                    [options]="cfr"
+                    [autoResize]="true">
+                  </div>
+                </div>
+                <ng-template #cfrEmpty>
+                  <div class="ray-chart-card ray-chart-card--empty">
+                    <div class="ray-chart-placeholder">{{ '頻域頻率響應 (CFR) 資料尚未提供' | translate }}</div>
+                  </div>
+                </ng-template>
+              </div>
+            </div>
+          </ng-container>
+
+          <ng-template #deepAnalysisTpl>
+          <div class="result-header">
+            <div class="filter-capsule analysis-capsule" role="tablist" [attr.aria-label]="'深入分析切換' | translate">
+              <button
+                class="capsule-btn"
+                [class.active]="activeAnalysisItem() === 'field'"
+                (click)="onAnalysisItemClick('field')">
+                {{ '場域分析' | translate }}
+              </button>
+
+              <button
+                class="capsule-btn"
+                [class.active]="activeAnalysisItem() === 'bs'"
+                (click)="onAnalysisItemClick('bs')">
+                {{ '基站分析' | translate }}
+              </button>
+
+              <button
+                class="capsule-btn"
+                [class.active]="activeAnalysisItem() === 'ue'"
+                (click)="onAnalysisItemClick('ue')">
+                {{ '終端分析' | translate }}
+              </button>
+
+              <button
+                class="capsule-btn"
+                [class.active]="activeAnalysisItem() === 'stats'"
+                (click)="onAnalysisItemClick('stats')">
+                {{ '統計資訊' | translate }}
+              </button>
+
+              <button
+                class="capsule-btn"
+                [class.active]="activeAnalysisItem() === 'observe'"
+                (click)="onAnalysisItemClick('observe')">
+                {{ '觀測區域分析' | translate }}
+              </button>
+            </div>
+          </div>
+
+          <ng-container [ngSwitch]="activeAnalysisItem()">
+
+            <!-- field -->
+            <div *ngSwitchCase="'field'" class="analysis-tab">
+              <div class="scroll-content analysis-scroll-content">
+                <ng-container *ngIf="data.hasFieldAnalysisData(); else fieldAnalysisEmptyState">
+
+                  <div
+                    class="info-card-container"
+                    *ngFor="let card of data.fieldSummaryCards()">
+                    <div class="card-header">
+                      <span>{{ card.title }}</span>
+                    </div>
+
+                    <div class="info-list">
+                      <div class="info-item" *ngFor="let item of card.items">
+                        <span class="label">{{ item.label | translate }}</span>
+                        <span class="value">{{ item.value }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    class="info-card-container"
+                    *ngFor="let card of data.fieldDetailCards()">
+                    <div class="card-header detail-card-header">
+                      <span class="detail-card-accent" aria-hidden="true"></span>
+                      <span>{{ card.title }}</span>
+                    </div>
+
+                    <div class="info-list">
+                      <div class="info-item" *ngFor="let item of card.items">
+                        <span class="label">{{ item.label | translate }}</span>
+                        <span class="value">{{ item.value }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                </ng-container>
+
+                <ng-template #fieldAnalysisEmptyState>
+                  <div class="empty-state">
+                    {{ fieldAnalysisEmptyText | translate }}
+                  </div>
+                </ng-template>
+              </div>
+            </div>
+
+            <!-- bs -->
+            <div *ngSwitchCase="'bs'" class="analysis-tab">
+              <div class="scroll-content analysis-scroll-content">
+                <ng-container *ngIf="data.hasBsAnalysisData(); else bsAnalysisEmptyState">
+
+                  <div
+                    class="info-card-container"
+                    *ngFor="let card of data.bsSummaryCards()">
+                    <div class="card-header">
+                      <span>{{ card.title }}</span>
+                    </div>
+
+                    <div class="info-list">
+                      <div class="info-item" *ngFor="let item of card.items">
+                        <span class="label">{{ item.label | translate }}</span>
+                        <span class="value">{{ item.value }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    class="info-card-container"
+                    *ngFor="let card of data.bsDetailCards()">
+                    <div class="card-header detail-card-header">
+                      <span class="detail-card-accent" aria-hidden="true"></span>
+                      <span>{{ card.title }}</span>
+                    </div>
+
+                    <div class="info-list">
+                      <div class="info-item" *ngFor="let item of card.items">
+                        <span class="label">{{ item.label | translate }}</span>
+                        <span class="value">{{ item.value }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                </ng-container>
+
+                <ng-template #bsAnalysisEmptyState>
+                  <div class="empty-state">{{ '尚無基站分析資料' | translate }}</div>
+                </ng-template>
+              </div>
+            </div>
+
+            <!-- ue -->
+            <div *ngSwitchCase="'ue'" class="analysis-tab">
+              <div class="scroll-content analysis-scroll-content">
+                <ng-container *ngIf="data.hasUe(); else ueNotConfiguredState">
+                  <ng-container *ngIf="data.hasUeAnalysisData(); else ueAnalysisEmptyState">
+
+                    <div
+                      class="info-card-container"
+                      *ngFor="let card of data.ueAnalysisCards()"
+                      [class.summary-card]="card.accent">
+                      <div class="card-header detail-card-header">
+                        <span class="detail-card-accent" *ngIf="card.accent" aria-hidden="true"></span>
+                        <span>{{ card.title }}</span>
+                      </div>
+                      <div class="info-list">
+                        <div class="info-item" *ngFor="let item of card.items">
+                          <span class="label">{{ item.label | translate }}</span>
+                          <span class="value">{{ item.value }}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                  </ng-container>
+
+                  <ng-template #ueAnalysisEmptyState>
+                    <div class="empty-state">{{ '尚無終端分析資料' | translate }}</div>
+                  </ng-template>
+                </ng-container>
+
+                <ng-template #ueNotConfiguredState>
+                  <div class="empty-state">{{ '尚未設置終端' | translate }}</div>
+                </ng-template>
+              </div>
+            </div>
+
+            <!-- stats -->
+            <div *ngSwitchCase="'stats'" class="analysis-tab">
+              <div class="scroll-content analysis-scroll-content">
+
+                <div class="filter-capsule stats-capsule" role="tablist" [attr.aria-label]="'統計類型切換' | translate">
+                  <button
+                    class="capsule-btn"
+                    [class.active]="statsMetric() === 'modulation'"
+                    (click)="statsMetric.set('modulation')">
+                    {{ '調變統計' | translate }}
+                  </button>
+
+	                  <button
+	                    class="capsule-btn"
+	                    [class.active]="statsMetric() === 'sinr'"
+	                    (click)="statsMetric.set('sinr')">
+	                    {{ '訊號強度統計' | translate }}
+	                  </button>
+                </div>
+
+                <div class="info-card-container">
+                  <div class="card-header detail-card-header">
+                    <span class="detail-card-accent" aria-hidden="true"></span>
+                    <span>{{ '場域分析' | translate }}</span>
+                  </div>
+
+                  <app-result-stats-charts
+                    group="field"
+                    [metric]="statsMetric()"
+                    [source]="statsSource()"
+                    [text]="fieldStatsText()">
+                  </app-result-stats-charts>
+                </div>
+
+	                <div
+	                  class="info-card-container"
+	                  *ngIf="statsHasUe()">
+                  <div class="card-header detail-card-header">
+                    <span class="detail-card-accent" aria-hidden="true"></span>
+                    <span>{{ '終端分析' | translate }}</span>
+                  </div>
+
+                  <app-result-stats-charts
+                    group="ue"
+                    [metric]="statsMetric()"
+                    [source]="statsSource()"
+                    [text]="ueStatsText()">
+                  </app-result-stats-charts>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- observe：觀測區域分析（summary 在上、detail 在下，與場域分析一致） -->
+            <div *ngSwitchCase="'observe'" class="analysis-tab">
+              <div class="scroll-content analysis-scroll-content">
+                <ng-container *ngIf="data.observeHasSubfields(); else observeNoSubfieldsState">
+
+                  <div class="observe-analysis-section">
+                    <!-- <div
+                      class="info-card-container observe-summary-card"
+                      *ngIf="data.observationAreaSummaryLine() as sumLine">
+                      <div class="card-header">
+                        <span>觀測區域分析</span>
+                      </div>
+                      <div class="info-list">
+                        <div class="info-item">
+                          <span class="label">摘要</span>
+                          <span class="value">{{ sumLine }}</span>
+                        </div>
+                      </div>
+                      <div class="observe-section-hint observe-section-hint--in-card"
+                        *ngIf="data.observationAreaSectionHint() as obsHint">
+                        {{ obsHint | translate }}
+                      </div>
+                    </div> -->
+
+                    <div
+                      class="info-card-container observe-detail-card"
+                      [ngClass]="card.cardClass"
+                      *ngFor="let card of data.subfieldObservationCards()">
+                      <div class="card-header detail-card-header observe-card-header">
+                        <span class="detail-card-accent" aria-hidden="true"></span>
+                        <span class="observe-card-title">{{ card.title }}</span>
+                        <!-- <span
+                          class="observe-status-badge"
+                          [ngClass]="card.badgeClass"
+                          [attr.data-status]="card.status">{{ card.statusLabel }}</span> -->
+                      </div>
+
+                      <div class="info-list">
+                        <div class="info-item" *ngFor="let item of card.items">
+                          <span class="label">{{ item.label | translate }}</span>
+                          <span class="value">{{ item.value }}</span>
+                        </div>
+                      </div>
+
+                      <div class="observe-card-footer-hint" *ngIf="card.emptyHint as hint">
+                        {{ hint | translate }}
+                      </div>
+                    </div>
+                  </div>
+
+                </ng-container>
+
+                <ng-template #observeNoSubfieldsState>
+                  <div class="empty-state">{{ '尚未建立觀測區域' | translate }}</div>
+                </ng-template>
+              </div>
+            </div>
+
+          </ng-container>
+          </ng-template>
+        </div>
+
+        <div *ngSwitchCase="'setting'" class="setting-layout">
+          <div class="setting-group">
+            <div class="group-header">
+              <i class="info-icon">i</i>
+              <span>{{ '場域設定資訊' | translate }}</span>
+            </div>
+            <div class="info-list">
+              <div class="info-item" *ngFor="let item of data.settingSummaryVm().items">
+                <span class="label">{{ item.label | translate }}</span>
+                <span class="value" [class.multiline]="item.multiline">{{ item.value }}</span>
+              </div>
+
+              <div class="sub-group" *ngIf="data.settingPathLossSectionVm().entries.length > 0">
+                <div class="info-item no-bg">
+                  <span class="label">{{ data.settingPathLossSectionVm().title | translate }}</span>
+                </div>
+                <div
+                  class="formula-card"
+                  *ngFor="let entry of data.settingPathLossSectionVm().entries">
+                  <div class="info-item no-bg">
+                    <span class="label">{{ entry.protocolLabel }}{{ '模型名稱' | translate }}</span>
+                    <span class="value">{{ entry.modelName }}</span>
+                  </div>
+                  <div class="info-item no-bg">
+                    <span class="label">{{ entry.protocolLabel }}{{ '模型公式' | translate }}</span>
+                    <span class="value formula-text">L<sub>total</sub> = 20 log<sub>10</sub> f + {{ entry.distanceTerm }} log<sub>10</sub> d + {{ entry.floorTerm }} - 28</span>
+                  </div>
+                </div>
+              </div>
+
+              <ng-container *ngIf="!data.isSimulationModeEffective()">
+                <ng-container *ngIf="data.settingPlanningGoals().length > 0; else noPlanningGoal">
+                  <div
+                    class="goal-card"
+                    *ngFor="let goal of data.settingPlanningGoals()"
+                    [ngClass]="goal.status">
+                    <div class="goal-card-head">
+                      <span class="label">{{ '規劃目標' | translate }}</span>
+                      <span class="goal-status" [ngClass]="goal.status">{{ goal.statusText | translate }}</span>
+                    </div>
+                    <div class="goal-title">{{ goal.title | translate }}</div>
+                    <div class="info-item">
+                      <span class="label">{{ '設定條件' | translate }}</span>
+                      <span class="value">{{ goal.condition | translate }}</span>
+                    </div>
+                    <div class="info-item">
+                      <span class="label">{{ '規劃結果' | translate }}</span>
+                      <span class="value">{{ goal.result | translate }}</span>
+                    </div>
+                  </div>
+                </ng-container>
+                <ng-template #noPlanningGoal>
+                  <div class="info-item">
+                    <span class="label">{{ '規劃目標' | translate }}</span>
+                    <span class="value">{{ '尚未設定規劃目標' | translate }}</span>
+                  </div>
+                </ng-template>
+              </ng-container>
+            </div>
+          </div>
+
+          <div class="setting-group mt-20">
+            <div class="group-header">
+              <i class="info-icon">i</i>
+              <span>{{ data.settingBsApVm().title | translate }}</span>
+            </div>
+            <div class="info-list">
+              <div class="info-item" *ngFor="let item of data.settingBsApVm().items">
+                <span class="label">{{ item.label | translate }}</span>
+                <span class="value">{{ item.value }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div *ngSwitchCase="'object'" class="full-layout">
+          <div class="result-header object-panel-header">
+            <div class="object-segment-tabs">
+              <button
+                type="button"
+                class="object-segment-btn"
+                (click)="objectSourceMode.set('existing')"
+                [class.active]="objectSourceMode() === 'existing'">
+                {{ '既有元件' | translate }}
+              </button>
+              <button
+                type="button"
+                class="object-segment-btn"
+                (click)="objectSourceMode.set('planned')"
+                [class.active]="objectSourceMode() === 'planned'">
+                {{ '建議規劃元件' | translate }}
+              </button>
+            </div>
+            <div class="object-segment-tabs">
+              <button
+                type="button"
+                class="object-segment-btn"
+                (click)="activeObjectTab.set('bs')"
+                [class.active]="activeObjectTab() === 'bs'">
+                {{ '基站' | translate }}
+              </button>
+              <button
+                type="button"
+                class="object-segment-btn"
+                (click)="activeObjectTab.set('ris')"
+                [class.active]="activeObjectTab() === 'ris'">
+                RIS
+              </button>
+            </div>
+          </div>
+
+          <div class="scroll-content">
+            <ng-container *ngIf="shouldShowObjectSummaryCard()">
+              <div class="info-card-container summary-card" *ngIf="currentObjectSummaryVm() as summary">
+                <div class="card-header">{{ summary.title | translate }}</div>
+                <div class="info-list">
+                  <div class="info-item" *ngFor="let item of summary.items">
+                    <span class="label">{{ item.label | translate }}</span>
+                    <span class="value">{{ item.value }}</span>
+                  </div>
+                </div>
+              </div>
+            </ng-container>
+
+            <div
+              class="object-protocol-hint"
+              *ngIf="data.isSimulationModeEffective() && objectSourceMode() === 'existing' && activeObjectTab() === 'bs'">
+              {{ '目前顯示：' | translate }}{{ (resultProtocolSignal() === 'Wi-Fi' ? 'Wi-Fi 無線基地台（AP）' : '5G 基站') | translate }}
+            </div>
+
+            <div class="object-card-list">
+              <ng-container *ngIf="currentObjectCards().length > 0; else objectEmptyState">
+                <div
+                  class="object-card detail-card"
+                  *ngFor="let card of currentObjectCards()"
+                  [class.active]="card.withAccent"
+                  [class.with-accent]="card.withAccent"
+                  [class.is-clickable]="!!card.selectPayload"
+                  [class.selected]="selectedObjectCardKey === card.cardKey"
+                  tabindex="0"
+                  role="button"
+                  (click)="onObjectCardClick(card)"
+                  (keydown.enter)="onObjectCardClick(card)"
+                  (keydown.space)="onObjectCardClick(card); $event.preventDefault()"
+                >
+                  <div class="detail-card-header">
+                    <span class="detail-card-accent" aria-hidden="true"></span>
+                    <span>{{ card.title }}</span>
+                  </div>
+                  <div class="info-list no-bg">
+                    <div class="info-item" *ngFor="let item of card.items">
+                      <span class="label">{{ item.label | translate }}</span>
+                      <span class="value">{{ item.value }}</span>
+                    </div>
+                  </div>
+                </div>
+              </ng-container>
+
+              <ng-template #objectEmptyState>
+                <div class="empty-state">
+                  {{ currentObjectEmptyText() | translate }}
+                </div>
+              </ng-template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rs rs--result-rail planner-rail planner-rail--right">
+      <div class="rs-icons">
+        <button
+          class="rs-icon-btn planner-rail__btn"
+          *ngFor="let btn of visibleResultButtons()"
+          [class.active]="activeResult() === btn.id"
+          (click)="selectResult(btn.id)"
+          [title]="btn.title | translate"
+        >
+          <img [src]="btn.icon" [alt]="btn.title | translate" />
+          <span class="rs-icon-label planner-rail__label">{{ btn.title | translate }}</span>
+        </button>
+
+        <button
+          class="rs-icon-btn planner-rail__btn rs-report-btn"
+          type="button"
+          [class.is-busy]="reportGenerating"
+          [disabled]="reportGenerating"
+          (click)="onDownloadReportClick()"
+          [title]="(reportGenerating ? '報告產生中，請稍候' : '下載 PDF 報告') | translate"
+        >
+          <img src="assets/icons/report-download.svg" [alt]="'下載報告' | translate" />
+          <span class="rs-icon-label planner-rail__label">
+            {{ (reportGenerating ? (reportProgressText || '產生中') : '下載報告') | translate }}
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+</ng-template>

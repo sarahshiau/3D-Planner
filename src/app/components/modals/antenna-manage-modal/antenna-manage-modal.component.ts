@@ -1,18 +1,12 @@
-import { Component, EventEmitter, Output, Input, OnInit } from '@angular/core';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Output, Input, OnInit } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { AntennaRow as AntennaRowModel } from '../../../models/antenna/antenna.ui.model';
-import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
-import { AntennaAddConfirmPayload } from '../antenna-add-modal/antenna-add-modal.component';
-import { AntennaEditConfirmPayload } from '../antenna-edit-modal/antenna-edit-modal.component';
+import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
+import { resolveAntennaTypeLabel } from '../../../models/existing-bs-settings.helper';
+import type { AntennaUpsertDraft, AntennaEditConfirmPayload } from '../../../models/antenna/antenna.draft';
+import type { AntennaAddConfirmPayload } from '../antenna-add-modal/antenna-add-modal.component';
 import { AlertService } from 'src/app/services/alert.service';
 import { AuthService } from 'src/app/services/auth.service';
-export type AntennaRow = Omit<AntennaRowModel, 'id' | 'property'> & {
-  id?: number;
-  property?: string;
-  __uiStatus?: 'ready' | 'uploading' | 'error';
-  __uiKey?: string;
-  __uiError?: string;
-};
 import { AntennaService, AntennaUploadDomainError } from '../../../services/antenna.service';
 
 type PresetType = 'system' | 'custom' ;
@@ -23,23 +17,24 @@ type PresetType = 'system' | 'custom' ;
   styleUrls: ['./antenna-manage-modal.component.scss'],
 })
 export class AntennaManageModalComponent implements OnInit {
+  private readonly language = inject(TranslationService);
   @Input() zIndexBase = 3000;
   @Output() close = new EventEmitter<void>();
 
   preset: 'system'| 'custom' = 'system';
 
-  systemRows: AntennaRow[] = [];
-  customRows: AntennaRow[] = [];
+  systemRows: AntennaListRow[] = [];
+  customRows: AntennaListRow[] = [];
   page = 1;
   pageSize = 8;
 
   patternOpen = false;
-  patternAntenna: AntennaRow | null = null;
+  patternAntenna: AntennaListRow | null = null;
   patternModalKey = 0;
 
   // 編輯 modal 狀態
   editOpen = false;
-  editTarget: AntennaRow | null = null;
+  editTarget: AntennaListRow | null = null;
   editTargetPatternFileName = '';
   
   addOpen = false;
@@ -51,7 +46,7 @@ export class AntennaManageModalComponent implements OnInit {
   return this.preset === 'custom';
   }
 
-  get currentRowsAll(): AntennaRow[] {
+  get currentRowsAll(): AntennaListRow[] {
     return this.isCustom ? this.customRows : this.systemRows;
   }
 
@@ -59,7 +54,7 @@ export class AntennaManageModalComponent implements OnInit {
     return Math.max(1, Math.ceil(this.currentRowsAll.length / this.pageSize));
   }
 
-  get currentRows(): AntennaRow[] {
+  get currentRows(): AntennaListRow[] {
     const start = (this.page - 1) * this.pageSize;
     return this.currentRowsAll.slice(start, start + this.pageSize);
   }
@@ -81,7 +76,7 @@ export class AntennaManageModalComponent implements OnInit {
     this.antennaService.getAntennas().subscribe({
       next: (list) => {
         const rows = (list ?? []).map((item: any) => {
-          const row: AntennaRow = {
+          const row: AntennaListRow = {
             id: item.id,
             name: item.name,
             type: item.type,
@@ -108,14 +103,14 @@ export class AntennaManageModalComponent implements OnInit {
     });
   }
 
-  private buildPendingRowFromDraft(draft: any): AntennaRow {
+  private buildPendingRowFromDraft(draft: any): AntennaListRow {
     const freqStart = draft.freqStartMHz ?? 0;
     const freqEnd = draft.freqEndMHz ?? 0;
     const freqMHz = freqStart && freqEnd ? `${freqStart} ~ ${freqEnd}` : '-';
 
     return {
       name: draft.antennaName ?? draft.name ?? '-',
-      type: draft.antennaType ?? draft.type ?? '-',
+      type: resolveAntennaTypeLabel(draft.antennaType ?? draft.type) || '-',
       network: draft.protocol ?? draft.network ?? '5G',
       freqMHz,
       count: Number(draft.ports ?? draft.port ?? 0),
@@ -174,7 +169,7 @@ export class AntennaManageModalComponent implements OnInit {
     if (this.page < 1) this.page = 1;
   }
 
-  onView(row: AntennaRow): void {
+  onView(row: AntennaListRow): void {
     const resolved = this.resolveDisplayedRow(row);
     
     this.patternOpen = false;
@@ -192,7 +187,7 @@ export class AntennaManageModalComponent implements OnInit {
     this.patternAntenna = null;
   }
 
-  private resolveDisplayedRow(row: AntennaRow): AntennaRow {
+  private resolveDisplayedRow(row: AntennaListRow): AntennaListRow {
     const rowId = row.id == null ? null : Number(row.id);
     if (rowId != null && Number.isFinite(rowId)) {
       const matched = this.currentRowsAll.find(item => Number(item.id) === rowId);
@@ -200,11 +195,6 @@ export class AntennaManageModalComponent implements OnInit {
     }
 
     return row;
-  }
-
-  private toDebugRow(row: AntennaRow | null): { id: number | undefined; name: string | undefined } | null {
-    if (!row) return null;
-    return { id: row.id, name: row.name };
   }
 
   closeAdd(): void {
@@ -279,7 +269,7 @@ export class AntennaManageModalComponent implements OnInit {
         this.addOpen = true;
   }
 
-  onEdit(row: AntennaRow): void {
+  onEdit(row: AntennaListRow): void {
     if (!this.isCustom) return;
 
     
@@ -289,8 +279,8 @@ export class AntennaManageModalComponent implements OnInit {
   }
 
   // ===== [Antenna][Delete][Flow] =====
-  onDelete(row: AntennaRow): void {
-    this.alertService.question(`確定要刪除天線「${row.name}」？`).subscribe(ok => {
+  onDelete(row: AntennaListRow): void {
+    this.alertService.question(this.language.instant('確定要刪除天線「{{name}}」？', { name: row.name })).subscribe(ok => {
       if (!ok) return;
 
       
@@ -350,18 +340,6 @@ closeEditModal(): void {
     });
   }
 
-  trackByRow = (_: number, r: AntennaRow) => r.__uiKey ?? r.id ?? r.name;
-
-  private parseFreqRange(freqMHz: string): [number, number] {
-    if (!freqMHz) return [0, 0];
-    const parts = freqMHz.split('~').map(part => Number(part.trim()));
-    if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
-      return [parts[0], parts[1]];
-    }
-    if (parts.length === 1 && !Number.isNaN(parts[0])) {
-      return [parts[0], parts[0]];
-    }
-    return [0, 0];
-  }
+  trackByRow = (_: number, r: AntennaListRow) => r.__uiKey ?? r.id ?? r.name;
 
 }

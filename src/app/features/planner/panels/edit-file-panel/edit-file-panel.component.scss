@@ -1,0 +1,106 @@
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+
+  /* ===== [RS][TOKENS] baseline = Result panel ===== */
+  --rs-panel-bg: rgba(20, 20, 24, 0.92);
+  --rs-layout-bg: rgba(20, 20, 24, 0.92);
+
+  --rs-surface-soft: rgba(255, 255, 255, 0.06);
+  --rs-surface-hover: rgba(255, 255, 255, 0.10);
+  --rs-surface-active: rgba(255, 255, 255, 0.14);
+
+  --rs-border-panel: rgba(255, 255, 255, 0.08);
+
+  --rs-border-divider: rgba(255, 255, 255, 0.10);
+  --rs-border-hover: rgba(255, 255, 255, 0.20);
+  --rs-border-active: rgba(255, 255, 255, 0.25);
+
+  --rs-r-panel: 12px;
+
+  --rs-pad-panel: 12px 14px;
+  --rs-pad-section: 16px;
+
+  --rs-text-primary: #fff;
+
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+
+  padding: var(--rs-pad-panel);
+  background: var(--rs-layout-bg);
+}
+
+/* =========================
+   File Panel Root
+   ========================= */
+
+.file-panel {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+
+  display: flex;
+  flex-direction: column;
+
+  /* 由容器統一控制間距 */
+  gap: var(--space-lg, 0.5rem);
+
+  background: var(--rs-panel-bg);
+}
+
+/* =========================
+   Action Buttons
+   ========================= */
+
+.file-actions {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap; // 小螢幕自動換行
+  gap: var(--space-sm, 0.75rem);
+
+  padding: var(--rs-pad-section);
+  background: var(--rs-surface-soft);
+  border: 1px solid var(--rs-border-divider);
+  border-radius: var(--rs-r-panel);
+}
+
+/* 單一圖層項目 */
+
+/* =========================
+   Buttons
+   ========================= */
+
+.btn {
+  padding: 0.3rem 0.75rem;
+  white-space: nowrap;
+  border-radius: 10px;
+
+  background: var(--rs-surface-hover);
+  border: 1px solid transparent; /* prevent hover layout shift */
+  color: #fff;
+
+  font-size: 0.875rem;
+  cursor: pointer;
+
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    background: var(--rs-surface-active);
+    border-color: var(--rs-border-hover);
+  }
+
+  &:active {
+    background: var(--rs-surface-active);
+    border-color: var(--rs-border-active);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}

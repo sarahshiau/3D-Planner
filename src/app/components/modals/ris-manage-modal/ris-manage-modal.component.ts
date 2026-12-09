@@ -1,5 +1,6 @@
-import { Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
-import { Subject, take, finalize, switchMap, takeUntil, firstValueFrom } from 'rxjs';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
+import { Subject, take, finalize, switchMap, firstValueFrom } from 'rxjs';
 import { RisApi, RisListRow, RisMaterialOption } from '../../../models/ris.model';
 import { RisService } from '../../../services/ris.service';
 import { AlertService } from 'src/app/services/alert.service';
@@ -18,6 +19,7 @@ type RisManageRow = RisListRow & {
   styleUrls: ['./ris-manage-modal.component.scss'],
 })
 export class RisManageModalComponent implements OnInit, OnDestroy {
+  private readonly language = inject(TranslationService);
   @Input() zIndexBase = 3000;
   @Output() close = new EventEmitter<void>();
 
@@ -167,7 +169,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         this.alertService.error('新增失敗：建立 RIS 未成功，請檢查欄位（尤其材質/頻段）或後端狀態。');
       } else {
         console.error('[RisManageModal] add profile failed', { risID, status, message, err });
-        this.alertService.error(`RIS 已建立（risID=${risID}），但 Profile 上傳失敗。請稍後到列表重試上傳。`);
+        this.alertService.error(this.language.instant('反射面板 {{id}} 已建立，配置上傳失敗。請稍後到清單重新上傳。', { id: risID }));
       }
     } finally {
       if (!pendingRemoved) {
@@ -214,7 +216,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
           this.refreshList(); // this will GET /api/getRis/{session}
         },
         error: (err) => {
-          this.errorMsg = `Failed to update RIS: ${err?.message || 'Unknown error'}`;
+          this.errorMsg = '更新反射面板失敗，請稍後再試。';
           console.error('[RisManageModal] update error:', err);
           this.alertService.error('更新失敗，請檢查欄位（尤其材質/頻段）或後端狀態。');
         },
@@ -293,7 +295,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
                   },
         error: (err) => {
           // ===== [API-TPL v1.1][Alert Spec] =====
-          this.errorMsg = err?.message ? `載入失敗：${err.message}` : '載入失敗，請稍後再試';
+          this.errorMsg = '載入反射面板失敗，請稍後再試。';
           console.error('[RisManageModal] refreshList error:', err);
         },
       });
@@ -338,7 +340,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
           this.syncMaterialOptionsFromService();
                   },
         error: (err) => {
-          this.materialLoadError = err?.message ? `材質清單載入失敗：${err.message}` : '材質清單載入失敗';
+          this.materialLoadError = '材質清單載入失敗，請稍後再試。';
           this.materialOptions = [];
           console.error('[RisManageModal] loadMaterialOptions error:', err);
         },
@@ -374,7 +376,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
           }
         },
         error: (err) => {
-          this.materialLoadError = err?.message ? `材質清單載入失敗：${err.message}` : '材質清單載入失敗';
+          this.materialLoadError = '材質清單載入失敗，請稍後再試。';
           this.alertService.error(this.materialLoadError);
           console.error('[RisManageModal] ensureMaterialsLoaded error:', err);
         },
@@ -467,7 +469,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.alertService.question(`確定要刪除 RIS「${name || risID}」嗎？此操作無法復原。`).subscribe(ok => {
+    this.alertService.question(this.language.instant('確定要刪除 RIS「{{name}}」嗎？此操作無法復原。', { name: name || risID })).subscribe(ok => {
       if (!ok) return;
 
       if (this.deleting) return;

@@ -30,7 +30,6 @@ export class PathlossModelEditModalComponent {
   };
 
   selectedFileName = '';
-  private selectedFile: File | null = null;
 
   ngOnInit(): void {
     this.draft = {
@@ -72,13 +71,11 @@ export class PathlossModelEditModalComponent {
 
     const ok = !!file && /\.(xlsx|xls)$/i.test(file.name);
     if (!ok) {
-      this.selectedFile = null;
       this.selectedFileName = '';
       input.value = '';
       return;
     }
 
-    this.selectedFile = file;
     this.selectedFileName = file.name;
   }
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
-import { Observable, map } from 'rxjs';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Observable, finalize, map, of } from 'rxjs';
 import { ConfirmDialogComponent } from '../components/confirm-dialog/confirm-dialog.component';
 import {
   SaveProjectDialogComponent,
@@ -17,18 +17,21 @@ export class AlertService {
   /** 檔案面板儲存：詢問是否更改專案名稱 */
   saveProjectWithRename(
     currentName: string,
-    existingTaskNames: string[] = []
+    existingTaskNames: string[] = [],
+    signal?: AbortSignal,
   ): Observable<SaveProjectDialogResult | undefined> {
+    if (signal?.aborted) return of(undefined);
     const dialogRef = this.dialog.open(SaveProjectDialogComponent, {
       width: '420px',
       disableClose: true,
       panelClass: 'planner-confirm-dialog',
       data: { currentName, existingTaskNames },
     });
-    return dialogRef.afterClosed();
+    return this.afterClosed(dialogRef, signal);
   }
 
-  question(message: string): Observable<boolean> {
+  question(message: string, signal?: AbortSignal): Observable<boolean> {
+    if (signal?.aborted) return of(false);
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
       width: '360px',
       disableClose: true,
@@ -42,7 +45,15 @@ export class AlertService {
       },
     });
 
-    return dialogRef.afterClosed().pipe(map((ok) => !!ok));
+    return this.afterClosed(dialogRef, signal).pipe(map((ok) => !!ok));
+  }
+
+  private afterClosed<T, R>(dialogRef: MatDialogRef<T, R>, signal?: AbortSignal): Observable<R | undefined> {
+    const closed = dialogRef.afterClosed();
+    if (!signal) return closed;
+    const abort = () => dialogRef.close();
+    signal.addEventListener('abort', abort, { once: true });
+    return closed.pipe(finalize(() => signal.removeEventListener('abort', abort)));
   }
 
   success(message: string): void {

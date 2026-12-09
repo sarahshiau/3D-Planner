@@ -184,14 +184,18 @@
   justify-content: flex-end;
 }
 
-.view-btn {
-  @include fc.btn-outline;
+.view-btn,
+.primary-btn {
+  @include fc.btn-base;
   min-width: 80px;
 }
 
+.view-btn {
+  @include fc.btn-outline($with-base: false);
+}
+
 .primary-btn {
-  @include fc.btn-primary;
-  min-width: 80px;
+  @include fc.btn-primary($with-base: false);
 }
 
 @media (max-width: 640px) {

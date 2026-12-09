@@ -1,18 +1,18 @@
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay catalog-list" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
     <div class="modal-header">
-      <div class="modal-title">[{{ risName }}] 智慧反射面板配置管理</div>
+      <div class="modal-title">{{ 'ui.risConfigs' | translate: { name: risName } }}</div>
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
     <!-- custom toolbar -->
     <div class="modal-toolbar" *ngIf="isCustom">
-      <button class="primary-btn" type="button" (click)="onAdd()">新增</button>
+      <button class="primary-btn" type="button" (click)="onAdd()">{{ '新增' | translate }}</button>
     </div>
 
     <div class="table-wrap">
       <div class="error-message" *ngIf="errorMsg">
-        {{ errorMsg }}
+        {{ errorMsg | translate }}
       </div>
 
       <!-- <div class="table-loading-overlay" *ngIf="isLoading">
@@ -25,20 +25,20 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-name">配置名稱</th>
-            <th>入射水平角範圍</th>
-            <th>入射垂直角範圍</th>
-            <th>反射水平角</th>
-            <th>反射垂直角</th>
-            <th>反射係數大小(dB)</th>
-            <th class="col-action">場型圖</th>
-            <th class="col-edit" *ngIf="isCustom">編輯/刪除</th>
+            <th class="col-name">{{ '配置名稱' | translate }}</th>
+            <th>{{ '入射水平角範圍' | translate }}</th>
+            <th>{{ '入射垂直角範圍' | translate }}</th>
+            <th>{{ '反射水平角' | translate }}</th>
+            <th>{{ '反射垂直角' | translate }}</th>
+            <th>{{ '反射係數大小(dB)' | translate }}</th>
+            <th class="col-action">{{ '場型圖' | translate }}</th>
+            <th class="col-edit" *ngIf="isCustom">{{ '編輯/刪除' | translate }}</th>
           </tr>
         </thead>
 
         <tbody>
           <tr *ngIf="!isLoading && currentRows.length === 0">
-            <td class="table-empty" [attr.colspan]="isCustom ? 8 : 7">無任何資料</td>
+            <td class="table-empty" [attr.colspan]="isCustom ? 8 : 7">{{ '無任何資料' | translate }}</td>
           </tr>
 
           <tr *ngFor="let r of currentRows">
@@ -49,11 +49,11 @@
             <td>{{ r.refEl }}</td>
             <td>{{ r.reflGainDb }}</td>
             <td class="col-action">
-              <button class="view-btn" type="button" (click)="onView(r)">查看</button>
+              <button class="view-btn" type="button" (click)="onView(r)">{{ '查看' | translate }}</button>
             </td>
             <td class="col-edit" *ngIf="isCustom">
-              <button class="view-btn" type="button" (click)="onEdit(r)">編輯</button>
-              <button class="danger-btn" type="button" (click)="onDelete(r)">刪除</button>
+              <button class="view-btn" type="button" (click)="onEdit(r)">{{ '編輯' | translate }}</button>
+              <button class="danger-btn" type="button" (click)="onDelete(r)">{{ '刪除' | translate }}</button>
             </td>
           </tr>
         </tbody>
@@ -62,7 +62,7 @@
       <!-- List loading indicator -->
       <div class="list-loading" *ngIf="isLoading">
         <span class="spinner" aria-hidden="true"></span>
-        <span class="text">讀取中...</span>
+        <span class="text">{{ '讀取中...' | translate }}</span>
       </div>
     </div>
 

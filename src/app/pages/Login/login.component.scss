@@ -3,9 +3,8 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background:
-    linear-gradient(135deg, rgba(18, 30, 44, 0.92), rgba(18, 47, 53, 0.82)),
-    url('/assets/img/bg9.jpg') center/cover no-repeat;
+  background-color: var(--dt-bg);
+  background-image: linear-gradient(135deg, rgba(18, 30, 44, 0.92), rgba(18, 47, 53, 0.82));
 }
 
 .login-panel {

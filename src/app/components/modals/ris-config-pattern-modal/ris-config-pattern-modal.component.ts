@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { RisService } from '../../../services/ris.service';
 import { RisRawDataApi } from '../../../models/ris.model';
-import { RisPatternViewer } from './ris-pattern-viewer';
+import type { RisPatternViewer } from './ris-pattern-viewer';
 import { firstValueFrom } from 'rxjs';
 
 @Component({
@@ -38,6 +38,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   private resizeHandler: (() => void) | null = null;
   private loadSeq = 0;
   private viewerReady = false;
+  private destroyed = false;
 
   constructor(private readonly risService: RisService) {}
 
@@ -52,11 +53,17 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
 
   ngAfterViewInit(): void {
     requestAnimationFrame(() => {
-      void this.setupViewerAndLoad();
+      void this.setupViewerAndLoad().catch(error => {
+        if (this.destroyed) return;
+        this.errorMsg = '無法載入 3D 場型';
+        console.error('[RisConfigPatternModal] viewer setup failed', error);
+      });
     });
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    ++this.loadSeq;
     try {
       this.resizeObserver?.disconnect();
       this.resizeObserver = null;
@@ -78,6 +85,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   }
 
   private async setupViewerAndLoad(): Promise<void> {
+    if (this.destroyed) return;
     const canvas = this.patternCanvasRef?.nativeElement;
     if (!canvas) {
       console.warn('[RisConfigPatternModal] canvas not found');
@@ -85,6 +93,8 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
     }
 
     if (!this.viewer) {
+      const { RisPatternViewer } = await import('./ris-pattern-viewer');
+      if (this.destroyed) return;
       this.viewer = new RisPatternViewer();
       this.viewer.init(canvas);
 
@@ -111,7 +121,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
     const profileID = Number(this.profileID);
 
     if (!Number.isFinite(risID) || risID <= 0 || !Number.isFinite(profileID) || profileID <= 0) {
-      this.errorMsg = 'Invalid risID/profileID';
+      this.errorMsg = '反射面板或配置編號無效。';
       return;
     }
 

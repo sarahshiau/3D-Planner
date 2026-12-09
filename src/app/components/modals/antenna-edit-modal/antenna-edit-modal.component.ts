@@ -1,15 +1,8 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import { AntennaRow } from '../antenna-manage-modal/antenna-manage-modal.component';
-import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
+import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
+import type { AntennaEditConfirmPayload, AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaService } from '../../../services/antenna.service';
 import { finalize } from 'rxjs';
-import { AlertService } from 'src/app/services/alert.service';
-
-export interface AntennaEditConfirmPayload {
-  draft: AntennaUpsertDraft;
-  file?: File;
-  sha256sum?: string;
-}
 
 export interface AntennaEditDraft {
   name: string;
@@ -35,7 +28,7 @@ export class AntennaEditModalComponent {
   @Input() zIndexBase = 3020;
 
   // ✅ 必填：要編輯的那筆
-  @Input() antenna!: AntennaRow;
+  @Input() antenna!: AntennaListRow;
 
   // ✅ 若你 row 有存 patternFileName，就可以顯示；沒有也不會壞
   @Input() patternFileName?: string;
@@ -77,7 +70,7 @@ export class AntennaEditModalComponent {
     patternFile: null,
   };
 
-  constructor(private antennaService: AntennaService, private alertService: AlertService) {}
+  constructor(private antennaService: AntennaService) {}
 
   ngOnInit(): void {
     // ✅ 由 AntennaRow 拆出起訖（支援 "3500 ~ 3700" 這種格式）

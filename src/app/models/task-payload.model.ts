@@ -17,6 +17,7 @@ import {
   RegionalDivisionFieldRow,
   SubfieldRow,
 } from './field-domain.model';
+import type { BuildingObstacleMeshLike } from '../utils/building-obstacle-normalize.helper';
 import type { PublicSolverConfig } from '../utils/solver-config.util';
 
 /* ================== Builder Input Types ================== */
@@ -95,8 +96,8 @@ export interface BuilderBasicFieldInput {
   }>;
   /** Optional OSM/building rows when available from scene or store metadata. */
   buildingRows?: Array<Record<string, any>>;
-  /** Optional OSM/building meshes; serializer reads metadata and bbox. */
-  buildingMeshes?: Array<any>;
+  /** Optional OSM building measurements or live meshes for immediate serialization. */
+  buildingMeshes?: BuildingObstacleMeshLike[];
 }
 
 /**
@@ -118,98 +119,7 @@ export interface BuilderRadioInput {
   pathloss_model: string;
 }
 
-/**
- * Mock defaults input
- */
-export interface BuilderMockDefaultsInput {
-  [key: string]: any;
-}
-
-export interface BuilderTaskMockDefaults {
-  task_name?: string;
-  task_id?: string;
-  project_name?: string;
-  created_by?: string;
-}
-
-export interface BuilderMapMockDefaults {
-  center_latitude?: number;
-  center_longitude?: number;
-  width_m?: number;
-  height_m?: number;
-  altitudeMeters?: number;
-  mapProtocol?: string;
-  lteBand?: string;
-  geographicalNorth?: number;
-  resolution?: number;
-  zValue?: number[];
-  project_name?: string;
-}
-
-export interface BuilderPlanningMockDefaults {
-  planning_type?: 'power' | 'coverage' | 'capacity';
-  objective_function?: string;
-  constraints?: any[];
-  objectiveIndex?: number;
-  coverageRatio?: number;
-  sinrRatio?: number;
-  throughputRatio?: number;
-  maxConnectionNum?: number;
-  ueCoverageRatio?: number;
-  ueAvgSinrRatio?: number;
-  ueAvgThroughputRatio?: number;
-  ueTpByDistanceRatio?: number;
-  ueTpByRsrpRatio?: number;
-  evaluationFunc?: BuilderEvaluationFunc;
-}
-
-export interface BuilderRadioMockDefaults {
-  frequency_ghz?: number;
-  bandwidth_mhz?: number;
-  tx_power_dbm?: number;
-  pathloss_model?: string;
-  duplex?: string;
-  frequencyMHzList?: number[];
-  bandwidthMHzList?: number[];
-  scsKHzList?: number[];
-  txPowerDbmList?: number[];
-}
-
-export interface BuilderBackendMockDefaults {
-  solver?: string;
-  max_iterations?: number;
-  convergence_threshold?: number;
-  pathLossModelId?: number;
-  beamId?: string;
-  beamMinId?: number;
-  beamMaxId?: number;
-  mimoNumber?: string;
-  guardInterval?: string;
-  wifiBand?: string;
-  wifiMimo?: string;
-  wifiProtocol?: string;
-  mctsC?: number;
-  mctsMimo?: number;
-  mctsTemperature?: number;
-  mctsTestTime?: number;
-  mctsTime?: number;
-  mctsTotalTime?: number;
-}
-
-export interface BuilderBsMockDefaults {
-  antenna_type?: string;
-  height_m?: number;
-  tilt_deg?: number;
-  azimuth_deg?: number;
-  availableNewBsNumber?: number;
-}
-
-export interface BuilderRisMockDefaults {
-  panel_size?: string;
-  element_count?: number;
-  phase_resolution?: number;
-  availableNewRisNumber?: number;
-}
+export type BuilderPayloadDefaults = Record<string, unknown>;
 
 export interface BuilderEvaluationNumberMetric {
   activate: boolean;
@@ -248,7 +158,7 @@ export interface BaseTaskPayloadBuilderInput {
   basicField: BuilderBasicFieldInput;
   planning: BuilderPlanningInput;
   radio: BuilderRadioInput;
-  mockDefaults?: BuilderMockDefaultsInput;
+  payloadDefaults?: BuilderPayloadDefaults;
 }
 
 /* ================== Payload Section Types ================== */

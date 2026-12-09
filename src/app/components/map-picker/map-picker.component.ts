@@ -1,9 +1,13 @@
+import { TranslateModule } from '@ngx-translate/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { LeafletStylesComponent } from 'src/app/features/planner/maps/leaflet-styles.component';
 import { AfterViewInit, Component, ElementRef, EventEmitter, OnDestroy, Output, ViewChild } from '@angular/core';
 import * as L from 'leaflet';
 import 'leaflet-draw';
 import { CommittedMapData } from 'src/app/models/committed-map-data.model';
-import { Renderer2 } from '@angular/core';
 import { MapPreviewService } from 'src/app/services/map-preview.service';
+import { MapPreviewLoad } from 'src/app/services/map-preview-load';
 import { MapCoordinateService } from 'src/app/services/map-coordinate.service';
 import { MapGeneratorService } from 'src/app/services/map-generator.service';
 
@@ -23,9 +27,12 @@ const BBOX_STYLE = {
 };
 
 @Component({
+  standalone: true,
+  imports: [TranslateModule, CommonModule, FormsModule, LeafletStylesComponent],
   selector: 'app-map-picker',
   templateUrl: './map-picker.component.html',
   styleUrls: ['./map-picker.component.scss'],
+  providers: [MapCoordinateService, MapGeneratorService],
 })
 export class MapPickerComponent implements AfterViewInit, OnDestroy {
   @Output() cancel = new EventEmitter<void>();
@@ -44,11 +51,10 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   private previewMessageOverride: string | null = null;
   previewReady = false;
   previewRequestId = 0;
+  private readonly previewLoad = new MapPreviewLoad();
+  private initTimer: ReturnType<typeof setTimeout> | null = null;
 
   
-  private refreshDebounceTimer: any = null;
-  private readonly REFRESH_DEBOUNCE_MS = 400;
-
   private readonly MIN_BBOX_WIDTH_M = 10;
   private readonly MIN_BBOX_HEIGHT_M = 10;
   private readonly MAX_BBOX_WIDTH_M = 1200;
@@ -63,7 +69,6 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
   private drawLayer: L.FeatureGroup | null = null;
   private bboxRect: L.Rectangle | null = null;
-  private rectEditHandler: any | null = null;
   private boundRectEditListener: (() => void) | null = null;
 
   // Preview manager (Phase 2C) - latest-request mechanism, no previewBusy skip
@@ -92,7 +97,6 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   };
 
   constructor(
-    private renderer: Renderer2,
     private coord: MapCoordinateService,
     private mapGen: MapGeneratorService
   ) {}
@@ -113,44 +117,26 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   bboxWidthM: number | null = 500;
   bboxHeightM: number | null = 500;
 
-  private locateMarker: L.Marker | null = null;
-
   ngAfterViewInit(): void {
     this.initLeaflet();
 
     // 只初始化 preview runtime，不自動生成 preview
-    setTimeout(() => {
+    this.initTimer = setTimeout(() => {
+      this.initTimer = null;
       this.tryInitPreview();
     }, 0);
   }
 
   ngOnDestroy(): void {
-    if (this.refreshDebounceTimer) {
-      clearTimeout(this.refreshDebounceTimer);
-      this.refreshDebounceTimer = null;
-    }
+    if (this.initTimer !== null) clearTimeout(this.initTimer);
+    this.previewRequestId++;
+    this.previewLoad.clear();
+    this.disposePreview();
+    this.map?.remove();
     if (this.previewResizeObserver) {
       this.previewResizeObserver.disconnect();
       this.previewResizeObserver = null;
 }
-  }
-
-  private validateBBoxBasic(bbox: { south: number; west: number; north: number; east: number } | null): { ok: boolean; message?: string } {
-    if (!bbox) return { ok: false, message: '框選範圍無效，請重新選取。' };
-    const { south, north, west, east } = bbox;
-    if (![south, north, west, east].every(Number.isFinite)) {
-      return { ok: false, message: '框選範圍無效，請重新選取。' };
-    }
-    if (south >= north || west >= east) {
-      return { ok: false, message: '框選範圍無效，請重新選取。' };
-    }
-    if (south < -90 || south > 90 || north < -90 || north > 90) {
-      return { ok: false, message: '框選範圍無效，請重新選取。' };
-    }
-    if (west < -180 || west > 180 || east < -180 || east > 180) {
-      return { ok: false, message: '框選範圍無效，請重新選取。' };
-    }
-    return { ok: true };
   }
 
   private lonToMercX(lonDeg: number): number {
@@ -207,21 +193,18 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Single entry point for bbox changes. Clears old validation/preview state and triggers
-   * validation + preview refresh. All bbox sources (draw:created, draw:edited, manual input,
-   * search result apply) must go through this to ensure consistent refresh lineage.
+   * Invalidate the previous preview when drawing, editing, or entering a new bounding box.
    */
   private applyBBoxChange(
-    bbox: { south: number; west: number; north: number; east: number } | null,
-    reason: string
+    bbox: { south: number; west: number; north: number; east: number } | null
   ): void {
     
+    this.previewRequestId++;
+    this.previewLoad.clear();
+    this.previewAssets = null;
+    this.currentPreviewBBoxKey = null;
+    this.isGenerating = false;
     this.selectedBBox = bbox;
-
-    if (this.refreshDebounceTimer) {
-      clearTimeout(this.refreshDebounceTimer);
-      this.refreshDebounceTimer = null;
-    }
 
     if (!bbox) {
       this.previewReady = false;
@@ -245,93 +228,20 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     this.previewStatus = 'idle';
   }
 
-  private schedulePreviewRefresh(reason: string) {
-    if (this.refreshDebounceTimer) {
-      clearTimeout(this.refreshDebounceTimer);
-    }
-    this.refreshDebounceTimer = setTimeout(() => {
-      this.refreshDebounceTimer = null;
-      this.guardedRefreshPreview(reason);
-    }, this.REFRESH_DEBOUNCE_MS);
-  }
 
-  private async fetchOsmWithRetry<T>(
-    fn: () => Promise<T>,
-    onRetry?: (attempt: number, maxRetries: number) => void
-  ): Promise<T> {
-    const maxRetries = 3;
-    let attempt = 0;
 
-    while (true) {
-      try {
-        return await fn();
-      } catch (err: any) {
-        const isRetryable = this.isOverpassRetryableError(err);
-        if (!isRetryable || attempt >= maxRetries) {
-          throw err;
-        }
 
-        // Notify UI retry progress before waiting (attempt is 1-based in message).
-        onRetry?.(attempt + 1, maxRetries);
-
-        const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
-        await new Promise((res) => setTimeout(res, delay));
-        attempt++;
-      }
-    }
-  }
-
-  private isOverpassRetryableError(err: any): boolean {
-    const msg = String(err?.message ?? '').toLowerCase();
-    return (
-      msg.includes('timeout') ||
-      msg.includes('504') ||
-      msg.includes('too busy') ||
-      msg.includes('gateway timeout')
-    );
-  }
 
   // Dedup overpass/preview generation while a bbox is already in-flight.
   // This prevents duplicate Overpass calls for the same bbox when user drags quickly.
-  private pendingOsmRequests = new Map<string, Promise<any>>();
-  private pendingOsmSubscribers = new Map<string, number>();
   private currentPreviewBBoxKey: string | null = null;
-  private lastFetchedBBox: { south: number; west: number; north: number; east: number } | null = null;
   private _previewFlowState: '' | 'preview_cancelling' | 'preview_clearing' = '';
 
-  private buildBBoxKey(b: { south: number; west: number; north: number; east: number }): string {
-    return [
-      b.south.toFixed(5),
-      b.west.toFixed(5),
-      b.north.toFixed(5),
-      b.east.toFixed(5),
-    ].join('_');
+private buildBBoxKey(b: { south: number; west: number; north: number; east: number }): string {
+    return [b.south, b.west, b.north, b.east].join('_');
   }
 
-  private hasSignificantBBoxChange(
-    a: { south: number; west: number; north: number; east: number },
-    b: { south: number; west: number; north: number; east: number }
-  ): boolean {
-    const threshold = 20; // meters
 
-    // Compare center distance in WebMercator meters (approx).
-    const aCenterX = (this.lonToMercX(a.west) + this.lonToMercX(a.east)) / 2;
-    const aCenterY = (this.latToMercY(a.south) + this.latToMercY(a.north)) / 2;
-    const bCenterX = (this.lonToMercX(b.west) + this.lonToMercX(b.east)) / 2;
-    const bCenterY = (this.latToMercY(b.south) + this.latToMercY(b.north)) / 2;
-    const dx = aCenterX - bCenterX;
-    const dy = aCenterY - bCenterY;
-    const centerDist = Math.sqrt(dx * dx + dy * dy);
-    if (centerDist >= threshold) return true;
-
-    // Also consider bbox size change.
-    const aSize = this.measureBBoxSizeMeters(a);
-    const bSize = this.measureBBoxSizeMeters(b);
-    if (Math.abs(aSize.widthM - bSize.widthM) >= threshold) return true;
-    if (Math.abs(aSize.heightM - bSize.heightM) >= threshold) return true;
-
-    return false;
-  }
 
   // [PreviewFlow v1 re-confirm fix]
   get canConfirmPreview(): boolean {
@@ -430,7 +340,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     }
 
     this._previewFlowState = '';
-    this.guardedRefreshPreview('preview-confirm');
+    this.guardedRefreshPreview();
   }
 
   onCancelPreview(): void {
@@ -451,6 +361,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     
     try {
       this.previewRequestId++;
+      this.previewLoad.clear();
       this.isGenerating = false;
       this.previewReady = false;
       this.previewError = null;
@@ -467,7 +378,6 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
       this.previewAssets = null;
       this.currentPreviewBBoxKey = null;
-      this.lastFetchedBBox = null;
       this.previewStatus = 'idle';
       this.previewEngine?.resize();
 
@@ -480,6 +390,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   }
 
   onConfirm(): void {
+    if (!this.canConfirmMap) return;
     if (!this.selectedBBox) {
       console.warn('[MapPicker] confirm blocked: no bbox selected');
       return;
@@ -589,13 +500,12 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
         this.drawLayer?.clearLayers();
         this.unbindBBoxRectEditEvents();
         this.bboxRect = null;
-        this.rectEditHandler = null;
         this.rejectOversizedBBox(sizeCheck.message);
         return;
       }
 
       
-      this.applyBBoxChange(bbox, 'bbox-created');
+      this.applyBBoxChange(bbox);
     });
 
     // NOTE:
@@ -607,9 +517,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     this.map.on('draw:deleted', () => {
       this.unbindBBoxRectEditEvents();
       this.bboxRect = null;
-      this.rectEditHandler = null;
-
-      this.applyBBoxChange(null, 'bbox-deleted');
+      this.applyBBoxChange(null);
 
           });
 
@@ -629,7 +537,6 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     if (this.map) {
       this.map.off();
       this.map.remove();
-      this.locateMarker = null;
       this.searchResults = [];
       this.searchError = '';
       this.map = null;
@@ -720,7 +627,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   /**
    * Guard: validate bbox before generate. Only calls refreshPreviewIfReady when valid.
    */
-    private guardedRefreshPreview(reason: string): void {
+    private guardedRefreshPreview(): void {
       this.resetPreviewValidationState();
 
       if (!this.selectedBBox) {
@@ -739,7 +646,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
         return;
       }
 
-      void this.refreshPreviewIfReady(reason);
+      void this.refreshPreviewIfReady();
     }
 
     private validateBBoxForPreview(
@@ -777,204 +684,58 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       return { ok: true };
     }
     
-  private async refreshPreviewIfReady(reason: string): Promise<void> {
+  private async refreshPreviewIfReady(): Promise<void> {
     const canvas = this.previewCanvas?.nativeElement;
-    const hostEl = canvas?.parentElement;
-
-    const cw = canvas?.clientWidth ?? 0;
-    const ch = canvas?.clientHeight ?? 0;
-    const hw = hostEl?.clientWidth ?? 0;
-    const hh = hostEl?.clientHeight ?? 0;
-
-    
-    if (Math.max(cw, hw) <= 2 || Math.max(ch, hh) <= 2) {
-      console.warn('[MapPicker] preview generate skipped: canvas size not ready');
+    const host = canvas?.parentElement;
+    if (!canvas || !this.preview || !this.previewScene || !this.selectedBBox) return;
+    if (Math.max(canvas.clientWidth, host?.clientWidth ?? 0) <= 2 || Math.max(canvas.clientHeight, host?.clientHeight ?? 0) <= 2) {
       this.previewStatus = 'error';
       this.previewError = '預覽畫布尚未完成排版，請再試一次。';
       this.isGenerating = false;
       return;
     }
-    if (!this.preview || !this.previewCanvas?.nativeElement) return;
-    if (!this.selectedBBox) return;
 
-    // If bbox change is very small, keep current preview and skip regeneration.
-    const selectedBBox = this.selectedBBox;
-    const selectedBBoxKey = this.buildBBoxKey(selectedBBox);
-    if (
-      this.lastFetchedBBox &&
-      !this.hasSignificantBBoxChange(this.lastFetchedBBox, selectedBBox)
-    ) {
-      this.previewStatus = this.previewAssets ? 'success' : 'idle';
-      this.previewReady = !!this.previewAssets;
-      this.isGenerating = false;
-      this.previewError = null;
-      this.validationError = null;
-      this.previewMessageOverride = null;
-      this.currentPreviewBBoxKey = this.previewAssets ? selectedBBoxKey : null;
-      this.previewEngine?.resize();
+    const requestId = ++this.previewRequestId;
+    const bbox = { ...this.selectedBBox };
+    const bboxKey = this.buildBBoxKey(bbox);
+    if (this.previewAssets && this.currentPreviewBBoxKey === bboxKey) {
+      this.previewReady = true;
+      this.previewStatus = 'success';
       return;
     }
-
-    // [Strategy A] latest-request only: bump id, clear stale success/error
-    const requestId = ++this.previewRequestId;
     this.previewReady = false;
     this.validationError = null;
     this.previewError = null;
     this.previewMessageOverride = null;
     this.previewStatus = 'generating';
     this.isGenerating = true;
-
-  try {
-    
-    this.previewEngine?.resize();
-    
-    this.previewEngine?.resize();
-
-    requestAnimationFrame(() => {
+    this.previewAssets = null;
+    this.currentPreviewBBoxKey = null;
+    try {
+      const bounds = L.latLngBounds(L.latLng(bbox.south, bbox.west), L.latLng(bbox.north, bbox.east));
+      const assets = await this.previewLoad.load(this.preview, this.previewScene, bounds, this.map?.getZoom() ?? 17);
+      if (!assets || requestId !== this.previewRequestId) return;
+      this.previewAssets = assets;
+      this.currentPreviewBBoxKey = bboxKey;
+      this.isGenerating = false;
+      this.previewReady = true;
+      this.previewStatus = 'success';
+      const ground = assets.ground;
+      this.previewCamera?.setTarget(ground.getBoundingInfo().boundingBox.centerWorld);
+      if (this.previewCamera) this.previewCamera.radius = Math.max(80, ground.getBoundingInfo().boundingSphere.radiusWorld * 2.2);
       this.previewEngine?.resize();
-      requestAnimationFrame(() => {
-        this.previewEngine?.resize();
-      });
-    });
-
-    if (!this.previewScene) {
-      console.warn('[MapPicker] previewScene not ready, skip');
+    } catch (error) {
       if (requestId !== this.previewRequestId) return;
       this.isGenerating = false;
+      this.previewReady = false;
       this.previewStatus = 'error';
-      this.previewError = '右側地圖載入失敗，請重新框選或縮小範圍後再試一次。';
-      return;
+      this.previewError = '地圖載入失敗或逾時，請稍後重試或縮小範圍。';
     }
-
-    // 1️⃣ 將 selectedBBox 轉成 Leaflet LatLngBounds
-    const b = this.selectedBBox;
-    const bounds = L.latLngBounds(
-      L.latLng(b.south, b.west),
-      L.latLng(b.north, b.east)
-    );
-
-    const zoom = this.map?.getZoom?.() ?? 17;
-
-    const bboxKey = this.buildBBoxKey(b);
-
-
-    try {
-      if (this.previewAssets) {
-        (this.preview as any).disposeAssets?.(this.previewAssets);
-      }
-    } catch (e) {
-      console.warn('[MapPicker] dispose previous preview assets failed (ignored)', e);
-    }
-    this.previewAssets = null;
-    this.currentPreviewBBoxKey = null;
-
-    // 3️⃣ 先清掉目前顯示中的 preview assets，避免舊 bbox 殘留在 scene
-    try {
-      if (this.previewAssets) {
-        (this.preview as any).disposeAssets?.(this.previewAssets);
-      }
-    } catch (e) {
-      console.warn('[MapPicker] dispose previous preview assets failed (ignored)', e);
-    }
-    this.previewAssets = null;
-    this.currentPreviewBBoxKey = null;
-
-    // 4️⃣ 關鍵：In-flight dedupe for same bbox (avoid duplicate Overpass)
-    let pendingPromise = this.pendingOsmRequests.get(bboxKey);
-    if (pendingPromise) {
-      const nextSubs = (this.pendingOsmSubscribers.get(bboxKey) ?? 0) + 1;
-      this.pendingOsmSubscribers.set(bboxKey, nextSubs);
-    } else {
-      pendingPromise = this.fetchOsmWithRetry(
-        () =>
-          (this.preview as any).generate(
-            this.previewScene,
-            bounds,
-            zoom
-          ),
-        (retryAttempt, maxRetries) => {
-          if (requestId !== this.previewRequestId) return;
-          this.previewStatus = 'generating';
-          this.isGenerating = true;
-          this.previewMessageOverride = `伺服器忙碌，正在重試 (${retryAttempt}/${maxRetries})...`;
-        }
-      );
-      this.pendingOsmRequests.set(bboxKey, pendingPromise);
-      this.pendingOsmSubscribers.set(bboxKey, 1);
-      // Record last bbox that actually triggered an Overpass query.
-      this.lastFetchedBBox = { ...b };
-    }
-
-    let assets: any = null;
-    const subsNow = this.pendingOsmSubscribers.get(bboxKey) ?? 1;
-    try {
-      assets = await pendingPromise;
-
-      if (requestId !== this.previewRequestId) {
-        // If multiple callers share the same promise, skip dispose to avoid breaking the newer one.
-        if (subsNow <= 1) {
-          try {
-            (this.preview as any).disposeAssets?.(assets);
-          } catch {}
-        }
-        return;
-      }
-
-    this.previewAssets = assets;
-    this.currentPreviewBBoxKey = bboxKey;
-
-    } finally {
-      const prevSubs = this.pendingOsmSubscribers.get(bboxKey);
-      if (prevSubs != null) {
-        const nextSubs = prevSubs - 1;
-        if (nextSubs <= 0) {
-          this.pendingOsmRequests.delete(bboxKey);
-          this.pendingOsmSubscribers.delete(bboxKey);
-        } else {
-          this.pendingOsmSubscribers.set(bboxKey, nextSubs);
-        }
-      }
-    }
-    this.isGenerating = false;
-    this.previewReady = true;
-    this.previewStatus = 'success';
-    this.previewError = null;
-    this.validationError = null;
-    this.previewMessageOverride = null;
-
-    
-    // 4️⃣ 自動對焦 camera
-    try {
-      const ground = this.previewAssets?.ground;
-      const cam = this.previewCamera;
-
-      if (ground && cam) {
-        const center = ground.position ?? Vector3.Zero();
-        cam.setTarget(center);
-
-        const r = ground.getBoundingInfo?.().boundingSphere?.radiusWorld ?? 100;
-        cam.radius = Math.max(80, r * 2.2);
-      }
-    } catch (e) {
-      console.warn('[MapPicker] camera fit failed (ignored)', e);
-    }
-
-    // 5️⃣ 確保 resize
-    this.previewEngine?.resize();
-
-  } catch (err) {
-    console.error('[MapPicker] preview generate failed', err);
-    if (requestId !== this.previewRequestId) return;
-
-    this.isGenerating = false;
-    this.previewReady = false;
-    this.previewStatus = 'error';
-    this.previewError = '建築資料載入失敗，伺服器忙碌，請稍後重試或縮小範圍後再試一次。';
-    this.previewMessageOverride = null;
   }
-}
 
   private disposePreview(): void {
+    this.previewRequestId++;
+    this.previewLoad.clear();
     // Dispose generated assets (ground/buildings/texture)
     try {
       (this.preview as any)?.disposeAssets?.(this.previewAssets);
@@ -1059,8 +820,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
       const anyRect: any = this.bboxRect as any;
       if (anyRect.editing && typeof anyRect.editing.enable === 'function') {
         anyRect.editing.enable();
-        this.rectEditHandler = anyRect.editing;
-              }
+      }
     } catch (e) {
       console.warn('[MapPicker] enableRectEditing failed', e);
     }
@@ -1110,11 +870,10 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
           this.drawLayer?.clearLayers();
           this.unbindBBoxRectEditEvents();
           this.bboxRect = null;
-          this.rectEditHandler = null;
         }
         return;
       }
-      this.applyBBoxChange(bbox, 'bbox-edited');
+      this.applyBBoxChange(bbox);
     };
 
     // Layer-level events: different plugins/modes may emit different event names.
@@ -1197,7 +956,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
     // 3) 經由共用流程：清掉舊狀態、驗證、refreshPreviewIfReady
     const bbox = { south, west, north, east };
     
-    this.applyBBoxChange(bbox, 'bbox-input');
+    this.applyBBoxChange(bbox);
   }
 
   applyBBoxSizeFromInput(): void {
@@ -1276,22 +1035,6 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
 
     // 直接改走 bbox 流程，避免點/框兩套邏輯並存
     this.goToBBox();
-  }
-
-  private setMarkerAndView(lat: number, lng: number, zoom: number): void {
-    if (!this.map) return;
-
-    const ll = L.latLng(lat, lng);
-
-    // marker
-    if (this.locateMarker) {
-      this.locateMarker.setLatLng(ll);
-    } else {
-      this.locateMarker = L.marker(ll);
-      this.locateMarker.addTo(this.map);
-    }
-
-    this.map.setView(ll, zoom, { animate: true });
   }
 
 }

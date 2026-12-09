@@ -19,7 +19,6 @@ type RisEditDraft = {
 @Component({
   selector: 'app-ris-edit-modal',
   templateUrl: './ris-edit-modal.component.html',
-  styleUrls: ['./ris-edit-modal.component.scss'],
 })
 export class RisEditModalComponent implements OnChanges {
   @Input() zIndexBase = 3030;

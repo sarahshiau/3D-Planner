@@ -1,8 +1,9 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors } from '@angular/forms';
 import { AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AlertService } from 'src/app/services/alert.service';
-import { parseAntennaWorkbookMetadata } from '../../../utils/antenna-excel.util';
+import { parseAntennaFileMetadata } from '../../../utils/antenna-excel.util';
 import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 
 /** NOTE: sha256sum is computed from the uploaded file via WebCrypto and sent to backend */
@@ -43,6 +44,8 @@ export interface AntennaAddDraft {
   styleUrls: ['./antenna-add-modal.component.scss'],
 })
 export class AntennaAddModalComponent {
+  private readonly language = inject(TranslationService);
+  readonly nameMaxLength = 16;
   @Input() zIndexBase = 3020; // 預設比 antenna-manage 再高一層
   @Output() close = new EventEmitter<void>();
   @Output() confirm = new EventEmitter<AntennaAddConfirmPayload>();
@@ -76,7 +79,6 @@ export class AntennaAddModalComponent {
 
   errors: Record<string, string> = {};
 
-  private parsedMeta: { portCount: number; band: [number, number] } | null = null;
 
   // WP3+WP4: Excel detection and mismatch tracking
   private __excelDetect: AntennaExcelDetectResult | null = null;
@@ -107,13 +109,11 @@ export class AntennaAddModalComponent {
     return !!this.form && this.form.invalid;
   }
 
-  private markExcelFormatInvalid(input?: HTMLInputElement, reason?: string, sheetNames?: string[]): void {
-    
+  private markExcelFormatInvalid(input?: HTMLInputElement): void {
     this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
 
     this.selectedFile = null;
     this.selectedFileName = '未選擇檔案';
-    this.parsedMeta = null;
     this.fileValidated = false;
     this.selectedFileBuffer = null;
     this.selectedFileSha256sum = null;
@@ -132,55 +132,16 @@ export class AntennaAddModalComponent {
     }
   }
 
-  private normalizeSignatureText(value: any): string {
-    return String(value ?? '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
-  }
-
-  private getSheetCellText(ws: any, addr: string): string {
-    return this.normalizeSignatureText(ws?.[addr]?.v ?? ws?.[addr]?.w ?? '');
-  }
-
-  private getSheetCellRaw(ws: any, addr: string): any {
-    return ws?.[addr]?.v ?? ws?.[addr]?.w ?? null;
-  }
-
-  private isAntennaSignatureSheet(ws: any): boolean {
-    return (
-      this.getSheetCellText(ws, 'A1') === 'name' &&
-      this.getSheetCellText(ws, 'A2') === 'frequency (mhz)' &&
-      this.getSheetCellText(ws, 'A3') === 'gain (dbi)' &&
-      this.getSheetCellText(ws, 'A4') === 'planename' &&
-      this.getSheetCellText(ws, 'B5') === 'phi (deg)' &&
-      this.getSheetCellText(ws, 'C5') === 'gain(db)' &&
-      this.getSheetCellText(ws, 'E5') === 'theta(deg)' &&
-      this.getSheetCellText(ws, 'F5') === 'gain(db)'
-    );
-  }
-
-  private getContentNameFromSheet(ws: any): string | null {
-    const b1 = String(this.getSheetCellRaw(ws, 'B1') ?? '').trim();
-    if (b1) return b1;
-    return null;
-  }
-
-  private getContentFrequencyFromSheet(ws: any): number | null {
-    const raw = this.getSheetCellRaw(ws, 'B2');
-    const freq = Number(raw);
-    if (!Number.isFinite(freq)) return null;
-    return freq;
-  }
-
-  private parsePortFromName(name: string): number | null {
-    const match = /port\s*(\d+)/i.exec(name);
-    if (!match) return null;
-    const port = Number(match[1]);
-    return Number.isInteger(port) && port > 0 ? port : null;
-  }
+  private importVersion = 0;
+  isParsing = false;
+  ngOnDestroy(): void { this.importVersion++; }
 
   async onFileSelected(evt: Event): Promise<void> {
+    const version = ++this.importVersion;
+    this.isParsing = false;
+    this.fileValidated = false;
+    this.selectedFileBuffer = null;
+    this.selectedFileSha256sum = null;
     const input = evt.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
 
@@ -189,7 +150,6 @@ export class AntennaAddModalComponent {
     if (!ok) {
       this.selectedFile = null;
       this.selectedFileName = '未選擇檔案';
-      this.parsedMeta = null;
       this.fileValidated = false;
       this.selectedFileBuffer = null;
       this.selectedFileSha256sum = null;
@@ -209,11 +169,17 @@ export class AntennaAddModalComponent {
     this.draft.patternFile = this.selectedFile;
 
     
+    this.isParsing = true;
+    try {
     // WP7: Cache file buffer and SHA256 to avoid recalc in onConfirm
     try {
-      this.selectedFileBuffer = await file.arrayBuffer();
-      this.selectedFileSha256sum = await this.computeSha256Hex(this.selectedFileBuffer);
+      const buffer = await file.arrayBuffer();
+      const hash = await this.computeSha256Hex(buffer);
+      if (version !== this.importVersion) return;
+      this.selectedFileBuffer = buffer;
+      this.selectedFileSha256sum = hash;
           } catch (err) {
+      if (version !== this.importVersion) return;
       console.error('[AntennaAddModal] failed to cache file buffer/sha256', err);
       this.selectedFileBuffer = null;
       this.selectedFileSha256sum = null;
@@ -221,6 +187,7 @@ export class AntennaAddModalComponent {
 
     // WP2+WP3+WP4+WP5: Parse Excel structure and detect mismatch
     const detect = await this.__dbgParseSelectedExcel(file, this.selectedFileBuffer || undefined);
+    if (version !== this.importVersion) return;
 
     if (
       detect.source === 'none' ||
@@ -228,7 +195,7 @@ export class AntennaAddModalComponent {
       detect.detectedBandStart == null ||
       detect.detectedBandEnd == null
     ) {
-      this.markExcelFormatInvalid(input, detect.reason, detect.sheetNamesSample);
+      this.markExcelFormatInvalid(input);
       return;
     }
 
@@ -245,21 +212,21 @@ export class AntennaAddModalComponent {
   this.alertService.info(
     '系統已依據檔案內容自動修正埠數與運作頻段。\n\n' +
     (before
-      ? `原輸入：埠數=${before.inputPort ?? '-'}，頻段=${before.inputBand?.[0] ?? '-'}~${before.inputBand?.[1] ?? '-'}\n`
+      ? this.language.instant('原輸入：埠數={{ports}}，頻段={{low}}~{{high}}\n', { ports: before.inputPort ?? '-', low: before.inputBand?.[0] ?? '-', high: before.inputBand?.[1] ?? '-' })
       : '') +
-    `檔案偵測：埠數=${detect.detectedPort ?? '-'}，頻段=${detect.detectedBandStart ?? '-'}~${detect.detectedBandEnd ?? '-'}`
+    this.language.instant('檔案偵測：埠數={{ports}}，頻段={{low}}~{{high}}', { ports: detect.detectedPort ?? '-', low: detect.detectedBandStart ?? '-', high: detect.detectedBandEnd ?? '-' })
     );
   }
 
     this.fileValidated = !this.hasFileMismatch;
 
-    // Parse Excel metadata (non-blocking) - keep old logic for compatibility
-    const parsed = await this.parsePatternMeta(this.selectedFile, this.selectedFileBuffer || undefined);
-    this.parsedMeta = parsed;
     
     this.syncDraftFromForm();
     this.form.markAsDirty();
     this.form.updateValueAndValidity();
+    } finally {
+      if (version === this.importVersion) this.isParsing = false;
+    }
   }
 
   onDraftChanged(): void {
@@ -307,12 +274,7 @@ export class AntennaAddModalComponent {
    */
   private async __dbgParseSelectedExcel(file: File, buf?: ArrayBuffer): Promise<AntennaExcelDetectResult> {
     try {
-      const XLSX = await import('xlsx');
-      const buffer = buf || (await file.arrayBuffer());
-      const wb = XLSX.read(buffer, { type: 'array' });
-
-      const sheetNames = wb.SheetNames || [];
-      const parsed = parseAntennaWorkbookMetadata(wb);
+      const parsed = await parseAntennaFileMetadata(file, buf);
       if (parsed.ok === false) {
         return {
           detectedPort: null,
@@ -332,7 +294,7 @@ export class AntennaAddModalComponent {
         detectedBandEnd: freqEndMHz,
         portNames,
         source: 'cellB2',
-        sheetNamesSample: sheetNames.slice(0, 10),
+        sheetNamesSample: parsed.sheetNames.slice(0, 10),
       };
 
             return result;
@@ -459,7 +421,7 @@ private buildPayload(): AntennaUpsertDraft {
   private initForm(): void {
     this.form = this.fb.group(
       {
-        name: ['', [Validators.required, Validators.maxLength(16), Validators.pattern(this.NAME_RE)]],
+        name: ['', [Validators.required, Validators.maxLength(this.nameMaxLength), Validators.pattern(this.NAME_RE)]],
         type: ['指向', [Validators.required]],
         network: ['5G', [Validators.required]],
         freqStartMHz: ['', [Validators.required, Validators.pattern(/^\d+$/)]],
@@ -489,14 +451,18 @@ private buildPayload(): AntennaUpsertDraft {
   }
 
   onClose(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
   onCancel(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
   async onConfirm(): Promise<void> {
+    if (this.isParsing) return;
+    const version = this.importVersion;
     console.time('[Add] total');
     
     try {
@@ -548,6 +514,7 @@ private buildPayload(): AntennaUpsertDraft {
           const buf = this.selectedFileBuffer ?? (await this.selectedFile.arrayBuffer());
           this.selectedFileBuffer = buf;
           sha256sum = await this.computeSha256Hex(buf);
+          if (version !== this.importVersion) return;
           this.selectedFileSha256sum = sha256sum;
           console.timeLog('[Add] total', 'step: sha256 recalculated on confirm');
         } catch (err) {
@@ -583,74 +550,7 @@ private buildPayload(): AntennaUpsertDraft {
 
       }
 
-  private readonly NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
+  private readonly NAME_RE = /^[A-Za-z0-9_]+$/;
 
-  private async parsePatternMeta(file: File, buf?: ArrayBuffer): Promise<{ portCount: number; band: [number, number] } | null> {
-    try {
-      const XLSX = await import('xlsx');
-      const buffer = buf || (await file.arrayBuffer());
-      const wb = XLSX.read(buffer, { type: 'array' });
-
-      const firstSheetName = wb.SheetNames?.[0];
-      if (!firstSheetName) return null;
-      const ws = wb.Sheets[firstSheetName];
-      if (!ws) return null;
-
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) as any[][];
-      if (!Array.isArray(rows) || rows.length === 0) return null;
-
-      let portCount: number | null = null;
-      let bandStart: number | null = null;
-      let bandEnd: number | null = null;
-
-      const toPosInt = (v: any): number | null => {
-        const n = Number(v);
-        if (!Number.isFinite(n)) return null;
-        if (!Number.isInteger(n) || n <= 0) return null;
-        return n;
-      };
-
-      const extractPosInts = (arr: any[]): number[] => {
-        const out: number[] = [];
-        for (const v of arr) {
-          const n = toPosInt(v);
-          if (n != null) out.push(n);
-        }
-        return out;
-      };
-
-      for (let r = 0; r < rows.length; r++) {
-        const row = Array.isArray(rows[r]) ? rows[r] : [];
-        for (let c = 0; c < row.length; c++) {
-          const cellText = String(row[c] ?? '').trim().toLowerCase();
-
-          if (portCount == null && (cellText.includes('port') || cellText.includes('埠'))) {
-            const rightNums = extractPosInts(row.slice(c + 1));
-            if (rightNums.length > 0) {
-              portCount = rightNums[0];
-            }
-          }
-
-          if ((bandStart == null || bandEnd == null) && (cellText.includes('band') || cellText.includes('頻段'))) {
-            const rowNums = extractPosInts(row.slice(c + 1));
-            if (rowNums.length >= 2) {
-              bandStart = rowNums[0];
-              bandEnd = rowNums[1];
-            }
-          }
-        }
-      }
-
-      if (portCount == null || bandStart == null || bandEnd == null) {
-        return null;
-      }
-
-      const start = Math.min(bandStart, bandEnd);
-      const end = Math.max(bandStart, bandEnd);
-      return { portCount, band: [start, end] };
-    } catch (err) {
-      return null;
-    }
-  }
 
 }

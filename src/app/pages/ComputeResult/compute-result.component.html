@@ -1,7 +1,7 @@
 <div class="result-container">
   <div class="result-header">
-    <button class="back-btn" (click)="onBackClick()">← 返回編輯</button>
-    <h2>運算結果</h2>
+    <button class="back-btn" (click)="onBackClick()">{{ '← 返回編輯' | translate }}</button>
+    <h2>{{ '運算結果' | translate }}</h2>
   </div>
   
   <div class="result-content" *ngIf="resultData; else noResult">
@@ -10,7 +10,7 @@
   
   <ng-template #noResult>
     <div class="no-result">
-      <p>暫無運算結果</p>
+      <p>{{ '暫無運算結果' | translate }}</p>
     </div>
   </ng-template>
 </div>

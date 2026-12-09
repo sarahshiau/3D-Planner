@@ -74,7 +74,7 @@ export function isWifiPathLossEnabled(network: ProjectNetworkType): boolean {
   return network === 'WiFi' || network === '5G+WiFi';
 }
 
-export function formatPathLossModelOptionLabel(name: string, isDefault?: boolean): string {
+export function formatPathLossModelOptionLabel(name: string, isDefault?: boolean, defaultLabel = '預設'): string {
   const trimmed = String(name ?? '').trim() || '—';
-  return isDefault ? `(預設) ${trimmed}` : trimmed;
+  return isDefault ? `(${defaultLabel}) ${trimmed}` : trimmed;
 }

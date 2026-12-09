@@ -29,11 +29,9 @@
 - 路由：`/map-test`
 - 狀態：**開發測試用途**，內含 53 個 `console.log`，正式環境應確認處理方式
 
-### OSMScene（OSM 測試頁）
-- 路由：`/osmscene`
-- 狀態：**發測試用途**，功能與 EditScene 有重疊
+舊 `/osmscene` 網址沿用未知路徑規則。GIS 的 OSM 建物與 Leaflet 地圖仍由共用地圖模組提供。
 
 ## 建議接手確認事項
 
-- [ ] `GLBmap`、`MapTest`、`OSMScene` 三個頁面是否要繼續維護或移除？
+- [ ] 確認 `MapTest` 的維護用途。
 - [ ] `ComputeResult` 棄用

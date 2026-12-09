@@ -358,6 +358,29 @@ export function getWifiExistingBsFieldDefaults(
 }
 
 export function isWifiExistingBsProtocol(raw: unknown): boolean {
-  const value = String(raw ?? '').trim();
-  return value === 'Wi-Fi' || value === 'WiFi' || value.toLowerCase() === 'wifi';
+  const value = String(raw ?? '').trim().toLowerCase();
+  return value === 'wi-fi' || value === 'wifi';
+}
+
+export function isAccessPointRow(row: {
+  protocol?: unknown;
+  objectName?: unknown;
+  params?: { wifiProtocol?: unknown };
+} | null): boolean {
+  return isWifiExistingBsProtocol(row?.protocol)
+    || row?.params?.wifiProtocol != null
+    || row?.objectName === 'das_antenna';
+}
+
+/** Older projects can carry Wi-Fi access points alongside cellular stations in defaultBs. */
+export function readProjectStations(input: {
+  bsList?: { defaultBs?: unknown };
+  apList?: { defaultAp?: unknown };
+} | null | undefined) {
+  const stations = Array.isArray(input?.bsList?.defaultBs) ? input.bsList.defaultBs : [];
+  const aps = Array.isArray(input?.apList?.defaultAp) ? input.apList.defaultAp : [];
+  return {
+    defaultBs: stations.filter(row => !isAccessPointRow(row)),
+    defaultAp: [...aps, ...stations.filter(isAccessPointRow)],
+  };
 }

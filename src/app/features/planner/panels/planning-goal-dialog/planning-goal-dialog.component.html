@@ -1,0 +1,9 @@
+<div class="dt-modal-header">
+  <div class="dt-modal-title">{{ dialogTitle | translate }}</div>
+  <button type="button" class="dt-close-btn" (click)="cancelled.emit()">×</button>
+</div>
+<ng-content />
+<div class="dt-modal-footer">
+  <button type="button" class="dt-btn" (click)="cancelled.emit()">{{ '取消' | translate }}</button>
+  <button type="button" class="dt-btn dt-btn-primary" (click)="confirmed.emit()">{{ '確定' | translate }}</button>
+</div>

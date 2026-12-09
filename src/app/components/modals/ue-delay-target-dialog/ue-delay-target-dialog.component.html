@@ -1,14 +1,13 @@
-<div class="dt-modal-card">
-  <div class="dt-modal-header">
-    <div class="dt-modal-title">行動終端延遲目標設定</div>
-    <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
-  </div>
+<app-planning-goal-dialog
+  dialogTitle="行動終端延遲目標設定"
+  (cancelled)="onCancel()"
+  (confirmed)="onConfirm()">
 
   <div class="dt-modal-body">
     <div class="delay-grid">
-      <div class="delay-label">目標數量比(%)</div>
+      <div class="delay-label">{{ '目標數量比(%)' | translate }}</div>
       <div></div>
-      <div class="delay-label">延遲時間(ms)</div>
+      <div class="delay-label">{{ '延遲時間(ms)' | translate }}</div>
 
       <input class="dt-input" type="number" [(ngModel)]="countPct" />
       <span class="delay-op">&lt;=</span>
@@ -16,8 +15,4 @@
     </div>
   </div>
 
-  <div class="dt-modal-footer">
-    <button type="button" class="dt-btn" (click)="onCancel()">取消</button>
-    <button type="button" class="dt-btn dt-btn-primary" (click)="onConfirm()">確定</button>
-  </div>
-</div>
+</app-planning-goal-dialog>

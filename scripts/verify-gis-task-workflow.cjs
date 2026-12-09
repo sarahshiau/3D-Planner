@@ -1,0 +1,590 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { test } = require('node:test');
+const { buildSync } = require('esbuild');
+const { of, NEVER, Subject, throwError } = require('rxjs');
+
+const root = path.resolve(__dirname, '..');
+const [bundle] = buildSync({
+  stdin: {
+    contents: `
+      import '@angular/compiler';
+      export { GisTaskWorkflow } from './src/app/services/gis-task-workflow.service';
+      export { BaseTaskPayloadBuilder } from './src/app/builders/base-task-payload.builder';
+      export { GisProjectSettings } from './src/app/features/planner/project/gis-project-settings';
+      export { buildGisProjectTaskSnapshot, captureGisProjectTaskSnapshot, GisProjectTasks } from './src/app/features/planner/project/gis-project-task-snapshot';
+      export { GisProjectAutosave } from './src/app/features/planner/project/gis-project-autosave';
+      export { FieldDomainStoreService } from './src/app/services/field-domain-store.service';
+      export { prepareProjectTaskPayloads } from './src/app/builders/project-task-payload';
+      export { buildStoreTaskV2Payload, buildSimulationV2Payload } from './src/app/builders/store-task-v2.serializer';
+    `,
+    resolveDir: root,
+  },
+  absWorkingDir: root,
+  tsconfigRaw: { compilerOptions: { experimentalDecorators: true, baseUrl: '.' } },
+  external: ['rxjs', 'rxjs/operators'],
+  target: 'es2022',
+  platform: 'node',
+  format: 'cjs',
+  bundle: true,
+  write: false,
+}).outputFiles;
+const bundleModule = { exports: {} };
+new Function('module', 'exports', 'require', bundle.text)(bundleModule, bundleModule.exports, require);
+const {
+  GisTaskWorkflow, BaseTaskPayloadBuilder, buildGisProjectTaskSnapshot, captureGisProjectTaskSnapshot, prepareProjectTaskPayloads, FieldDomainStoreService,
+  buildStoreTaskV2Payload, buildSimulationV2Payload, GisProjectSettings, GisProjectTasks, GisProjectAutosave,
+} = bundleModule.exports;
+
+const body = (value) => ({ body: JSON.stringify(value) });
+const payload = { sessionid: 'session-a' };
+const buildSave = async () => payload;
+const until = async (condition) => {
+  for (let i = 0; i < 40; i++) {
+    if (condition()) return;
+    await Promise.resolve();
+  }
+  assert.ok(condition(), 'Expected asynchronous operation to begin');
+};
+
+function createWorkflow(overrides = {}) {
+  const calls = [];
+  const record = (method, args, value) => {
+    calls.push([method, ...args]);
+    return overrides[method]?.(...args) ?? of(value);
+  };
+  const flow = new GisTaskWorkflow({
+    postStoreTask: (_, opts) => record('save', [opts], body({
+      taskId: { create: 'project-a', update: opts.taskId, storeAsNew: 'project-b', storeAsCopy: 'copy-c' }[opts.action],
+    })),
+    postStoreResult: (request) => record('store-result', [request], {}),
+  }, {
+    postSimulation: (_, opts) => record('submit', [opts], body({ taskid: 'run-d' })),
+  }, {
+    getProgress: (...args) => record('poll', args, { progress: 100 }),
+    getCompleteCalcResult: (...args) => record('result', args, { metadata: { taskId: args[0], sessionId: args[1] }, output: {} }),
+    getHeatmap: (...args) => record('heatmap', args, {}),
+  });
+  const run = (controller = new AbortController(), updates = []) => flow.simulate(
+    'Project B', async () => ({ store: payload, buildSimulation: () => payload }),
+    () => payload.sessionid, controller.signal, (value) => updates.push(value),
+  );
+  return { flow, calls, run };
+}
+
+function createAutosaveFixture(save) {
+  const { flow, calls } = createWorkflow({ save });
+  flow.restoreProject('project-a', 'Project A');
+  const settings = new GisProjectSettings();
+  settings.rename('Project A');
+  const field = new FieldDomainStoreService();
+  const tasks = new GisProjectTasks({
+    field,
+    settings,
+    catalog: {},
+    sync: { registerMapBuildings() {} },
+    measurements: { read: () => ({ sceneBuildingMeshes: [], floorHeight: 11, obstacles: [], legacyObservations: [] }) },
+    workflow: flow,
+    builder: new BaseTaskPayloadBuilder(),
+    readEditor: () => ({ sceneName: 'Project A', sessionId: 'fixture', goalMode: 'simulation', planningSettings: null }),
+  });
+  const editor = { mounted: true, loading: false, editing: true, dragging: false, networkChangePending: false };
+  const notices = [];
+  const autosave = new GisProjectAutosave({
+    tasks,
+    workflow: flow,
+    readEditor: () => editor,
+    readSession: () => ({ userId: 'fixture-user', sessionId: 'fixture' }),
+    saved: (...args) => notices.push(args),
+    duplicateName: () => notices.push(['duplicate']),
+    failed: (error) => notices.push(['failed', error.message]),
+  });
+  return { autosave, editor, field, tasks, notices, calls, flow, settings };
+}
+
+test('autosave skips clean, dragging, busy views and retries a failed update on the next five-minute tick', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let fail = false;
+  const { autosave, editor, field, tasks, calls, notices, settings, flow } = createAutosaveFixture(() =>
+    fail ? throwError(() => new Error('save failed')) : undefined);
+  const advance = async (duration = 300000) => {
+    t.mock.timers.tick(duration);
+    await new Promise(setImmediate);
+  };
+  autosave.start();
+  try {
+    await advance();
+    assert.equal(calls.length, 0);
+    editor.dragging = true;
+    field.addUe({ x: 1, y: 2, z: 1 });
+    await advance(299999);
+    assert.equal(calls.length, 0);
+    await advance(1);
+    assert.equal(calls.length, 0);
+    editor.dragging = false;
+    await tasks.save('update', tasks.taskName);
+    assert.equal(settings.field.height, 11);
+    await advance();
+    assert.equal(calls.length, 1, 'normalization during manual save is covered by its saved snapshot');
+    field.addUe({ x: 3, y: 4, z: 2 });
+    for (const [key, blocked, ready] of [
+      ['mounted', false, true], ['loading', true, false],
+      ['editing', false, true], ['networkChangePending', true, false],
+    ]) {
+      editor[key] = blocked;
+      await advance();
+      assert.equal(calls.length, 1, key);
+      editor[key] = ready;
+    }
+    let finishBusy;
+    const busy = flow.runEditorOperation('compute', () => new Promise(resolve => { finishBusy = resolve; }));
+    await advance();
+    assert.equal(calls.length, 1);
+    finishBusy();
+    await busy;
+    fail = true;
+    await advance();
+    assert.deepEqual(notices, [['failed', 'save failed']]);
+    fail = false;
+    await advance();
+    assert.deepEqual(calls.map(([, request]) => [request.action, request.taskId]), Array(3).fill(['update', 'project-a']));
+    assert.deepEqual(notices.at(-1), ['update', 'Project A']);
+    await advance();
+    assert.equal(calls.length, 3);
+  } finally {
+    autosave.stop();
+  }
+});
+
+test('autosave retries the captured edit scene while results are open', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let offline = true;
+  const { autosave, editor, field, tasks, calls, notices } = createAutosaveFixture(() =>
+    offline ? throwError(() => new Error('offline')) : of(body({ taskId: 'project-a' })));
+  const advance = async () => { t.mock.timers.tick(300000); await new Promise(setImmediate); };
+  autosave.start();
+  try {
+    field.addUe({ x: 2, y: 3, z: 1 });
+    await autosave.captureBeforeResults(new AbortController().signal);
+    editor.editing = false;
+    tasks.storePayload = () => { throw new Error('read result scene instead of the edit snapshot'); };
+    await advance();
+    assert.deepEqual(notices, [['failed', 'offline']]);
+    offline = false;
+    await advance();
+    assert.deepEqual(notices.at(-1), ['update', 'Project A']);
+    assert.equal(tasks.hasChanges, false);
+    await advance();
+    assert.equal(calls.length, 2);
+  } finally {
+    autosave.stop();
+  }
+});
+
+test('autosave keeps edits made during a request and stops publishing when the project leaves', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const manualResponse = new Subject();
+  const leavingResponse = new Subject();
+  let saves = 0;
+  const { autosave, field, tasks, calls, notices, flow } = createAutosaveFixture(() =>
+    ++saves === 1 ? manualResponse : leavingResponse);
+  autosave.start();
+  try {
+    field.addUe({ x: 1, y: 2, z: 1 });
+    const manual = tasks.save('update', tasks.taskName);
+    await until(() => manualResponse.observed);
+    field.addUe({ x: 6, y: 7, z: 1 });
+    manualResponse.next(body({ taskId: 'project-a' }));
+    await manual;
+    t.mock.timers.tick(300000);
+    await until(() => leavingResponse.observed);
+    assert.equal(calls.length, 2, 'edits after the manual request still need saving');
+    autosave.stop();
+    leavingResponse.next(body({ taskId: 'project-a' }));
+    await new Promise(setImmediate);
+    assert.equal(leavingResponse.observed, false);
+    assert.equal(flow.busy, false);
+    assert.deepEqual(notices, []);
+    t.mock.timers.tick(600000);
+    assert.equal(calls.length, 2);
+  } finally {
+    autosave.stop();
+  }
+});
+
+test('create, update, save as, copy, submission, polling and saved result use their own accepted IDs', async () => {
+  const { flow, calls, run } = createWorkflow();
+  await flow.save('create', 'Project A', buildSave);
+  await flow.save('update', 'Project A', buildSave);
+  await flow.save('storeAsNew', 'Project B', buildSave);
+  const { task } = await run();
+  assert.equal(flow.projectTaskId, 'project-b');
+  assert.deepEqual(calls.filter(c => c[0] === 'save').map(([, r]) => [r.action, r.taskId]), [
+    ['create', ''], ['update', 'project-a'], ['storeAsNew', 'project-a'], ['storeAsCopy', ''],
+  ]);
+  assert.equal(calls.find(c => c[0] === 'submit')[1].taskId, 'copy-c');
+  assert.deepEqual(calls.filter(c => ['poll', 'result', 'heatmap'].includes(c[0])), [
+    ['poll', 'run-d', 'session-a'], ['result', 'run-d', 'session-a'], ['heatmap', 'run-d', 'session-a'],
+  ]);
+  await flow.storeResult(task, 'user-a');
+  assert.deepEqual(calls.at(-1), ['store-result', { taskId: 'run-d', sessionId: 'session-a', taskName: 'Project B', userId: 'user-a' }]);
+  assert.equal(flow.projectTaskId, 'project-b');
+});
+
+test('GIS editor operations remain exclusive when a cancelled computation finishes late', async () => {
+  const { flow } = createWorkflow();
+  let finishCompute;
+  let finishRead;
+  let computeSignal;
+  const compute = flow.runEditorOperation('compute', signal => {
+    computeSignal = signal;
+    return new Promise(resolve => { finishCompute = resolve; });
+  });
+  await flow.runEditorOperation('save', () => assert.fail('save entered during computation'));
+  await flow.runEditorOperation('readResult', () => assert.fail('history entered during computation'));
+  assert.equal(flow.isRunning('compute'), true);
+  flow.cancelOperation('compute');
+  assert.equal(computeSignal.aborted, true);
+  const read = flow.runEditorOperation('readResult', () => new Promise(resolve => { finishRead = resolve; }));
+  finishCompute();
+  await compute;
+  assert.equal(flow.isRunning('readResult'), true);
+  finishRead();
+  await read;
+  assert.equal(flow.busy, false);
+});
+
+test('save requests are serialized while a delayed create is pending', async () => {
+  const heldCreate = new Subject();
+  const { flow, calls } = createWorkflow({
+    save: (opts) => opts.action === 'create' ? heldCreate : undefined,
+  });
+  const create = flow.save('create', 'Project A', buildSave);
+  const secondCreate = flow.save('create', 'Project A', buildSave);
+  const saveAs = flow.save('storeAsNew', 'Project B', buildSave);
+  await until(() => calls.length === 1);
+  assert.equal(calls[0][1].taskId, '');
+  heldCreate.next(body({ taskId: 'project-a' }));
+  await Promise.all([create, secondCreate, saveAs]);
+  assert.deepEqual(calls.map(([, r]) => [r.action, r.taskId]), [
+    ['create', ''], ['update', 'project-a'], ['storeAsNew', 'project-a'],
+  ]);
+  assert.equal(flow.projectTaskId, 'project-b');
+});
+
+test('missing and mismatched identifiers never advance to an unrelated operation', async () => {
+  for (const action of ['create', 'storeAsNew', 'storeAsCopy']) {
+    const { flow, calls, run } = createWorkflow({
+      save: (options) => options.action === action ? of(body({ result: 1 })) : undefined,
+    });
+    if (action !== 'create') flow.restoreProject('project-a', 'Project A');
+    await assert.rejects(action === 'storeAsCopy' ? run() : flow.save(action, 'Next', buildSave), /缺少任務 ID/);
+    assert.equal(flow.projectTaskId, action === 'create' ? '' : 'project-a');
+    assert.equal(calls.length, 1);
+  }
+
+  const cases = [
+    [{ submit: () => of(body({ result: 1 })) }, /缺少任務 ID/, 'submit'],
+    [{ submit: () => of(body({ taskId: 'project-a' })) }, /編輯專案 ID/, 'submit'],
+    [{ result: () => of({ metadata: { taskId: 'different-job' } }) }, /任務 ID 與模擬任務不符/, 'heatmap'],
+    [{ result: () => of({ metadata: { sessionId: 'different-session' } }) }, /sessionId 與模擬任務不符/, 'heatmap'],
+  ];
+  for (const [overrides, message, lastCall] of cases) {
+    const { flow, calls, run } = createWorkflow(overrides);
+    flow.restoreProject('project-a', 'Project A');
+    await assert.rejects(run(), message);
+    assert.equal(calls.at(-1)[0], lastCall);
+    assert.equal(flow.projectTaskId, 'project-a');
+  }
+
+  const { flow } = createWorkflow({
+    save: (options) => of(body(options.taskName === 'Legacy' ? {} : { taskId: 'wrong-project' })),
+  });
+  flow.restoreProject('project-a', 'Project A');
+  await assert.rejects(flow.save('update', 'Wrong', buildSave), /專案 ID 與請求不符/);
+  assert.equal((await flow.save('update', 'Legacy', buildSave)).taskId, 'project-a');
+});
+
+test('progress waits for both engines, retries request timeouts, and terminates on a gateway timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  let polls = 0;
+  const { flow, calls, run } = createWorkflow({
+    poll: () => {
+      polls++;
+      if (polls === 1) return NEVER;
+      if (polls === 2) return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 40 } });
+      assert.deepEqual(updates, [40]);
+      assert.equal(calls.some(c => c[0] === 'result'), false);
+      return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 100 } });
+    },
+  });
+  flow.restoreProject('project-a', 'Project A');
+  const updates = [];
+  const pending = run(new AbortController(), updates);
+  await until(() => polls === 1);
+  t.mock.timers.tick(10000);
+  t.mock.timers.reset();
+  await pending;
+  assert.deepEqual(updates, [40, 100]);
+  assert.ok(calls.filter(c => c[0] === 'poll').every(c => c[1] === 'run-d'));
+
+  const gateway = createWorkflow({ poll: () => throwError(() => ({ status: 504 })) });
+  gateway.flow.restoreProject('project-a', 'Project A');
+  await assert.rejects(gateway.run(), { status: 504 });
+  assert.equal(gateway.calls.at(-1)[0], 'poll');
+  assert.equal(gateway.flow.projectTaskId, 'project-a');
+});
+
+test('progress stops after 200 attempts without another interval or a result request', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  const timestamps = [];
+  const { flow, calls, run } = createWorkflow({
+    poll: () => {
+      timestamps.push(Date.now());
+      return of({ pathLoss: { progress: 50 } });
+    },
+  });
+  flow.restoreProject('project-a', 'Project A');
+  const finished = assert.rejects(run(), /progress polling timeout/);
+  await until(() => timestamps.length === 1);
+  for (let attempt = 1; attempt < 200; attempt++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(3000);
+  }
+  await finished;
+  assert.deepEqual(timestamps.map(time => time - timestamps[0]), Array.from({ length: 200 }, (_, i) => i * 3000));
+  assert.equal(calls.at(-1)[0], 'poll');
+});
+
+test('cancellation or editor teardown ignores delayed responses, and retry stays with the new run', async () => {
+  const delayed = new Subject();
+  let count = 0;
+  const { flow, calls, run } = createWorkflow({
+    submit: () => ++count === 1 ? delayed : of(body({ taskId: 'new-run' })),
+  });
+  flow.restoreProject('project-a', 'Project A');
+  const controller = new AbortController();
+  const first = assert.rejects(run(controller), { name: 'AbortError' });
+  await until(() => count === 1);
+  controller.abort();
+  const second = await run();
+  delayed.next(body({ taskId: 'late-run' }));
+  await first;
+  assert.equal(second.task.taskId, 'new-run');
+  assert.deepEqual(calls.filter(c => c[0] === 'poll').map(c => c[1]), ['new-run']);
+
+  const destroyed = createWorkflow({ poll: () => NEVER });
+  destroyed.flow.restoreProject('old-project', 'Old');
+  const abandoned = assert.rejects(destroyed.run(), { name: 'AbortError' });
+  await until(() => destroyed.calls.some(c => c[0] === 'poll'));
+  destroyed.flow.close();
+  await abandoned;
+  assert.equal(destroyed.calls.at(-1)[0], 'poll');
+  const next = createWorkflow();
+  await next.flow.save('create', 'New Project', buildSave);
+  assert.equal(next.flow.projectTaskId, 'project-a');
+  assert.equal(destroyed.flow.projectTaskId, 'old-project');
+});
+
+test('a late result cannot be accepted after another project becomes current in the editor', async () => {
+  const delayed = new Subject();
+  const { flow, calls, run } = createWorkflow({ result: () => delayed });
+  flow.restoreProject('project-a', 'Project A');
+  const abandoned = assert.rejects(run(), /運算期間專案已變更/);
+  await until(() => calls.some(call => call[0] === 'result'));
+  await flow.save('storeAsNew', 'Project B', buildSave);
+  delayed.next({ metadata: { taskId: 'run-d', sessionId: 'session-a' }, output: {} });
+  delayed.complete();
+  await abandoned;
+  assert.equal(flow.projectTaskId, 'project-b');
+});
+
+test('simulation prepares the request pair once and checks the live session before submission', async () => {
+  const copy = new Subject();
+  const { flow, calls } = createWorkflow({ save: () => copy });
+  flow.restoreProject('project-a', 'Project A');
+  let activeSession = payload.sessionid;
+  let preparations = 0;
+  let builtSimulation = 0;
+  const run = flow.simulate('Project A', async () => {
+    preparations++;
+    return { store: payload, buildSimulation: () => { builtSimulation++; return payload; } };
+  }, () => activeSession, new AbortController().signal, () => {});
+  const rejected = assert.rejects(run, /運算期間登入狀態已變更/);
+  await until(() => calls.some(call => call[0] === 'save'));
+  activeSession = 'session-b';
+  copy.next(body({ taskId: 'copy-a' }));
+  await rejected;
+  assert.equal(preparations, 1);
+  assert.equal(builtSimulation, 0);
+  assert.deepEqual(calls.map(call => call[0]), ['save']);
+  assert.equal(flow.projectTaskId, 'project-a');
+});
+
+
+test('GIS project settings preserve the map anchor and restore the confirmed network independently', () => {
+  const settings = new GisProjectSettings();
+  const other = new GisProjectSettings();
+  const bounds = { south: 24.77, west: 121.04, north: 24.78, east: 121.05 };
+  settings.initialize({
+    networkType: '5G+WiFi', band: 'n257', wifiBand: '5GHz',
+    fieldSize: { height: -1 }, cutHeights: [null, 2, ' 4.5 ', '', 6, 10],
+    solverConfig: { maxDepth: 5 },
+  }, bounds);
+  assert.equal(settings.field.band, 'n78');
+  assert.equal(settings.field.wifiBand, '5GHz');
+  assert.equal(settings.field.height, 3.5);
+  assert.equal(settings.field.solverConfig.maxDepth, 5);
+  assert.deepEqual(settings.field.cutHeights, ['2', '4.5', '6']);
+  assert.deepEqual(settings.map.bbox, bounds);
+  assert.notEqual(settings.map.bbox, bounds);
+  assert.equal(settings.field.length, settings.map.widthMeters);
+  assert.equal(settings.field.width, settings.map.heightMeters);
+  assert.ok(Math.abs(settings.field.gpsOriginLat - bounds.south) < 0.000001);
+  assert.ok(Math.abs(settings.field.gpsOriginLon - bounds.west) < 0.000001);
+
+  settings.field.gpsOriginLat = 25;
+  settings.field.gpsOriginLon = 122;
+  settings.markGpsOriginEdited();
+  settings.initialize(null, { ...bounds, north: 24.79 });
+  assert.deepEqual([settings.field.gpsOriginLat, settings.field.gpsOriginLon], [25, 122]);
+
+  const confirmedPathLoss = { ...settings.field.defaultPathLossModel };
+  settings.field.networkType = 'WiFi';
+  settings.field.band = '';
+  settings.field.defaultPathLossModel['5g'] = -1;
+  assert.equal(settings.allowsPlacement('antenna_1'), false);
+  const stations = [
+    { id: 'station', protocol: '5G' }, { id: 'ap', protocol: 'Wi-Fi' },
+  ];
+  const earlier = settings.prepareNetworkChange('WiFi', stations);
+  const current = settings.prepareNetworkChange('WiFi', stations);
+  assert.deepEqual(current.stationIds, ['station']);
+  assert.equal(settings.completeNetworkChange(earlier, true), false);
+  assert.equal(settings.field.networkType, 'WiFi');
+  assert.equal(settings.completeNetworkChange(current, false), false);
+  assert.equal(settings.field.networkType, '5G+WiFi');
+  assert.equal(settings.field.band, 'n78');
+  assert.deepEqual(settings.field.defaultPathLossModel, confirmedPathLoss);
+  assert.equal(settings.allowsPlacement('antenna_1'), true);
+
+  settings.field.networkType = '5G';
+  settings.field.band = 'n79';
+  settings.field.wifiBand = '';
+  const confirmed = settings.prepareNetworkChange('5G', stations);
+  assert.deepEqual(confirmed.stationIds, [], 'pure 5G retains existing AP rows');
+  settings.field.band = 'n257';
+  assert.equal(settings.completeNetworkChange(confirmed, true), true);
+  assert.deepEqual([settings.field.networkType, settings.field.band, settings.field.wifiBand], ['5G', 'n79', '']);
+  assert.equal(settings.completeNetworkChange(confirmed, true), false);
+  assert.equal(other.field.networkType, '5G');
+  assert.equal(other.map, null);
+});
+
+test('store and simulation payloads use the same detached field data without a scene', () => {
+  const settings = {
+    projectName: 'Offset field', fieldMapSource: 'gis', networkType: '5G',
+    length: 100, width: 80, height: 15, cutHeights: ['2', '', '6'], heatmapGrid: '1x1',
+    sinrThreshold: 17, rsrpThreshold: -91, band: 'n78', wifiBand: '5GHz',
+    solverConfig: { maxDepth: 5, reflection: false, refraction: true, diffraction: false },
+  };
+  const field = {
+    existingBs: [], candidateBs: [], intelligentPanels: [], candidateRis: [],
+    ueList: [], obstacles: [], zones: [], observes: [], subfields: [], regionalDivisions: [],
+  };
+  const bbox = { south: 24.77, west: 121.04, north: 24.78, east: 121.05 };
+  const sceneBuildingMeshes = [{
+    name: 'building-historic',
+    metadata: { finalLocalForMesh: { x: 20, z: 30 } },
+    boundingBox: {
+      minimumWorld: { x: -33, y: 2, z: -14 },
+      maximumWorld: { x: -27, y: 14, z: -6 },
+    },
+  }];
+  const obstacleList = [{
+    name: 'building-historic', position: [20, 30, 2], shape: 0, floorId: 1,
+    obstLength: 6, obstWidth: 8, obstHeight: 12,
+  }];
+  const snapshot = buildGisProjectTaskSnapshot({
+    settings, field, sceneName: 'Scene', taskId: 'historic-project', sessionId: 'session-a',
+    now: new Date('2026-01-01T00:00:00Z'), meta: { bbox },
+    sceneBuildingMeshes, obstacleList, userPlacedObstacles: [], subfieldList: [],
+    floorHeight: 15, planningMode: false, onlyRealBsPosition: true, planningSettings: null,
+    gpsAnchor: { originLat: 24.77, originLon: 121.04, originAlt: 0 },
+  });
+  settings.solverConfig.maxDepth = 9;
+  field.ueList.push({ x: 30, y: 45, z: 1, rxGain: 0 });
+  bbox.north = 24.79;
+  sceneBuildingMeshes[0].metadata.finalLocalForMesh.x = 55;
+  obstacleList[0].position[0] = 55;
+  assert.equal(snapshot.input.taskMeta.taskId, 'historic-project');
+  assert.deepEqual(snapshot.input.basicField.ueList, []);
+  assert.deepEqual(snapshot.input.basicField.cutHeights, [2, 6]);
+  assert.equal(snapshot.input.basicField.solverConfig.maxDepth, 5);
+  assert.equal(snapshot.mapContext.gpsBounds.latitudeMax, 24.78);
+  assert.equal(snapshot.obstacleList[0].position[0], 20);
+  const original = structuredClone(snapshot);
+  const prepared = prepareProjectTaskPayloads(snapshot, new BaseTaskPayloadBuilder());
+  const simulation = prepared.buildSimulation();
+  assert.deepEqual(JSON.parse(simulation.obstacleInfo).slice(0, 6), [20, 30, 2, 6, 8, 12]);
+  const storeRequest = buildStoreTaskV2Payload(prepared.store, { action: 'storeAsCopy', taskId: '' });
+  const simRequest = buildSimulationV2Payload(simulation, { taskId: 'copy-c' });
+  assert.equal(storeRequest.taskId, '');
+  assert.equal(simRequest.taskId, 'copy-c');
+  assert.deepEqual(storeRequest.map.gpsBounds, simRequest.map.gpsBounds);
+  assert.deepEqual(storeRequest.map.height, simRequest.map.height);
+  assert.deepEqual(storeRequest.solverConfig, original.input.basicField.solverConfig);
+  assert.deepEqual(simRequest.solverConfig, storeRequest.solverConfig);
+  assert.deepEqual(snapshot, original);
+});
+
+test('GIS snapshot capture registers map data once and detaches the measured obstacle and RIS defaults', async () => {
+  const field = new FieldDomainStoreService();
+  const panel = field.addIntelligentPanel({ x: 10, y: 12, z: 2, risId: null, profileId: 99 });
+  const settings = {
+    projectName: 'Measured field', fieldMapSource: 'gis', networkType: '5G',
+    length: 100, width: 80, height: 15, cutHeights: ['2'], heatmapGrid: '1x1',
+    sinrThreshold: 17, rsrpThreshold: -91, band: 'n78', wifiBand: '5GHz',
+    solverConfig: { maxDepth: 5, reflection: false, refraction: true, diffraction: false },
+  };
+  const originalFootprint = [{ x: 15, z: 20 }, { x: 25, z: 20 }, { x: 25, z: 40 }];
+  const position = [20, 30, 2];
+  let registrations = 0;
+  let measurements = 0;
+  const snapshot = await captureGisProjectTaskSnapshot({
+    field, catalog: {
+      defaultRis: async () => ({ risID: 14, profileID: 18 }),
+      firstProfile: () => assert.fail('default profile is already available'),
+    },
+    readSettings: () => settings,
+    readProject: () => ({ meta: null, sceneName: 'Scene', taskId: 'project-A', sessionId: 'fixture',
+      planningMode: false, planningSettings: null, gpsAnchor: null }),
+    registerMapBuildings: () => {
+      registrations++;
+      field.addObstacle({ id: 'building-1', shape: 'building', width: 20, length: 10,
+        height: 12, metadata: { footprintVertices: originalFootprint } });
+    },
+    measure: (state, measuredSettings) => {
+      measurements++;
+      assert.equal(measuredSettings.projectName, settings.projectName);
+      assert.equal(state.intelligentPanels[0].profileID, 18);
+      return { sceneBuildingMeshes: [], floorHeight: 14, legacyObservations: [],
+        obstacles: [{ row: state.obstacles[0], position, footprintPoints: originalFootprint }] };
+    },
+  });
+  assert.equal(registrations, 1);
+  assert.equal(measurements, 1);
+  assert.equal(snapshot.onlyRealBsPosition, true);
+  settings.solverConfig.maxDepth = 7;
+  field.updateIntelligentPanel(panel.id, { x: 42 });
+  position[0] = 93;
+  originalFootprint[0].x = 99;
+  assert.equal(snapshot.input.basicField.solverConfig.maxDepth, 5);
+  assert.equal(snapshot.input.basicField.intelligentPanels[0].x, 10);
+  assert.equal(snapshot.input.basicField.intelligentPanels[0].risID, 14);
+  assert.deepEqual(snapshot.obstacleList[0].position, [20, 30, 2]);
+  assert.equal(snapshot.obstacleList[0].footprintPoints[0].x, 15);
+  assert.equal(snapshot.obstacleList[0].shape, 4);
+  assert.equal(snapshot.floorHeight, 14);
+});
+

@@ -328,10 +328,8 @@ export function resolveRayTracingSliceIndex(
   }
 
   let idx = zLevels.findIndex((v) => Number(v) === target);
-  let matchMode: 'exact' | 'fuzzy' | 'fallback-0' = 'exact';
   if (idx < 0) {
     idx = zLevels.findIndex((v) => Math.abs(Number(v) - target) < 0.05);
-    matchMode = 'fuzzy';
   }
   if (idx < 0) {
     console.warn('[HEATMAP][RT_SLICE_INDEX] sliceHeight not in input.zValue; fallback 0', {
@@ -339,7 +337,6 @@ export function resolveRayTracingSliceIndex(
       zLevels,
     });
     idx = 0;
-    matchMode = 'fallback-0';
   }
 
   if (valuesLen > 0 && idx >= valuesLen) {
@@ -662,23 +659,6 @@ function pickEvaluationGoal(metric: unknown): string | null {
   if (!metric || typeof metric !== 'object') return null;
   const goal = (metric as Record<string, unknown>)['goal'];
   return goal == null ? null : String(goal);
-}
-
-function extractV2SliceCountsMatrix(field: unknown): number[][] {
-  if (!Array.isArray(field)) return [];
-  const rows: number[][] = [];
-  for (const floor of field) {
-    const slices = Array.isArray((floor as Record<string, unknown>)?.['slices'])
-      ? ((floor as Record<string, unknown>)['slices'] as unknown[])
-      : [];
-    for (const slice of slices) {
-      const counts = (slice as Record<string, unknown>)?.['counts'];
-      if (Array.isArray(counts)) {
-        rows.push(counts.map((v) => Number(v) || 0));
-      }
-    }
-  }
-  return rows;
 }
 
 function bridgeFieldStatistics(proto: Record<string, unknown>): Record<string, unknown> | undefined {

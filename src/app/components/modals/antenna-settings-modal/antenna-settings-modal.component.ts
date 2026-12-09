@@ -1,5 +1,7 @@
-import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import type { AntennaSettingsConfirmPayload } from 'src/app/features/planner/field/device-settings';
 
 export interface AntennaSettingsRowLike {
   id: string;
@@ -13,21 +15,14 @@ export interface AntennaSettingsRowLike {
   antennaAngleMode?: 'system' | 'custom';
 }
 
-export interface AntennaSettingsConfirmPayload {
-  rowId: string;
-  installation: 'custom' | 'ceiling' | 'wall';
-  theta: number;
-  phi: number;
-  gain: number;
-  angleMode: 'system' | 'custom';
-}
-
 @Component({
   selector: 'app-antenna-settings-modal',
+  host: { class: 'planner-object-settings' },
   templateUrl: './antenna-settings-modal.component.html',
   styleUrls: ['./antenna-settings-modal.component.scss'],
 })
 export class AntennaSettingsModalComponent implements OnChanges {
+  private readonly language = inject(TranslationService);
   @Input() visible = false;
   @Input() row: AntennaSettingsRowLike | null = null;
   @Input() variant: 'full' | 'placeable' = 'full';
@@ -65,10 +60,10 @@ export class AntennaSettingsModalComponent implements OnChanges {
   get title(): string {
     const seq = this.row?.seq;
     if (this.variant === 'placeable') {
-      return seq != null ? `可安裝無線基站位置【No.${seq}】天線參數設定` : '可安裝無線基站位置 天線參數設定';
+      return seq != null ? this.language.instant('可安裝無線基站位置【No.{{id}}】天線參數設定', { id: seq }) : '可安裝無線基站位置 天線參數設定';
     }
     const no = Number.isFinite(this.antennaNo) && this.antennaNo > 0 ? Math.floor(this.antennaNo) : 1;
-    return seq != null ? `天線【No.${seq}.${no}】參數設定` : '天線參數設定';
+    return seq != null ? this.language.instant('天線【No.{{station}}.{{antenna}}】參數設定', { station: seq, antenna: no }) : '天線參數設定';
   }
 
   onBackdropClick(): void {

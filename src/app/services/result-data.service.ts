@@ -68,6 +68,7 @@ export interface ResultMvpChart {
 export interface ResultMvpBsPerfRow {
   bsId: string;
   bsName: string;
+  locations?: { station: string; antennas: string[] };
 
   servedUe: number;
   avgThroughputMbps: number;
@@ -123,7 +124,7 @@ export interface ResultMvpData {
   };
 
   existingComponents: {
-    bs: Array<{ id: string; name: string }>;
+    bs: Array<{ id: string; name: string; locations?: { station: string; antennas: string[] } }>;
     ris: Array<{ id: string; name: string }>;
   };
 
@@ -156,6 +157,14 @@ export interface ResultMvpData {
     charts: ResultMvpChart[];
   };
 
+}
+
+export function buildCoverageGoal(
+  title: string,
+  resultCoveragePct: number,
+  thresholdCoveragePct: number,
+): ResultMvpData['meta']['goal'] {
+  return { title, resultCoveragePct, thresholdCoveragePct, passed: resultCoveragePct >= thresholdCoveragePct };
 }
 
 @Injectable({ providedIn: 'root' })

@@ -431,76 +431,18 @@ const z = dLat * 111111;  // 米
 
 ### 场景 1：加载一个地区的建筑
 
+正式流程由 `MapPickerComponent` 選定範圍。`GisProjectOpen` 呼叫 `MapPreviewService.generateCommitted()` 載入地面和建物。底層生成流程如下。
+
 ```typescript
-// MapSceneComponent.ts
-
-import { MapGeneratorService, BBox } from '...';
-import { Scene } from '@babylonjs/core';
-
-export class MapSceneComponent {
-  buildingMeshes: Mesh[] = [];
-  
-  constructor(private mapGen: MapGeneratorService) {}
-  
-  async loadBuildingsForBBox(bbox: BBox): Promise<void> {
-    // 1️⃣ 获取 OSM 数据
-    let osmData: any;
-    try {
-      osmData = await this.mapGen.getOSMData(bbox);
-      console.log(`✅ 查询成功：${osmData.elements.length} 个要素`);
-    } catch (error) {
-      console.error('❌ Overpass 查询失败:', error);
-      return;
-    }
-    
-    // 2️⃣ 生成建筑 Mesh
-    this.buildingMeshes = this.mapGen.generateBuildings(
-      this.babylonScene,
-      osmData,
-      bbox
-    );
-    
-    // 3️⃣ 统计
-    console.log(`✅ 生成 ${this.buildingMeshes.length} 栋建筑`);
-    
-    // 4️⃣ 计算总建筑高度
-    const totalHeight = this.buildingMeshes.reduce(
-      (sum, mesh) => sum + mesh.metadata.baseHeightM,
-      0
-    );
-    const avgHeight = totalHeight / this.buildingMeshes.length;
-    console.log(`平均高度: ${avgHeight.toFixed(1)} 米`);
-  }
-}
+const osmData = await mapGenerator.getOSMData(bbox, signal);
+const buildingMeshes = mapGenerator.generateBuildings(scene, osmData, bbox);
 ```
 
 ---
 
 ### 场景 2：交互（点击建筑获取信息）
 
-```typescript
-// MapSceneComponent.ts
-
-onPointerDown(evt: PointerEvent): void {
-  const hit = this.babylonScene.pick(evt.clientX, evt.clientY);
-  
-  if (hit?.hit?.metadata?.type === 'osm_building') {
-    const building = hit.hit as Mesh;
-    const info = building.metadata;
-    
-    console.log('🏢 点击了建筑:', {
-      OSM ID: info.osmId,
-      名称: info.tags.name || '(未命名)',
-      高度: `${info.baseHeightM} 米`,
-      楼层: info.tags['building:levels'] || '?',
-      材料: info.tags.material || '?',
-      衰减: `${info.attenuation} dB`,
-      位置: { x: building.position.x, z: building.position.z },
-      尺寸: { width: info.width, length: info.length }
-    });
-  }
-}
-```
+`GisSceneSelection` 解析命中的場景節點，`GisSceneTargets` 透過場景登錄對應到建物場域列。編輯頁使用該列開啟建物設定，`GisObstacleScene` 同步輪廓、底高和材質。
 
 ---
 

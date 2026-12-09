@@ -1,0 +1,30 @@
+<!-- src/app/panels/edit-file-panel/edit-file-panel.component.html -->
+<div class="file-panel">
+  <!-- Panel Header -->
+  <div class="panel-header">
+    <h3 class="panel-title">{{ '檔案' | translate }}</h3>
+  </div>
+
+  <!-- Panel Body -->
+  <div class="panel-body file-panel">
+
+    <!-- 儲存 / 匯出 -->
+    <div class="file-actions">
+      <button class="primary-btn btn" type="button" (click)="saveProject()">{{ '儲存專案' | translate }}</button>
+
+      <button
+        class="secondary-btn btn"
+        (click)="exportGlb()"
+        [disabled]="exportBusy"
+      >
+        {{ (exportBusy ? '匯出中...' : '匯出 GLB') | translate }}
+      </button>
+    </div>
+    <div class="export-debug" *ngIf="lastExportedGlbFileName">
+      {{ '匯出成功：' | translate }}{{ lastExportedGlbFileName }}
+    </div>
+    
+    <!-- 【新增】最後一次儲存的 requestId 顯示，方便你確認流程真的有跑 -->
+
+  </div>
+</div>

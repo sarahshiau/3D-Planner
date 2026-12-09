@@ -106,3 +106,24 @@
     letter-spacing: 0.3px;
   }
 }
+
+.coord-input:lang(en) {
+  .coord-input__head { flex-wrap: wrap; }
+
+  .coord-input__grid { align-items: end; }
+
+  .coord-field {
+    flex: 1 1 7rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  .coord-input__unit { padding-bottom: 8px; }
+}

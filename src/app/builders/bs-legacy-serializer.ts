@@ -536,6 +536,7 @@ export function normalizeStoreTaskAntennaInBs(item: unknown, index: number): Rec
 
   return {
     id: Number.isFinite(parsedId) && parsedId > 0 ? parsedId : index + 1,
+    ...(raw['modelId'] != null ? { modelId: Number(raw['modelId']) } : {}),
     floorId: Number.isFinite(floorId) ? floorId : 1,
     position: {
       coordinate: [
@@ -543,7 +544,7 @@ export function normalizeStoreTaskAntennaInBs(item: unknown, index: number): Rec
         Number(coordinate[1] ?? 0),
         Number(coordinate[2] ?? 0),
       ],
-      installation: STORE_TASK_INSTALLATION,
+      installation: posRaw['installation'] ?? raw['installation'] ?? STORE_TASK_INSTALLATION,
     },
     gain: Number(raw['gain'] ?? 0),
     ulFrequency: Number(raw['ulFrequency'] ?? 0),
@@ -693,6 +694,7 @@ export function buildStoreTaskDefaultApItemFromRow(
   index: number,
   options?: { wifiBand?: string | null }
 ): Record<string, unknown> {
+  if (row.restoredAp) return { ...row.restoredAp, id: parseRowId(row, index) };
   const pos: [number, number, number] = [
     Number(row?.x ?? 0),
     Number(row?.y ?? 0),

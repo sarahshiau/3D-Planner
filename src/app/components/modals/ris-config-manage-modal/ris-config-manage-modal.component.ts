@@ -1,6 +1,7 @@
-import { Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
 import { Subject, take } from 'rxjs';
-import { RisProfileRow, RisProfileListRow } from '../../../models/ris.model';
+import { RisProfileListRow } from '../../../models/ris.model';
 import { RisService } from '../../../services/ris.service';
 import { AlertService } from 'src/app/services/alert.service';
 
@@ -26,6 +27,7 @@ export interface PatternTarget {
   styleUrls: ['./ris-config-manage-modal.component.scss'],
 })
 export class RisConfigManageModalComponent implements OnInit, OnDestroy {
+  private readonly language = inject(TranslationService);
   @Input() zIndexBase = 3010;
   @Input() risName = '';
   @Input() risID = 0; // ✅ RIS ID for profile lookup
@@ -118,7 +120,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
           this.clampPage();
         },
         error: (err) => {
-          this.errorMsg = `Failed to load profiles: ${err?.message || 'Unknown error'}`;
+          this.errorMsg = '載入配置清單失敗，請稍後再試。';
           console.error('[RisConfigManageModal] refreshProfiles error:', err);
         },
         complete: () => {
@@ -186,7 +188,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.alertService.question(`確定要刪除配置「${row?.name || pid}」嗎？此操作無法復原。`).subscribe(ok => {
+    this.alertService.question(this.language.instant('確定要刪除配置「{{name}}」嗎？此操作無法復原。', { name: row?.name || pid })).subscribe(ok => {
       if (!ok) return;
 
       this.risService
@@ -198,7 +200,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
           this.refreshProfiles();
         },
         error: (err) => {
-          this.errorMsg = `Failed to delete profile: ${err?.message || 'Unknown error'}`;
+          this.errorMsg = '刪除配置失敗，請稍後再試。';
           console.error('[RisConfigManageModal] deleteRisProfileOnApi error:', err);
           this.alertService.error('刪除失敗，請稍後再試或確認後端狀態。');
         },
@@ -252,7 +254,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
           this.refreshProfiles();
         },
         error: (err) => {
-          this.errorMsg = `Failed to add profile: ${err?.message || 'Unknown error'}`;
+          this.errorMsg = '新增配置失敗，請稍後再試。';
           console.error('[RisConfigManageModal] addRisProfile error:', err);
           this.alertService.error('新增失敗，請檢查欄位或後端狀態。');
         },
@@ -277,7 +279,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
           this.refreshProfiles();
         },
         error: (err) => {
-          this.errorMsg = `Failed to update profile: ${err?.message || 'Unknown error'}`;
+          this.errorMsg = '更新配置失敗，請稍後再試。';
           console.error('[RisConfigManageModal] updateRisProfileOnApi error:', err);
           this.alertService.error('更新失敗，請檢查欄位或後端狀態。');
         },

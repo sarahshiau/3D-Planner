@@ -1,0 +1,271 @@
+@use './antenna-form';
+@use './pathloss-form';
+@use './ris-form';
+@use './material-form';
+
+// Rules specific to the five management lists.
+:where(.catalog-list) {
+  .modal-card {
+    display: flex;
+    flex-direction: column;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 80px);
+    overflow: hidden;
+    border: 1px solid rgba(205, 219, 232, 0.45);
+    border-radius: 6px;
+    background: rgba(15, 19, 35, 0.55);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px);
+    color: #fff;
+    font-size: 13px;
+  }
+
+  .modal-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    gap: 18px;
+    padding: 10px 16px;
+    background: rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      padding: 6px 8px;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .tab input[type='radio'] {
+      display: inline-block;
+      position: static;
+      width: 16px;
+      height: 16px;
+      margin: 0;
+    }
+
+    .tab span {
+      line-height: 1;
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.9);
+    }
+  }
+
+  .modal-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px 16px 0;
+  }
+
+  .table-wrap {
+    flex: 1;
+    padding: 10px 16px 12px;
+  }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: rgba(10, 14, 28, 0.18);
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(205, 219, 232, 0.28);
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  .data-table th {
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    background: rgba(205, 219, 232, 0.12);
+    border-bottom: 1px solid rgba(205, 219, 232, 0.45);
+  }
+
+  .col-edit button + button {
+    margin-left: 8px;
+  }
+
+  .view-btn,
+  .primary-btn,
+  .danger-btn {
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(205, 219, 232, 0.7);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .primary-btn {
+    height: 32px;
+    padding: 0 14px;
+  }
+
+  .danger-btn {
+    border-color: rgba(255, 120, 120, 0.9);
+    background: rgba(255, 0, 0, 0.06);
+    color: rgba(255, 255, 255, 0.95);
+
+    &:hover {
+      background: rgba(255, 0, 0, 0.12);
+    }
+  }
+
+  .pager-btn {
+    min-width: 34px;
+    height: 28px;
+    border-radius: 3px;
+    border: 1px solid rgba(205, 219, 232, 0.55);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.9);
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+  }
+
+  .pager-current {
+    color: rgba(255, 255, 255, 0.95);
+    font-weight: 600;
+  }
+
+  .table-loading-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .list-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 18px 0;
+    margin-top: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    animation: catalog-list-enter 0.25s ease-out;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: rgba(255, 255, 255, 0.75);
+    border-radius: 50%;
+    animation: catalog-list-spin 0.8s linear infinite;
+  }
+}
+
+@media (max-width: 768px) {
+  .catalog-list > .modal-card > .table-wrap {
+    overflow-x: auto;
+  }
+
+  .catalog-list .data-table {
+    // The global table theme enforces a zero minimum width, even for wide catalogs.
+    min-width: max-content !important;
+    table-layout: auto;
+  }
+}
+
+.catalog-list:lang(en) {
+  .data-table :is(th, td) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .modal-tabs {
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+}
+
+:is(.antenna-form, .pathloss-form, .material-form, .ris-form):lang(en) {
+  .modal-body {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .form-row {
+    grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  }
+
+  .label-cell {
+    align-self: stretch;
+    align-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+
+  .label-cell .link-btn {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .field-cell {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .field-cell :is(input, select, .file-name) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .field-cell .err {
+    flex-basis: 100%;
+  }
+
+  .modal-footer {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 600px) {
+    .modal-card {
+      max-width: calc(100% - 24px);
+      max-height: calc(100dvh - 24px);
+    }
+
+    .form-row {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    .label-cell {
+      border-inline-end: 0;
+      padding: 7px 12px;
+    }
+
+    .field-cell {
+      padding: 8px 12px 10px;
+    }
+  }
+}
+
+@keyframes catalog-list-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes catalog-list-enter {
+  from { opacity: 0; transform: translateY(var(--catalog-list-enter-y, 4px)); }
+  to { opacity: 1; transform: translateY(0); }
+}

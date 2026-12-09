@@ -1,9 +1,13 @@
+import { TranslateModule } from '@ngx-translate/core';
+import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { ResultDataService } from 'src/app/services/result-data.service';
 
 @Component({
   selector: 'app-compute-result',
+  standalone: true,
+  imports: [TranslateModule, CommonModule],
   templateUrl: './compute-result.component.html',
   styleUrls: ['./compute-result.component.scss'],
 })

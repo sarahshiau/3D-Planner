@@ -1,5 +1,10 @@
-@use '../settings-modal-base';
-
 .modal-card {
   width: 600px;
+}
+
+select[formControlName='antennaId'] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }

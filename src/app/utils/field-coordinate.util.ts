@@ -9,8 +9,8 @@
 
 export type MathCoord3D = {
   x: number; // x: right
-  y: number; // y: up (height)
-  z: number; // z: height? (canonical uses z as height in this project)
+  y: number; // y: forward on the field plane
+  z: number; // z: height
 };
 
 export type SceneCoord3D = {
@@ -18,6 +18,21 @@ export type SceneCoord3D = {
   y: number; // y: height in Babylon
   z: number; // z: forward/back on x-z ground plane
 };
+
+/** Babylon world and field positions share a horizontal origin and use different height axes. */
+export function sceneToFieldPosition(
+  scene: SceneCoord3D,
+  origin: Pick<SceneCoord3D, 'x' | 'z'> = { x: 0, z: 0 },
+): MathCoord3D {
+  return { x: scene.x - origin.x, y: scene.z - origin.z, z: scene.y };
+}
+
+export function fieldToScenePosition(
+  field: MathCoord3D,
+  origin: Pick<SceneCoord3D, 'x' | 'z'> = { x: 0, z: 0 },
+): SceneCoord3D {
+  return { x: field.x + origin.x, y: field.z, z: field.y + origin.z };
+}
 
 /**
  * Scene -> Math
@@ -31,11 +46,7 @@ export function sceneToMath(
   width: number,
   height: number
 ): MathCoord3D {
-  return {
-    x: scene.x + width / 2,
-    y: scene.z + height / 2,
-    z: scene.y,
-  };
+  return sceneToFieldPosition(scene, { x: -width / 2, z: -height / 2 });
 }
 
 /**
@@ -50,10 +61,6 @@ export function mathToScene(
   width: number,
   height: number
 ): SceneCoord3D {
-  return {
-    x: math.x - width / 2,
-    y: math.z,
-    z: math.y - height / 2,
-  };
+  return fieldToScenePosition(math, { x: -width / 2, z: -height / 2 });
 }
 

@@ -7,6 +7,7 @@ import {
   SimpleChanges,
 } from '@angular/core';
 import { take } from 'rxjs/operators';
+import type { ZonePathlossConfirmPayload } from 'src/app/features/planner/field/device-settings';
 import {
   PathLossModelService,
   PathlossApiDto,
@@ -25,13 +26,9 @@ export interface ZonePathlossRowLike {
   pathLossFormula?: string;
 }
 
-export interface ZonePathlossConfirmPayload {
-  rowId: string;
-  pathLossModelId: number | null;
-}
-
 @Component({
   selector: 'app-zone-pathloss-settings-modal',
+  host: { class: 'planner-object-settings' },
   templateUrl: './zone-pathloss-settings-modal.component.html',
   styleUrls: ['./zone-pathloss-settings-modal.component.scss'],
 })

@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output, ViewChild, ElementRef, AfterViewInit, OnDestroy } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { AntennaRow } from '../antenna-manage-modal/antenna-manage-modal.component';
-import { AntennaPatternViewer } from './antenna-pattern-viewer';
+import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
+import type { AntennaPatternViewer } from './antenna-pattern-viewer';
 import { AntennaPatternXlsxService } from '../../../services/antenna-pattern/antenna-pattern-xlsx.service';
 import { AntennaPatternModelService } from '../../../services/antenna-pattern/antenna-pattern-model.service';
 import { AntennaService, AntennaRawDataResponseDto } from '../../../services/antenna.service';
@@ -13,7 +13,7 @@ import { PatternSheet } from '../../../services/antenna-pattern/antenna-pattern.
   styleUrls: ['./antenna-pattern-modal.component.scss'],
 })
 export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
-  @Input() antenna!: AntennaRow; // 由天線管理 modal 傳進來
+  @Input({ required: true }) antenna!: AntennaListRow;
   @Input() zIndexBase = 3010;
   @Output() close = new EventEmitter<void>();
 
@@ -22,6 +22,7 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
   txGainDb = 0; // 先做輸入框，後續可接你的模型參數
 
   private viewer: AntennaPatternViewer | null = null;
+  private destroyed = false;
   private ro: ResizeObserver | null = null;
   private resizeHandler: (() => void) | null = null;
 
@@ -77,16 +78,15 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    // Create viewer
-    this.viewer = new AntennaPatternViewer();
-
     // Delay initialization by one frame to ensure canvas has correct dimensions
     requestAnimationFrame(async () => {
-      if (!this.viewer) return;
+      if (this.destroyed) return;
 
       try {
-        // Initialize viewer
-        this.viewer.init(canvas);
+        const { AntennaPatternViewer } = await import('./antenna-pattern-viewer');
+        if (this.destroyed) return;
+        const viewer = (this.viewer = new AntennaPatternViewer());
+        viewer.init(canvas);
 
         // ===== [AP][WP-A2] Prefer API rawData, fallback to XLSX template =====
         const antennaId =
@@ -108,10 +108,7 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
           sheet = await this.xlsxService.loadDefaultTemplate();
         }
 
-        
-        // Inject debug data for angle checklist
-        this.viewer.setDebugData(sheet, this.modelService);
-
+        if (this.destroyed) return;
         // Expose viewer globally for debug access
         (window as any).__apViewer = this.viewer;
         
@@ -138,8 +135,8 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
         });
 
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.errorMessage = `Failed to load antenna pattern: ${message}`;
+        if (this.destroyed) return;
+        this.errorMessage = '天線場型載入失敗，目前顯示示範場型。';
         console.error('[AntennaPatternModal] Failed to load pattern', error);
         
         // Fallback: build fake pattern to ensure 3D visualization always appears
@@ -176,6 +173,7 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
       }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     try {
       // Clear global debug reference
       if ((window as any).__apViewer === this.viewer) {

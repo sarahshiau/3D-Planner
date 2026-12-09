@@ -1,3 +1,4 @@
+import { TranslationService } from '../../../services/translation.service';
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
@@ -21,6 +22,7 @@ export interface ObserveAreaGoalDialogData {
   styleUrls: ['./observe-area-goal-dialog.component.scss'],
 })
 export class ObserveAreaGoalDialogComponent {
+  private readonly language = inject(TranslationService);
   private dialogRef = inject<MatDialogRef<ObserveAreaGoalDialogComponent>>(MatDialogRef);
   public data = inject<ObserveAreaGoalDialogData>(MAT_DIALOG_DATA);
 
@@ -44,7 +46,7 @@ export class ObserveAreaGoalDialogComponent {
   }
 
   get title(): string {
-    return `觀測區域【No.${this.data?.seq ?? 1}】規劃目標設定`;
+    return this.language.instant('觀測區域【No.{{id}}】規劃目標設定', { id: this.data?.seq ?? 1 });
   }
 
   unitOf(goal: ObserveGoalKind): string {

@@ -18,17 +18,17 @@
             "assets": [
               "src/assets",
               {
+                "glob": "indigo-pink.css",
+                "input": "node_modules/@angular/material/prebuilt-themes",
+                "output": "/assets/material/"
+              },
+              {
                 "glob": "**/*",
                 "input": "node_modules/@babylonjs/core/assets",
                 "output": "/assets/"
               }
             ],
-            "styles": [
-              "node_modules/leaflet/dist/leaflet.css",
-              "src/styles.scss",
-              "node_modules/primeflex/primeflex.css",
-              "node_modules/@fortawesome/fontawesome-free/css/all.min.css"
-            ],
+            "styles": ["src/styles.scss"],
             "scripts": [ ]
           },
           "configurations": {
@@ -42,7 +42,7 @@
                 {
                   "type": "anyComponentStyle",
                   "maximumWarning": "2kb",
-                  "maximumError": "4kb"
+                  "maximumError": "30kb"
                 }
               ],
               "outputHashing": "all"

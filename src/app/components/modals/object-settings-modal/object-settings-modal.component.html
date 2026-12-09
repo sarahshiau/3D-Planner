@@ -10,7 +10,7 @@
     (click)="$event.stopPropagation()"
   >
     <div class="modal-header">
-      <div class="modal-title">{{ title }}</div>
+      <div class="modal-title">{{ title | translate }}</div>
       <button
         class="close-btn"
         type="button"
@@ -23,71 +23,46 @@
 
     <div class="modal-body">
       <form class="form-grid" [formGroup]="form">
-        <div class="form-row" *ngIf="isBuildingMode">
-          <div class="label-cell">建築物高度</div>
-          <div class="field-cell field-cell--range">
-            <input class="text-input" type="number" formControlName="obstacleHeight" />
-            <span class="unit">公尺</span>
-          </div>
-        </div>
-
-        <ng-container *ngIf="!isBuildingMode">
-        <div class="form-row">
-          <div class="label-cell">起始高度</div>
-          <div class="field-cell field-cell--range">
-            <input class="text-input" type="number" formControlName="startHeight" />
-            <span class="unit">公尺</span>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="label-cell">障礙物高度</div>
-          <div class="field-cell field-cell--range">
-            <input class="text-input" type="number" formControlName="obstacleHeight" />
-            <span class="unit">公尺</span>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="label-cell">寬度</div>
-          <div class="field-cell field-cell--range">
-            <input class="text-input" type="number" formControlName="width" />
-            <span class="unit">公尺</span>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="label-cell">長度</div>
-          <div class="field-cell field-cell--range">
+        <div class="obstacle-dimensions">
+          <label>
+            <span>{{ '長度' | translate }} <small>(m)</small></span>
             <input class="text-input" type="number" formControlName="length" />
-            <span class="unit">公尺</span>
-          </div>
+          </label>
+          <label>
+            <span>{{ '寬度' | translate }} <small>(m)</small></span>
+            <input class="text-input" type="number" formControlName="width" />
+          </label>
+          <label>
+            <span>{{ '高度' | translate }} <small>(m)</small></span>
+            <input class="text-input" type="number" formControlName="obstacleHeight" />
+          </label>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">角度</div>
+          <label for="obstacle-angle" class="label-cell">{{ '角度' | translate }}</label>
           <div class="field-cell field-cell--range">
-            <input class="text-input" type="number" formControlName="angle" />
-            <span class="unit">度</span>
+            <input id="obstacle-angle" class="text-input" type="number" formControlName="angle" />
+            <span class="unit">{{ '度' | translate }}</span>
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">形狀</div>
-          <div class="field-cell">
-            <input class="text-input" type="text" formControlName="shape" />
+          <label for="obstacle-start-height" class="label-cell">{{ '起始高度' | translate }}</label>
+          <div class="field-cell field-cell--range">
+            <input id="obstacle-start-height" class="text-input" type="number" formControlName="startHeight" />
+            <span class="unit">{{ '公尺' | translate }}</span>
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">顏色</div>
+          <div class="label-cell">{{ '顏色' | translate }}</div>
           <div class="field-cell">
             <label class="color-trigger">
               <input
                 class="color-input"
                 type="color"
                 formControlName="color"
-                aria-label="顏色"
+                [attr.aria-label]="'顏色' | translate"
               />
               <span class="color-hex">{{ colorPreview }}</span>
             </label>
@@ -95,10 +70,10 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">材質設定</div>
+          <div class="label-cell">{{ '材質設定' | translate }}</div>
           <div class="field-cell">
             <select class="select-input" formControlName="materialId">
-              <option [ngValue]="null">未選擇</option>
+              <option [ngValue]="null">{{ '未選擇' | translate }}</option>
               <option *ngFor="let opt of materialOptions" [ngValue]="opt.id">
                 {{ opt.name }}
               </option>
@@ -107,18 +82,17 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">材質衰減係數</div>
+          <div class="label-cell">{{ '材質衰減係數' | translate }}</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedMaterialDecay ?? '-' }}
           </div>
         </div>
-        </ng-container>
       </form>
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">確定</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
+      <button class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
   </div>
 </div>

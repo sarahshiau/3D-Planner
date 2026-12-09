@@ -8,8 +8,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
-import { BaseTaskPayload } from '../models/task-payload.model';
 import {
   buildSimulationV2Payload,
   SimulationRequestOptions,
@@ -28,7 +26,7 @@ export class SimulationApiService {
    * POST /api/simulation — body is v2 TaskInputPayload (application/json).
    */
   postSimulation(
-    payload: BaseTaskPayload,
+    payload: unknown,
     options?: SimulationRequestOptions
   ): Observable<HttpResponse<string>> {
     const url = `${environment.apiUrl}/api/simulation`;
@@ -42,11 +40,7 @@ export class SimulationApiService {
         headers,
         observe: 'response',
         responseType: 'text',
-      })
-      .pipe(
-        tap((resp: HttpResponse<string>) => {
-                  })
-      );
+      });
   }
 
   private buildHeaders(): HttpHeaders {

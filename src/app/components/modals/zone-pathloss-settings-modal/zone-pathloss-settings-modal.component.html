@@ -10,7 +10,7 @@
     (click)="$event.stopPropagation()"
   >
     <div class="modal-header">
-      <div class="modal-title">分區衰減模型設定</div>
+      <div class="modal-title">{{ '分區衰減模型設定' | translate }}</div>
       <button
         class="close-btn"
         type="button"
@@ -26,8 +26,8 @@
         <table class="zone-table">
           <thead>
             <tr>
-              <th class="col-model">衰減模型名稱</th>
-              <th class="col-formula">衰減模型公式</th>
+              <th class="col-model">{{ '衰減模型名稱' | translate }}</th>
+              <th class="col-formula">{{ '衰減模型公式' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -43,7 +43,7 @@
                     {{ model.name }}
                   </option>
                 </select>
-                <div class="formula-text" *ngIf="modelLoadError">{{ modelLoadError }}</div>
+                <div class="formula-text" *ngIf="modelLoadError">{{ modelLoadError | translate }}</div>
               </td>
               <td class="cell-formula">
                 <div class="formula-text">
@@ -53,7 +53,7 @@
             </tr>
             <tr *ngIf="formRows.length === 0">
               <td class="cell-model" colspan="2">
-                <div class="formula-text">目前沒有可設定的分區資料</div>
+                <div class="formula-text">{{ '目前沒有可設定的分區資料' | translate }}</div>
               </td>
             </tr>
           </tbody>
@@ -62,9 +62,9 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
       <button class="primary-btn" type="button" (click)="onConfirm()">
-        確定
+        {{ '確定' | translate }}
       </button>
     </div>
   </div>

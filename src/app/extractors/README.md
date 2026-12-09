@@ -4,7 +4,7 @@
 
 ## 檔案說明
 
-### subfield-result.extractor.ts
+### [subfield-result.extractor.ts](../features/planner/result/subfield-result.extractor.ts)
 從 `completeCalcResult` API 回傳的 `5GOutput.subfieldStatistics` 中提取觀測子場域的指標。
 
 **後端資料對應關係（重要）：**

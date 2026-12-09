@@ -1,0 +1,137 @@
+:where(app-edit-scene, app-glbmap) {
+  &:lang(en) {
+    --planner-rail-width: clamp(88px, 7.6vw, 104px);
+
+    .content-area { min-width: 0; }
+
+    .left-panel {
+      box-sizing: border-box;
+      max-width: 100%;
+    }
+
+    .leftsidepatal-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr));
+    }
+
+    .leftsidepatal-btn {
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .toolbar-project-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .left-panel > .panel-header {
+    margin-bottom: 8px;
+  }
+
+  .left-panel > .panel-body {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .leftsidepatal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+}
+
+// Keep the name beside Back. Action buttons share the next line when the canvas narrows.
+@media (max-width: 800px) {
+  :is(app-edit-scene, app-glbmap):lang(en) :is(.editor-project-toolbar, .stage-b-project-toolbar) {
+    display: flex;
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    width: min(36rem, calc(100% - 12px));
+    gap: 5px;
+    padding: 5px;
+    border-radius: 14px;
+
+    .toolbar-project-name {
+      flex: 1 1 calc(100% - 46px);
+      text-align: start;
+    }
+
+    .toolbar-btn {
+      display: inline-flex;
+      flex: 1 1 6.5em;
+      min-width: 0;
+      min-height: 32px;
+      height: auto;
+      padding: 5px 8px;
+      white-space: normal;
+      line-height: 1.2;
+    }
+
+    .toolbar-btn--back {
+      flex: 0 0 32px;
+      padding: 0;
+    }
+  }
+}
+
+:where(app-left-sidebar, app-right-sidebar) {
+  .planner-rail__btn {
+    width: 100%;
+    padding: 8px 6px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+
+    background: rgba(255, 255, 255, 0.06);
+    transition: all 0.18s ease;
+
+    cursor: pointer;
+  }
+
+  .planner-rail__btn .icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .planner-rail__btn img,
+  .planner-rail__btn .icon img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+}
+
+:where(app-edit-field-panel, app-edit-file-panel) {
+  .panel-header {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 40px;
+    position: relative;
+
+    background: var(--rs-panel-bg);
+    border-bottom: 1px solid var(--rs-border-panel);
+  }
+
+  .panel-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--rs-text-primary);
+  }
+}

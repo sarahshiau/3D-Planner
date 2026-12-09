@@ -733,7 +733,6 @@
 | Mock DB（RIS） | `ris.service.ts` | `mockApiList`, `profilesDb`, `rawDataDb` | API 成功時更新；API 失敗時靜默返回 mock 資料 | 開發時若後端未啟動，資料為假資料無錯誤提示 | 考慮開發模式下區分 mock/real |
 | Mock DB（Antenna） | `antenna.service.ts` | `MOCK_ANTENNAS` BehaviorSubject | 存在但非 catchError fallback | 確認是否實際使用 | Need Verification |
 | Mock payload defaults | `mocks/task-payload.mock.ts` | `TASK_PAYLOAD_MOCK_DEFAULTS`, `STORETASK_SUCCESS_TEMPLATE` | **被 BaseTaskPayloadBuilder.build() 直接引用**（非測試專用） | 許多欄位值來自 mock；bsList.defaultBs 全來自 mock | TODO 待替換真實 existingBs mapping |
-| Mock project save | `project-file.service.ts` | `saveProject()` | 300ms delay 後返回假成功 `{ ok: true }`；無後端呼叫 | 存檔功能完全未實作 | 接後端 API 實作 |
 | Hardcoded MVP result | `EditScene.component.ts` L18964 | `runSimulationApiFlow()` | `resultService.setResultMvp(RESULT_MVP_MOCK)` | 右側結果面板 MVP 數字為假資料 | 從 completeCalcResult 取真實值 |
 | bsList.defaultBs | `base-task-payload.builder.ts` L310-319 | `buildBsSection()` | 強制從 mock template fallback；有 TODO 標注 | 場域 BS 設定不反映於模擬 | 替換為真實 existingBs → bsList 映射 |
 | pathLossModelId | `base-task-payload.builder.ts` L501 | `buildRadioPlanningSection()` | 未選擇時 fallback = `12` | 靜默使用 model 12，使用者無感知 | 加入 UI 提示或強制選擇 |
@@ -799,7 +798,7 @@
 
 ### P1 Important
 
-- [ ] **project-file.service.ts 完全 mock**：存檔功能未接後端，使用者操作無實際儲存
+- [x] **GLB 儲存提示已修正**：GLB 入口顯示尚未支援，第 42 批移除無呼叫的假儲存服務。GIS 儲存由 `GisTaskWorkflow` 送出請求。
 - [ ] **history API 型別**：`new-project.component.ts` 的歷史任務 API 無型別標注，URL 格式需與後端確認
 - [ ] **logout stub**：登出 API 為 stub，session 不會真正失效
 - [ ] **pathlossModelId fallback = 12**：使用者未選路損模型時靜默使用 model 12，加入 UI 提示或強制選擇

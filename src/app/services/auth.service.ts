@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { BehaviorSubject, Observable, tap } from 'rxjs';
+import { BehaviorSubject, Observable, defer, filter, tap } from 'rxjs';
+import { normalizeLicense, persistAuthState, readAuthState } from '../utils/auth-storage.util';
 import { environment } from 'src/environments/environment';
 
 export type LicenseFlags = {
@@ -31,61 +32,49 @@ export type AuthState = {
   license: LicenseFlags;
 };
 
-const EMPTY_LICENSE: LicenseFlags = {
-  enable_add_delete: 0,
-  enable_ris: 0,
-  enable_cellular: 0,
-  enable_wifi: 0,
-  enable_multi: 0,
-};
-
-const STORAGE_KEY = 'son_auth_state';
-
 @Injectable({
   providedIn: 'root'
 })
 export class AuthService {
-  private readonly stateSubject = new BehaviorSubject<AuthState | null>(this.readStoredState());
+  private readonly stateSubject = new BehaviorSubject<AuthState | null>(readAuthState(localStorage, (window as any).__sonSession));
   readonly state$ = this.stateSubject.asObservable();
 
-  constructor(private http: HttpClient) {}
+  private authVersion = 0;
+  constructor(private http: HttpClient) {
+    const state = this.stateSubject.value;
+    if (state) this.setState(state);
+  }
 
   login(payload: LoginRequest): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>(
-      `${environment.apiUrl}/api/login`,
-      JSON.stringify(payload),
-      { headers: this.textPlainJsonHeaders() }
-    ).pipe(
-      tap((response) => {
-        const state: AuthState = {
-          userId: payload.id,
-          sessionId: response.sessionId,
-          license: this.normalizeLicense(response?.license),
-        };
-        this.setState(state);
-      })
-    );
+    return defer(() => {
+      const version = ++this.authVersion;
+      return this.http.post<LoginResponse>(
+        `${environment.apiUrl}/api/login`, JSON.stringify(payload), { headers: this.jsonHeaders() }
+      ).pipe(
+        filter(() => version === this.authVersion),
+        tap(response => {
+          if (typeof response?.sessionId !== 'string' || !response.sessionId.trim()) throw new Error('登入回應缺少 sessionId');
+          this.setState({ userId: payload.id, sessionId: response.sessionId.trim(), license: normalizeLicense(response.license) });
+        })
+      );
+    });
   }
 
   logout(): Observable<unknown> {
-    const sessionId = this.getSessionInfo();
-    return this.http.post(
-      `${environment.apiUrl}/api/logout`,
-      JSON.stringify({ sessionId }),
-      { headers: this.textPlainJsonHeaders() }
-    ).pipe(
-      tap(() => this.clearState())
-    );
+    return defer(() => {
+      const sessionId = this.getSessionInfo();
+      this.clearState();
+      return this.http.post(
+        `${environment.apiUrl}/api/logout`, JSON.stringify({ sessionId }), { headers: this.jsonHeaders() }
+      );
+    });
   }
 
   clearState(): void {
-    this.stateSubject.next(null);
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem('son_session');
-    localStorage.removeItem('sessionId');
-    localStorage.removeItem('session');
-    localStorage.removeItem('__sonSession');
+    this.authVersion++;
+    persistAuthState(localStorage, null);
     delete (window as any).__sonSession;
+    this.stateSubject.next(null);
   }
 
   getSessionInfo(): string {
@@ -97,7 +86,7 @@ export class AuthService {
   }
 
   getLicense(): LicenseFlags {
-    return this.stateSubject.value?.license ?? { ...EMPTY_LICENSE };
+    return this.stateSubject.value?.license ?? normalizeLicense();
   }
 
   isAuthenticated(): boolean {
@@ -127,39 +116,12 @@ export class AuthService {
   }
 
   private setState(state: AuthState): void {
-    this.stateSubject.next(state);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    localStorage.setItem('son_session', state.sessionId);
-    localStorage.setItem('sessionId', state.sessionId);
+    persistAuthState(localStorage, state);
     (window as any).__sonSession = state.sessionId;
+    this.stateSubject.next(state);
   }
 
-  private readStoredState(): AuthState | null {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed?.sessionId) return null;
-      return {
-        userId: String(parsed.userId ?? ''),
-        sessionId: String(parsed.sessionId ?? ''),
-        license: this.normalizeLicense(parsed.license),
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  private normalizeLicense(input?: Partial<LicenseFlags>): LicenseFlags {
-    return {
-      ...EMPTY_LICENSE,
-      ...Object.fromEntries(
-        Object.entries(input ?? {}).map(([key, value]) => [key, Number(value) === 1 ? 1 : 0])
-      ),
-    };
-  }
-
-  private textPlainJsonHeaders(): HttpHeaders {
+  private jsonHeaders(): HttpHeaders {
     return new HttpHeaders({
       'Content-Type': 'application/json',
     });

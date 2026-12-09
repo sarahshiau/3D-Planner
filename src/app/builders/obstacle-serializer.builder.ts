@@ -56,10 +56,6 @@ export class ObstacleSerializerBuilder {
     mode: ObstacleMultiSerializeMode = 'legacy_pipe'
   ): string {
     const tuples = this.serialize(input);
-    const previewWireFirst3 = tuples
-      .slice(0, 3)
-      .map((tuple) => this.stringifyTuple(tuple));
-        
     if (mode === 'json_array') {
       return JSON.stringify(tuples);
     }
@@ -104,21 +100,13 @@ export class ObstacleSerializerBuilder {
       Array.isArray(item)
     );
 
-    
-    const mergedTuples: ObstacleTuple[] = [
+    return [
       ...basicTuples,
       ...landscapeTuples,
       ...buildingRowTuples,
       ...buildingMeshTuples,
     ];
 
-    const totalObstacleTupleCount = mergedTuples.length;
-
-    
-    
-    const allBuildingTuples = [...buildingRowTuples, ...buildingMeshTuples];
-    
-    return mergedTuples;
   }
 
   private normalizeObstacleRow(
@@ -160,35 +148,22 @@ export class ObstacleSerializerBuilder {
   }
 
   private normalizeBuildingRow(row: BuildingObstacleRowLike): ObstacleTuple | null {
-    const tuple = normalizeBuildingObstacle({
+    return normalizeBuildingObstacle({
       source: 'row',
       key: row.id ?? '(no-id)',
       row,
       onSkip: (rec) => this.lastBuildingSkips.push(rec),
     }) as ObstacleTuple | null;
-    if (tuple) {
-      this.logBuildingRectPayload(row.id ?? '(no-id)', tuple);
-    }
-    return tuple;
   }
 
   private normalizeBuildingMesh(mesh: BuildingObstacleMeshLike): ObstacleTuple | null {
-    const tuple = normalizeBuildingObstacle({
+    return normalizeBuildingObstacle({
       source: 'mesh',
       key: mesh.name ?? '(unnamed-building)',
       mesh,
       onSkip: (rec) => this.lastBuildingSkips.push(rec),
     }) as ObstacleTuple | null;
-    if (tuple) {
-      const rowId =
-        String((mesh.metadata as any)?.fieldRowId ?? (mesh.metadata as any)?.osmId ?? mesh.name ?? '(unnamed-building)');
-      this.logBuildingRectPayload(rowId, tuple);
-    }
-    return tuple;
   }
-
-  private logBuildingRectPayload(rowId: string, tuple: ObstacleTuple): void {
-      }
 
   private isFiniteXYZ(x: number | null, y: number | null, z: number | null): boolean {
     return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);

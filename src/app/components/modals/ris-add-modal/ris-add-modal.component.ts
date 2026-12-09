@@ -1,8 +1,9 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import * as XLSX from 'xlsx';
+import { RisProfileXlsxService } from '../../../services/ris-profile-xlsx.service';
 import { AlertService } from 'src/app/services/alert.service';
 import { RisMaterialOption } from '../../../models/ris.model';
 import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
+import { plannerErrorText } from '../../../utils/planner-error-text';
 
 export interface RisAddDraft {
   name: string;
@@ -104,7 +105,12 @@ export class RisAddModalComponent {
   // 暫存 File 物件（不需要後端）
   private selectedFile: File | null = null;
 
-  constructor(private alertService: AlertService) {}
+  private importVersion = 0;
+  isParsing = false;
+
+  constructor(private alertService: AlertService, private risProfileXlsx: RisProfileXlsxService) {}
+
+  ngOnDestroy(): void { this.importVersion++; }
 
   ngOnInit(): void {}
 
@@ -113,10 +119,12 @@ export class RisAddModalComponent {
   }
 
   onClose(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
   onCancel(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
@@ -258,124 +266,41 @@ export class RisAddModalComponent {
     this.draft.reflGainDb = '';
   }
 
-  private readCell(sheet: XLSX.WorkSheet, addr: string): string {
-    const v = (sheet as any)[addr]?.v;
-    return v === null || v === undefined ? '' : String(v).trim();
-  }
-
-  private readCellNumber(sheet: XLSX.WorkSheet, addr: string): number | null {
-    const raw = this.readCell(sheet, addr);
-    if (!raw) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-
-  private isValidRisProfileTemplate(sheet: XLSX.WorkSheet): boolean {
-    const a2 = this.readCell(sheet, 'A2');
-    const a3 = this.readCell(sheet, 'A3');
-    const a4 = this.readCell(sheet, 'A4');
-    const a5 = this.readCell(sheet, 'A5');
-    const a6 = this.readCell(sheet, 'A6');
-    const a7 = this.readCell(sheet, 'A7');
-    const a8 = this.readCell(sheet, 'A8');
-    return (
-      a2.includes('配置名稱') &&
-      a3.includes('水平入射角') &&
-      a4.includes('垂直入射角') &&
-      a5.includes('水平反射角') &&
-      a6.includes('垂直反射角') &&
-      a7.includes('反射係數') &&
-      a8.includes('輻射場型')
-    );
-  }
-
-  onFileSelected(evt: Event): void {
+  async onFileSelected(evt: Event): Promise<void> {
+    const version = ++this.importVersion;
     const input = evt.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
-
-    const ok = !!file && /\.(xlsx|xls)$/i.test(file.name);
-    if (!ok) {
+    this.resetImportState();
+    this.isParsing = false;
+    if (!file || !/\.(xlsx|xls)$/i.test(file.name)) {
       this.alertService.info('僅支援 .xlsx/.xls 檔案');
-      this.resetImportState(input);
+      input.value = '';
       return;
     }
-
-    this.selectedFile = this.withExcelMime(file);
-    this.selectedFileName = file.name;
-
-    // 讀 excel + 驗證 + 回填
-    file.arrayBuffer().then((buf) => {
-      let wb: XLSX.WorkBook;
-      try {
-        wb = XLSX.read(buf, { type: 'array' });
-      } catch {
-        this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
-        this.resetImportState(input);
-        return;
+    this.isParsing = true;
+    try {
+      const parsed = await this.risProfileXlsx.parse(file);
+      if (version !== this.importVersion) return;
+      const x = Number(this.draft.elemCountX), y = Number(this.draft.elemCountY);
+      if ((x > 0 && parsed.columnElement !== x) || (y > 0 && parsed.rowElement !== y)) {
+        throw new Error('場型數據與智慧反射面板元件數不符，請重新檢查');
       }
-
-      const sheetNames = wb.SheetNames || [];
-      let sheet: XLSX.WorkSheet | null = null;
-      for (const name of sheetNames) {
-        const s = wb.Sheets[name];
-        if (s && this.isValidRisProfileTemplate(s)) {
-          sheet = s;
-          break;
-        }
-      }
-      if (!sheet) {
-        this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
-        this.resetImportState(input);
-        return;
-      }
-
-      // 讀值（依 template 固定位置）
-      const profileName = this.readCell(sheet, 'B2');
-      const incAzMin = this.readCellNumber(sheet, 'B3');
-      const incAzMax = this.readCellNumber(sheet, 'C3');
-      const incElMin = this.readCellNumber(sheet, 'B4');
-      const incElMax = this.readCellNumber(sheet, 'C4');
-      const refAz = this.readCellNumber(sheet, 'B5');
-      const refEl = this.readCellNumber(sheet, 'B6');
-      const refl = this.readCellNumber(sheet, 'B7');
-
-      if (
-        !profileName ||
-        incAzMin === null || incAzMax === null ||
-        incElMin === null || incElMax === null ||
-        refAz === null || refEl === null ||
-        refl === null
-      ) {
-        this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
-        this.resetImportState(input);
-        return;
-      }
-
-      // 自動回填 Step2 欄位
-      this.draft.profileName = profileName;
-      this.draft.incAzRange = `${incAzMin} ~ ${incAzMax}`;
-      this.draft.incElRange = `${incElMin} ~ ${incElMax}`;
-      this.draft.refAz = String(refAz);
-      this.draft.refEl = String(refEl);
-      this.draft.reflGainDb = String(refl);
-
-      const elemX = Number(this.draft.elemCountX);
-      const elemY = Number(this.draft.elemCountY);
-      const sheetRange = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
-      const rows = sheetRange.e.r - sheetRange.s.r;
-      const cols = sheetRange.e.c - sheetRange.s.c;
-
-      if (elemX > 0 && elemY > 0) {
-        if (rows < elemY || cols < elemX) {
-          this.alertService.error('場型數據與智慧反射面板元件數不符，請重新檢查');
-          this.resetImportState(input);
-          return;
-        }
-      }
-
-          });
+      const meta = parsed.meta;
+      Object.assign(this.draft, {
+        profileName: meta.profileName,
+        incAzRange: meta.phiIncDeg.join(' ~ '), incElRange: meta.thetaIncDeg.join(' ~ '),
+        refAz: String(meta.phiRefDeg), refEl: String(meta.thetaRefDeg), reflGainDb: String(meta.refCoefficientDb),
+      });
+      this.selectedFile = this.withExcelMime(file);
+      this.selectedFileName = file.name;
+    } catch (error) {
+      if (version !== this.importVersion) return;
+      this.resetImportState(input);
+      this.alertService.error(plannerErrorText(error, '上傳的檔案內容不正確，請更正後重新上傳'));
+    } finally {
+      if (version === this.importVersion) this.isParsing = false;
+    }
   }
-
 
   // Helper: 解析範圍字串成 tuple
   private parseRangeToTuple(text: string): [number, number] | null {
@@ -395,7 +320,8 @@ export class RisAddModalComponent {
   }
 
   async onConfirm(): Promise<void> {
-    if (this.step !== 2) return;
+    if (this.step !== 2 || this.isParsing) return;
+    const version = this.importVersion;
 
     if (!this.validateStep1AndAlert()) return;
 
@@ -428,6 +354,7 @@ export class RisAddModalComponent {
     let sha256sum: string;
     try {
       sha256sum = await this.sha256OfFile(this.selectedFile);
+      if (version !== this.importVersion) return;
     } catch (err) {
       console.error('[RisAddModal] sha256 compute failed', err);
       this.alertService.error('檔案校驗碼計算失敗，請重新選擇檔案。');

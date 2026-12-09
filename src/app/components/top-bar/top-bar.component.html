@@ -1,37 +1,43 @@
+<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">
+<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined">
+<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Round">
+<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Sharp">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@48,400,0,0">
 <header class="topbar">
   <div class="left-section">
     <button mat-icon-button aria-label="menu" (click)="toggleTopbarPanel()">
-      <mat-icon>menu</mat-icon>
+      <span class="topbar-icon topbar-icon--menu" aria-hidden="true"></span>
     </button>
     <span class="brand">{{ 'app.title' | translate }}</span>
-    <button mat-icon-button aria-label="回專案列表" (click)="goToProjectList()">
-      <span class="material-symbols-outlined">home</span>
+    <button mat-icon-button [attr.aria-label]="'回專案列表' | translate" (click)="goToProjectList()">
+      <span class="topbar-icon topbar-icon--home" aria-hidden="true"></span>
     </button>
   </div>
 
   <div class="right-section">
     <!-- 語言切換 -->
-    <div class="lang-switch">
-      <span class="lang-option" [class.active]="translation.currentLang === 'zh'" (click)="switchLang('zh')">中</span>
-      <span class="divider">/</span>
-      <span class="lang-option" [class.active]="translation.currentLang === 'en'" (click)="switchLang('en')">EN</span>
+    <div class="lang-switch" role="group" [attr.aria-label]="'介面語言' | translate">
+      <button type="button" class="lang-option" lang="zh-Hant" aria-label="繁體中文" [class.active]="translation.currentLang === 'zh'" [attr.aria-pressed]="translation.currentLang === 'zh'" (click)="translation.switchLang('zh')">中</button>
+      <span class="divider" aria-hidden="true">/</span>
+      <button type="button" class="lang-option" lang="en" aria-label="English" [class.active]="translation.currentLang === 'en'" [attr.aria-pressed]="translation.currentLang === 'en'" (click)="translation.switchLang('en')">EN</button>
     </div>
 
     <!-- 使用者資訊 -->
     <div class="user-info">
-      <mat-icon>person</mat-icon>
-      <span class="greeting">
-        {{ 'app.hello' | translate }}, {{ username }}
+      <span class="topbar-icon topbar-icon--user" aria-hidden="true"></span>
+      <span class="greeting" [title]="username">
+        <span class="salutation">{{ 'app.hello' | translate }}, </span>{{ username }}
       </span>
     </div>
 
     <!-- 登出按鈕 -->
     <button mat-icon-button [attr.aria-label]="'app.logout' | translate" (click)="onLogoutClick()">
-      <mat-icon>logout</mat-icon>
+      <span class="topbar-icon topbar-icon--logout" aria-hidden="true"></span>
     </button>
   </div>
 </header>
 
+<app-catalog-list-styles />
 <app-topbar-panel
   *ngIf="isTopbarPanelOpen"
   (close)="closeTopbarPanel()"
@@ -45,15 +51,7 @@
   *ngIf="isAntennaManageOpen"
   [zIndexBase]="3000"
   (close)="closeAntennaManage()"
-  (viewPattern)="openAntennaPattern($event)"
 ></app-antenna-manage-modal>
-
-<app-antenna-pattern-modal
-  *ngIf="isAntennaPatternOpen && patternAntennaName"
-  [zIndexBase]="3010"
-  [antennaName]="patternAntennaName"
-  (close)="closeAntennaPattern()"
-></app-antenna-pattern-modal>
 
 <app-pathloss-model-manage-modal
   *ngIf="isPathlossManageOpen"

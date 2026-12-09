@@ -1,3 +1,4 @@
+import { sourceText, type UiText } from './ui-text';
 /**
  * 公開 API 座標契約（storeTask / simulation）。
  * 場景內部仍是西南角相對公尺；送出時依 map.coordinateSystem 換成
@@ -50,6 +51,7 @@ export interface ApiCoordinateContext {
 const INSTALLATIONS = new Set(['Ceiling', 'Hanging', 'Customized']);
 
 function finite(value: unknown): number | null {
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -682,6 +684,7 @@ function positionSources(raw: unknown): unknown[] {
   const sources: unknown[] = [];
   if (row['position'] != null) sources.push(row['position']);
   if (row['coordinate'] != null) sources.push(row['coordinate']);
+  sources.push(row);
   const antennas = Array.isArray(row['antenna'])
     ? row['antenna']
     : row['antenna'] != null
@@ -691,33 +694,46 @@ function positionSources(raw: unknown): unknown[] {
     const item = asRecord(antenna);
     if (item?.['position'] != null) sources.push(item['position']);
   }
-  sources.push(row);
   return sources;
 }
 
-/** 場域物件座標。經緯度附高度（公尺，不是海拔）；相對座標為 x, y, z（公尺）。 */
+/** 場域物件座標。高度與相對座標以公尺表示。 */
 export function formatSiteCoordinate(
   raw: unknown,
   mode: 'relative' | 'gps',
-  anchor: GpsAnchor | null
+  anchor: GpsAnchor | null,
+  includeHeight = true,
+  localize: UiText = sourceText,
 ): string {
   const meters = (value: number) => (Number.isFinite(value) ? value.toFixed(2) : '—');
   for (const source of positionSources(raw)) {
     const gps = directGps(source);
     const relative = readRelativeMeters(source, anchor);
     if (mode === 'gps') {
-      if (relative && anchor) {
-        const converted = relativeToGps({ x: relative.x, y: relative.y, z: 0 }, anchor);
-        return `經緯度 ${converted.lat.toFixed(5)}, ${converted.lon.toFixed(5)}, 高度 ${meters(relative.z)} 公尺`;
-      }
-      if (gps) {
-        return `經緯度 ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}, 高度 ${meters(gps.height)} 公尺`;
+      const point = gps ?? (relative && anchor ? relativeToGps(relative, anchor) : null);
+      if (point) {
+        const horizontal = localize('經緯度 {{lat}}, {{lon}}', { lat: point.lat.toFixed(5), lon: point.lon.toFixed(5) });
+        return includeHeight ? localize('{{coordinates}}，高度 {{height}} 公尺', { coordinates: horizontal, height: meters(gps?.height ?? relative?.z ?? 0) }) : horizontal;
       }
       continue;
     }
     if (relative) {
-      return `相對座標 ${meters(relative.x)}, ${meters(relative.y)}, ${meters(relative.z)} 公尺`;
+      return localize('相對座標 {{x}}, {{y}}, {{z}} 公尺', { x: meters(relative.x), y: meters(relative.y), z: meters(relative.z) });
     }
   }
   return '—';
+}
+
+export function stationGpsLocations(row: unknown, anchor: GpsAnchor | null, localize: UiText = sourceText): { station: string; antennas: string[] } {
+  const station = formatSiteCoordinate(row, 'gps', anchor, false, localize);
+  const antenna = asRecord(row)?.['antenna'];
+  const mounted = Array.isArray(antenna) ? antenna : antenna ? [antenna] : [];
+  const antennas = mounted.map((item) => {
+    const data = asRecord(item);
+    const position = data?.['position'] ?? data?.['coordinate'];
+    if (position != null) return formatSiteCoordinate(position, 'gps', anchor, false, localize);
+    const location = formatSiteCoordinate(item, 'gps', anchor, false, localize);
+    return location === '—' ? station : location;
+  });
+  return { station, antennas };
 }

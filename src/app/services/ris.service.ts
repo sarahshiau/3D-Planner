@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
-import { BehaviorSubject, Observable, catchError, map, of, switchMap, take, tap, throwError } from 'rxjs';
+import { BehaviorSubject, Observable, catchError, distinctUntilChanged, filter, map, of, take, tap, throwError } from 'rxjs';
 import {
   RisApi,
   RisProperty,
@@ -16,10 +16,8 @@ import {
   AddRisProfilePayload,
   UpdateRisProfilePayload,
 } from '../models/ris.model';
-import { RisAddSubmitPayload } from '../components/modals/ris-add-modal/ris-add-modal.component';
-import { MOCK_RIS_LIST, MOCK_RIS_MATERIALS, MOCK_RIS_PROFILES_BY_RISID, MOCK_RIS_RAWDATA_BY_KEY, makeRisKey } from '../mocks/ris.mock';
 import { unwrapApiListResponse } from '../builders/ris-serializer.builder';
-import { AuthService } from './auth.service'; // 請根據實際檔案路徑調整，通常在同個資料夾下
+import { AuthService } from './auth.service';
 import { environment } from 'src/environments/environment';
 /**
  * [RIS][UPDATE] Backend response DTO for updateRis endpoint.
@@ -47,16 +45,15 @@ export interface RisProfileDto {
 
 @Injectable({ providedIn: 'root' })
 export class RisService {
-  // Single source of truth for all in-memory mock databases
-  private mockApiList: RisApi[] = structuredClone(MOCK_RIS_LIST);
-  private mockMaterialList: RisMaterialApi[] = structuredClone(MOCK_RIS_MATERIALS);
+  // API catalog cache is scoped to the currently signed-in session.
+  private mockApiList: RisApi[] = [];
 
   /** Read-only snapshot of the RIS catalog keyed by risID. Used by right-sidebar to join model details. */
   get risApiCatalog(): readonly RisApi[] {
     return this.mockApiList;
   }
-  private profilesDb: Record<number, RisProfileApi[]> = structuredClone(MOCK_RIS_PROFILES_BY_RISID);
-  private rawDataDb: Record<string, RisRawDataApi> = structuredClone(MOCK_RIS_RAWDATA_BY_KEY);
+  private profilesDb: Record<number, RisProfileApi[]> = {};
+  private rawDataDb: Record<string, RisRawDataApi> = {};
 
   private _rows$ = new BehaviorSubject<RisRow[]>([]);
   private _materials$ = new BehaviorSubject<RisMaterialApi[]>([]);
@@ -72,26 +69,20 @@ export class RisService {
     private readonly http: HttpClient,
     private readonly authService: AuthService
   ) {
-    this.refreshSync();
-    this._materials$.next(this.mockMaterialList);
+    this.authService.state$.pipe(map(state => state?.sessionId ?? ''), distinctUntilChanged()).subscribe(() => {
+      this.mockApiList = [];
+      this.profilesDb = {};
+      this.rawDataDb = {};
+      this.refreshSync();
+      this._materials$.next([]);
+    });
   }
 
   // ===== [API-TPL v1.1][RIS][List] base + session helpers =====
   private readonly apiBase = `${environment.apiUrl}/api`;
 
   private getSession(): string {
-    // 1. 優先詢問 AuthService 拿你寫死的那個正確 ID
-    const sessionFromAuth = this.authService.getSessionInfo();
-    if (sessionFromAuth) {
-      return sessionFromAuth;
-    }
-
-    // 2. 備援邏輯（如果上面沒拿到才看這裡）
-    return (
-      (window as any).__sonSession ||
-      localStorage.getItem('son_session') ||
-      ''
-    );
+    return this.authService.getSessionInfo();
   }
 
   /**
@@ -204,6 +195,7 @@ export class RisService {
     const url = `${this.apiBase}/getRis/${session}`;
     
     return this.http.get<unknown>(url).pipe(
+      filter(() => session === this.getSession()),
       map((res) => unwrapApiListResponse(res).map((item) => this.normalizeRisApi(item))),
       tap((list) => {
         // 覆蓋 in-memory list（沿用你既有 refreshSync -> rows$ pipeline）
@@ -214,6 +206,10 @@ export class RisService {
         // service 不做 UI：這裡回空陣列避免整條 observable chain 炸裂造成 UI 卡住
         // UI 層仍會依需求顯示「載入失敗」
         console.error('[RisService] loadRisListFromApi error', err);
+        if (session === this.getSession()) {
+          this.mockApiList = [];
+          this.refreshSync();
+        }
         return of([] as RisApi[]);
       })
     );
@@ -248,12 +244,14 @@ export class RisService {
     const url = `${this.apiBase}/getRisMaterial/${session}`;
     
     return this.http.get<unknown[]>(url).pipe(
+      filter(() => session === this.getSession()),
       map((list) => (Array.isArray(list) ? list : []).map((item) => this.normalizeMaterial(item as any))),
       tap((materials) => {
         this._materials$.next(materials);
       }),
       catchError((err) => {
         console.error('[RisService] loadRisMaterialFromApi error', err);
+        if (session === this.getSession()) this._materials$.next([]);
         return throwError(() => err);
       })
     );
@@ -1100,21 +1098,6 @@ export class RisService {
       refAz: row.refHorizontal ?? 0,
       refEl: row.refVertical ?? 0,
       reflGainDb: row.refCoefficient ?? 0,
-    };
-  }
-
-  private mapProfileDtoToListRow(dto: RisProfileDto): RisProfileListRow {
-    const incHorizontal = Array.isArray(dto?.incHorizontal) ? dto.incHorizontal : [0, 0];
-    const incVertical = Array.isArray(dto?.incVertical) ? dto.incVertical : [0, 0];
-
-    return {
-      profileID: Number(dto?.profileID ?? 0),
-      name: String(dto?.profileName ?? ''),
-      incAzRange: `${incHorizontal[0] ?? 0} ~ ${incHorizontal[1] ?? 0}`,
-      incElRange: `${incVertical[0] ?? 0} ~ ${incVertical[1] ?? 0}`,
-      refAz: Number(dto?.refHorizontal ?? 0),
-      refEl: Number(dto?.refVertical ?? 0),
-      reflGainDb: Number(dto?.refCoefficient ?? 0),
     };
   }
 

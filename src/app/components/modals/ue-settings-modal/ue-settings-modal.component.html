@@ -8,7 +8,7 @@
     (click)="$event.stopPropagation()"
     [style.zIndex]="zIndexBase + 1">
     <div class="modal-header">
-      <div class="modal-title">行動終端參數</div>
+      <div class="modal-title">{{ '行動終端參數' | translate }}</div>
       <button class="close-btn" type="button" (click)="onCancel()" aria-label="close">
         ✕
       </button>
@@ -16,14 +16,14 @@
 
     <div class="modal-body">
       <div class="meta-row" *ngIf="row">
-        <span>序號：{{ row.seq }}</span>
+        <span>{{ '序號：' | translate }}{{ row.seq }}</span>
         <span class="meta-id">ID：{{ row.id }}</span>
       </div>
       <div class="meta-row" *ngIf="!row">
-        <span class="muted">（無列資料）</span>
+        <span class="muted">{{ '（無列資料）' | translate }}</span>
       </div>
 
-      <label class="field-label" for="ue-rx-gain">rxGain</label>
+      <label class="field-label" for="ue-rx-gain">{{ '接收增益' | translate }}</label>
       <input
         id="ue-rx-gain"
         class="field-input"
@@ -34,10 +34,10 @@
         [disabled]="!row" />
     </div>
 
-    <div class="modal-footer modal-footer--right">
-      <button class="cancel-btn" type="button" (click)="onCancel()">取消</button>
+    <div class="modal-footer">
+      <button class="cancel-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
       <button class="primary-btn" type="button" (click)="onConfirm()" [disabled]="!row">
-        確定
+        {{ '確定' | translate }}
       </button>
     </div>
   </div>

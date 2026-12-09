@@ -1,5 +1,3 @@
-@use '../_modal-dialog-base.scss';
-
 .observe-goal-head,
 .observe-goal-row {
   grid-template-columns: minmax(0, 1.1fr) 96px minmax(0, 1.2fr) 76px;
@@ -10,7 +8,7 @@
   text-align: center;
 }
 
-.observe-goal-row .dt-select:nth-child(2) {
+.observe-goal-row > :nth-child(2) .dt-select {
   text-align: center;
   text-align-last: center;
 }

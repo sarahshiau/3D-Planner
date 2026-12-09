@@ -12,48 +12,12 @@ import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
 import { ObstacleMasterService } from 'src/app/services/obstacle-master.service';
-import { resolveObstacleMaterialFields } from 'src/app/utils/obstacle-material.util';
+import { normalizeObstacleColorHex, resolveObstacleMaterialFields } from 'src/app/utils/obstacle-material.util';
 
-export interface ObjectSettingsRowLike {
-  id: string;
-  seq?: number;
-  category?: string;
-
-  startHeight?: number;
-  /** 與 ObstacleFieldRow.height 一致（唯一高度來源） */
-  height?: number;
-  width?: number;
-  length?: number;
-  angle?: number;
-  shape?: string;
-  color?: string;
-  material?: string;
-
-  materialId?: number | null;
-  materialName?: string;
-  // 材質衰減係數（如由後端/資料來源提供）
-  materialDecay?: number | null;
-  metadata?: Record<string, unknown>;
-  baseHeightM?: number | null;
-  meshHeight?: number | null;
-  isBuildingObstacle?: boolean;
-}
-
-export interface ObjectSettingsConfirmPayload {
-  rowId: string;
-  startHeight: number;
-  /** 對應 ObstacleFieldRow.height（表單 obstacleHeight 控制項的值） */
-  height: number;
-  width: number;
-  length: number;
-  angle: number;
-  shape: string;
-  color: string;
-
-  materialId: number | null;
-  materialName: string;
-  materialDecay: number | null;
-}
+import {
+  readObstacleSettingsChange, readObstacleSettingsForm,
+  type ObstacleSettingsChange, type ObstacleSettingsRow,
+} from 'src/app/features/planner/field/obstacle-settings';
 
 type MaterialOption = {
   id: number;
@@ -65,18 +29,19 @@ type MaterialOption = {
 
 @Component({
   selector: 'app-object-settings-modal',
+  host: { class: 'planner-object-settings' },
   templateUrl: './object-settings-modal.component.html',
   styleUrls: ['./object-settings-modal.component.scss'],
 })
 export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
   @Input() visible = false;
-  @Input() row: ObjectSettingsRowLike | null = null;
+  @Input() row: ObstacleSettingsRow | null = null;
   @Input() zIndexBase = 4400;
 
   @Output() close = new EventEmitter<void>();
-  @Output() confirm = new EventEmitter<ObjectSettingsConfirmPayload>();
+  @Output() confirm = new EventEmitter<ObstacleSettingsChange>();
   /** 表單數值變更時即時同步至場景／store（不需等到按確定） */
-  @Output() liveChange = new EventEmitter<ObjectSettingsConfirmPayload>();
+  @Output() liveChange = new EventEmitter<ObstacleSettingsChange>();
 
   form: FormGroup;
 
@@ -86,7 +51,6 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
 
   selectedMaterialDecay: number | null = null;
   selectedMaterialName = '';
-  isBuildingMode = false;
 
   private formSub?: Subscription;
   private materialIdSub?: Subscription;
@@ -102,7 +66,6 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
       width: [1],
       length: [1],
       angle: [0],
-      shape: [''],
       color: ['#73805c'],
       materialId: [null as number | null],
     });
@@ -114,7 +77,7 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
   }
 
   get colorPreview(): string {
-    return this.normalizeColorHex(this.form.get('color')?.value);
+    return normalizeObstacleColorHex(this.form.get('color')?.value);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -124,8 +87,6 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     }
 
     if ((changes['visible'] || changes['row']) && this.visible && this.row) {
-      // OSM / 建築物與手動障礙物使用同一套完整參數表單
-      this.isBuildingMode = false;
       this.patchFormFromRow(this.row);
       this.loadMaterialOptions();
       this.bindFormListeners();
@@ -136,47 +97,14 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     this.unbindFormListeners();
   }
 
-  patchFormFromRow(row: ObjectSettingsRowLike): void {
-    const materialFields = resolveObstacleMaterialFields({
-      materialId: row.materialId,
-      material: row.materialName ?? row.material,
-      materialName: row.materialName ?? row.material,
-      materialDecay: row.materialDecay,
-    });
-    this.selectedMaterialDecay = materialFields.materialDecay;
-    this.selectedMaterialName = materialFields.materialName;
-
-    const heightVal = row.height ?? 0.8;
-    const patchedAngleY = row.angle ?? 0;
-    const baseHeightM = Number((row.metadata as any)?.baseHeightM ?? row.baseHeightM);
-    const meshHeight = Number(row.meshHeight);
-    const buildingDraftHeight = Number.isFinite(Number(row.height))
-      ? Number(row.height)
-      : Number.isFinite(baseHeightM)
-        ? baseHeightM
-        : Number.isFinite(meshHeight)
-          ? meshHeight
-          : 15;
-
+  private patchFormFromRow(row: ObstacleSettingsRow): void {
+    const { values, material } = readObstacleSettingsForm(row);
+    this.selectedMaterialDecay = material.materialDecay;
+    this.selectedMaterialName = material.materialName;
     this.suppressLiveEmit = true;
-    this.form.patchValue(
-      {
-        startHeight: row.startHeight ?? 0,
-        obstacleHeight: this.isBuildingMode ? buildingDraftHeight : heightVal,
-        width: row.width ?? 1,
-        length: row.length ?? 1,
-        angle: patchedAngleY,
-        shape: row.shape ?? '',
-        color: this.normalizeColorHex(row.color),
-        materialId: materialFields.materialId,
-      },
-      { emitEvent: false }
-    );
+    this.form.patchValue(values, { emitEvent: false });
     this.suppressLiveEmit = false;
-
-            
-    
-      }
+  }
 
   onBackdropClick(): void {
     this.close.emit();
@@ -217,65 +145,12 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     this.confirm.emit(payload);
   }
 
-  private buildPayloadFromForm(): ObjectSettingsConfirmPayload | null {
+  private buildPayloadFromForm(): ObstacleSettingsChange | null {
     if (!this.row) return null;
-
-    const raw = this.form.getRawValue() as {
-      startHeight: unknown;
-      obstacleHeight: unknown;
-      width: unknown;
-      length: unknown;
-      angle: unknown;
-      shape: unknown;
-      color: unknown;
-      materialId: number | null;
-    };
-
-    if (this.isBuildingMode) {
-      const inputHeight = Number(raw.obstacleHeight);
-      const finalHeight = Number.isFinite(inputHeight) ? inputHeight : Number(this.row.height ?? 15);
-      const materialFields = resolveObstacleMaterialFields({
-        materialId: raw.materialId ?? this.row.materialId,
-        material: this.selectedMaterialName || this.row.materialName || this.row.material,
-        materialName: this.selectedMaterialName || this.row.materialName || this.row.material,
-        materialDecay: this.selectedMaterialDecay ?? this.row.materialDecay,
-      });
-
-      return {
-        rowId: this.row.id,
-        startHeight: Number(this.row.startHeight ?? 0),
-        height: finalHeight,
-        width: Number(this.row.width ?? 0),
-        length: Number(this.row.length ?? 0),
-        angle: Number(this.row.angle ?? 0),
-        shape: String(this.row.shape ?? 'building'),
-        color: this.normalizeColorHex(raw.color ?? this.row.color),
-        materialId: materialFields.materialId,
-        materialName: materialFields.materialName,
-        materialDecay: materialFields.materialDecay,
-      };
-    }
-
-    const materialFields = resolveObstacleMaterialFields({
-      materialId: raw.materialId,
-      material: this.selectedMaterialName,
+    return readObstacleSettingsChange(this.row.id, this.form.getRawValue(), {
       materialName: this.selectedMaterialName,
       materialDecay: this.selectedMaterialDecay,
     });
-
-    return {
-      rowId: this.row.id,
-      startHeight: Number(raw.startHeight),
-      height: Number(raw.obstacleHeight),
-      width: Number(raw.width),
-      length: Number(raw.length),
-      angle: Number(raw.angle),
-      shape: String(raw.shape ?? ''),
-      color: this.normalizeColorHex(raw.color),
-      materialId: materialFields.materialId,
-      materialName: materialFields.materialName,
-      materialDecay: materialFields.materialDecay,
-    };
   }
 
   private emitLiveChange(): void {
@@ -306,29 +181,6 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
     this.materialIdSub?.unsubscribe();
     this.formSub = undefined;
     this.materialIdSub = undefined;
-  }
-
-  private normalizeColorHex(value: unknown, fallback = '#73805c'): string {
-    let raw = String(value ?? '').trim().replace(/^['"]+|['"]+$/g, '');
-    if (!raw) return fallback;
-    if (!raw.startsWith('#')) raw = `#${raw}`;
-    const short = raw.match(/^#([0-9a-fA-F]{3})$/);
-    if (short) {
-      const [r, g, b] = short[1].split('');
-      raw = `#${r}${r}${g}${g}${b}${b}`;
-    }
-    const long = raw.match(/^#([0-9a-fA-F]{6})/);
-    return long ? `#${long[1].toLowerCase()}` : fallback;
-  }
-
-  private isBuildingObstacle(row: ObjectSettingsRowLike): boolean {
-    const meta = (row as any)?.metadata ?? {};
-    return (
-      row.isBuildingObstacle === true ||
-      String(row.shape ?? '').toLowerCase() === 'building' ||
-      meta?.osmId != null ||
-      meta?.tags?.building != null
-    );
   }
 
   private loadMaterialOptions(): void {

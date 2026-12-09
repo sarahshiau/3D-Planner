@@ -4,7 +4,7 @@
 
 ## 檔案說明
 
-### observation-area-status.helper.ts
+### [observation-area-status.helper.ts](../features/planner/result/observation-area-status.helper.ts)
 觀測區（subfield）卡片的狀態判斷與顯示輔助。
 
 **使用者介面對應**：右側分析側欄中「觀測區」分頁的每張卡片。

@@ -1,0 +1,119 @@
+import type { CommittedMapData } from '../../../models/committed-map-data.model';
+import { readProjectStations } from '../../../models/existing-bs-defaults.helper';
+import {
+  fieldSizeFromGpsBounds,
+  readHistoryGeoBBox,
+  readHistoryMapKind,
+} from '../../../utils/api-coordinate.util';
+import type { ProjectNetworkType } from '../../../utils/default-path-loss-model.util';
+import {
+  normalizeCompleteCalcResultResponse,
+  resolveTaskOutputMetadata,
+} from '../../../utils/result-payload.util';
+
+function networkFromHistory(raw: unknown): ProjectNetworkType {
+  const protocol = String(raw ?? '').toLowerCase();
+  const wifi = protocol.includes('wi-fi') || protocol.includes('wifi');
+  if (!wifi) return '5G';
+  return protocol.includes('5g') ? '5G+WiFi' : 'WiFi';
+}
+
+function readHistoryMap(map: any) {
+  const bbox = readHistoryGeoBBox(map);
+  const boundsSize = fieldSizeFromGpsBounds(map?.gpsBounds);
+  const height = Number(Array.isArray(map?.floorInfo) ? map.floorInfo[0]?.floorHeight : undefined);
+  const resolution = Number(map?.resolution);
+  const savedSlices: unknown[] = Array.isArray(map?.height?.[0]?.sliceHeight)
+    ? map.height[0].sliceHeight
+    : [1.05];
+  const cutHeights = savedSlices
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .slice(0, 3)
+    .map(String);
+  const committed: CommittedMapData | null = bbox
+    ? { provider: 'osm', zoom: 17, committedAtISO: new Date().toISOString(), bbox }
+    : null;
+  return {
+    committed,
+    meta: {
+      fieldMapSource: (readHistoryMapKind(map) === 'glb' ? 'glb' : 'gis') as 'glb' | 'gis',
+      fieldSize: {
+        length: Number(map?.length ?? boundsSize?.length ?? 0) || 0,
+        width: Number(map?.width ?? boundsSize?.width ?? 0) || 0,
+        height: Number.isFinite(height) && height > 0 ? height : 3.5,
+      },
+      heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
+      cutHeights,
+    },
+  };
+}
+
+export function readGisHistoryListLaunch(detail: unknown, row: { taskId: string; taskName: string }) {
+  const history = normalizeCompleteCalcResultResponse(detail);
+  const metadata = resolveTaskOutputMetadata(history);
+  const input = history?.input;
+  const map = input?.map;
+  const parsed = readHistoryMap(map);
+  const networkType = networkFromHistory(map?.protocol ?? input?.mapProtocol ?? row.taskName);
+  return {
+    committed: parsed.committed,
+    history: { ...history, taskId: metadata.taskId || row.taskId },
+    meta: {
+      ...parsed.meta,
+      projectName: String(metadata.taskName || history?.taskName || row.taskName || '未命名專案'),
+      networkType,
+      band:
+        networkType === 'WiFi'
+          ? ''
+          : String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78',
+      wifiBand:
+        networkType === '5G'
+          ? ''
+          : String(input?.apList?.defaultAp?.[0]?.params?.band ?? input?.wifiBand ?? '').trim() || '2.4GHz',
+    },
+  };
+}
+
+export function readGisHistoryFallback(history: any) {
+  const input = history?.input;
+  const map = input?.map;
+  const parsed = readHistoryMap(map);
+  return {
+    committed: parsed.committed,
+    meta: {
+      ...parsed.meta,
+      projectName:
+        String(resolveTaskOutputMetadata(history).taskName || history?.taskName || '').trim() || '未命名專案',
+      networkType: networkFromHistory(map?.protocol ?? input?.mapProtocol),
+      band: String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78',
+      cutHeights: parsed.meta.cutHeights.length ? parsed.meta.cutHeights : ['1.05'],
+      solverConfig: input?.solverConfig ?? null,
+      rsrpThreshold: Number(input?.field?.threshold?.rsrp),
+      sinrThreshold: Number(input?.field?.threshold?.sinr),
+    },
+  };
+}
+
+const rows = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+export function readCandidatePoolRows(value: unknown): any[] {
+  if (Array.isArray(value)) return value;
+  return value && typeof value === 'object' && 'position' in value ? rows(value.position) : [];
+}
+
+export function readGisHistoryEntities(input: any) {
+  return {
+    ueList: rows(input?.ueList),
+    obstacleList: rows(input?.obstacleList),
+    ...readProjectStations(input),
+    defaultRis: rows(input?.risList?.defaultRis),
+    candidateBs: readCandidatePoolRows(input?.bsList?.candidateBs),
+    candidateAp: readCandidatePoolRows(input?.apList?.candidateAp),
+    candidateRis: readCandidatePoolRows(input?.risList?.candidateRis),
+    regionalDivisionList: rows(input?.field?.regionalDivision),
+    subfieldList: rows(input?.field?.subfieldList),
+  };
+}
+
+export type GisHistoryEntities = ReturnType<typeof readGisHistoryEntities>;

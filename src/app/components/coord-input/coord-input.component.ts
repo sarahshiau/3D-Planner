@@ -1,9 +1,14 @@
+import { TranslateModule } from '@ngx-translate/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { GpsAnchor, gpsToRelative, relativeToGps, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
 
 export type CoordInputMode = 'relative' | 'gps';
 
 @Component({
+  standalone: true,
+  imports: [TranslateModule, CommonModule, FormsModule],
   selector: 'app-coord-input',
   templateUrl: './coord-input.component.html',
   styleUrls: ['./coord-input.component.scss'],

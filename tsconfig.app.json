@@ -2,14 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./out-tsc/app",
+    "paths": {
+      "has-hover": ["src/app/features/planner/result/plotly-has-hover.js"],
+      "maplibre-gl/dist/maplibre-gl.css": ["src/app/features/planner/result/unused-plotly-map-style.js"]
+    },
     "types": [],
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true
   },
-  "files": [
-    "src/main.ts"
-  ],
-  "include": [
-    "src/**/*.d.ts"
-  ]
+  "files": ["src/main.ts"],
+  "include": ["src/**/*.d.ts"]
 }

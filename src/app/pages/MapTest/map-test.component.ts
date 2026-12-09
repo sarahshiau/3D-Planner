@@ -1,10 +1,15 @@
+import { TranslationService } from '../../services/translation.service';
+import { TranslateModule } from '@ngx-translate/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { LeafletStylesComponent } from 'src/app/features/planner/maps/leaflet-styles.component';
 // src/app/pages/MapTest/map-test.component.ts
 // 目的：
 // - 左側 Leaflet 地圖：可畫矩形（BBox）
 // - 畫完矩形後：自動更新中心點 → 抓 OSM → 右側 3D 生成建築
 // - 右側 Babylon：可點選建築，並用 Slider 調整 mesh.scaling.y
 
-import {
+import { inject,
   AfterViewInit,
   Component,
   ElementRef,
@@ -35,17 +40,17 @@ import {
 import { MapCoordinateService, ReferencePoint } from 'src/app/services/map-coordinate.service';
 import { MapGeneratorService, BBox } from 'src/app/services/map-generator.service';
 
-// 1. 修正匯入
-import { SignalTestService } from 'src/app/services/signal-test.service';
-
 type Mode = 'none' | 'place';
 
 @Component({
+  standalone: true,
+  imports: [TranslateModule, CommonModule, FormsModule, LeafletStylesComponent],
   selector: 'app-map-test',
   templateUrl: './map-test.component.html',
   styleUrls: ['./map-test.component.scss'],
 })
 export class MapTestComponent implements AfterViewInit, OnDestroy {
+  private readonly language = inject(TranslationService);
   @ViewChild('renderCanvas', { static: true })
   renderCanvas!: ElementRef<HTMLCanvasElement>;
 
@@ -85,12 +90,9 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   private bboxLines: LinesMesh | null = null;
   private centerCross: LinesMesh | null = null;
 
-  private cornerSpheres: Mesh[] = [];
-
   constructor(
     private coord: MapCoordinateService,
-    private mapGen: MapGeneratorService,
-    private signalTest: SignalTestService // 注入
+    private mapGen: MapGeneratorService
   ) {}
 
   ngAfterViewInit(): void {
@@ -240,9 +242,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     const yMid = (ySouth + yNorth) / 2;
     const centerLat = this.coord.mercYToLat(yMid);
 
-    // ✅ log：對照「線性中心」與「mercator 中心」
-    const centerLatLinear = (bbox.south + bbox.north) / 2;
-    
     // UI 顯示文字
     this.bboxText = `S:${bbox.south.toFixed(6)} W:${bbox.west.toFixed(6)} N:${bbox.north.toFixed(
       6
@@ -253,7 +252,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     const dLat = Math.abs(bbox.north - bbox.south);
     const dLon = Math.abs(bbox.east - bbox.west);
     if (dLat > 0.02 || dLon > 0.02) {
-      this.errorMsg = `框選範圍太大（dLat=${dLat.toFixed(4)}, dLon=${dLon.toFixed(4)}），請縮小再試。`;
+      this.errorMsg = this.language.instant('框選範圍太大（dLat={{latitude}}, dLon={{longitude}}），請縮小再試。', { latitude: dLat.toFixed(4), longitude: dLon.toFixed(4) });
       this.buildingCount = 0;
       return;
     }
@@ -285,19 +284,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       this.buildingMeshes = this.mapGen.generateBuildings(this.scene, data, bbox);
       this.buildingCount = this.buildingMeshes.length;
 
-      // [2D2U4WJ6][Stage2-B] ✅ 建築生成後立即做量化檢查：建築 extents 是否落在 bbox extents
-      this.logBuildingsVsBBox(bbox);
-
-      // [2D2U4WJ6][Stage2-B] ✅ 抽樣 1 棟建築中心點（確認建築整體是否偏移到 bbox 外）
-      if (this.buildingMeshes.length > 0) {
-        const m0 = this.buildingMeshes[0];
-        const bb0 = m0.getBoundingInfo().boundingBox;
-        const c0 = bb0.minimumWorld.add(bb0.maximumWorld).scale(0.5);
-
-              }
-
-      this.logBuildingsVsBBox(bbox);
-
       // 自動對焦到建築群（避免生成了但鏡頭不在）
       this.frameCameraToBuildings();
 
@@ -308,8 +294,8 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     } catch (err: any) {
       const msg =
         err?.status
-          ? `Overpass 失敗：HTTP ${err.status} ${err.statusText ?? ''}`
-          : `Overpass 失敗：${err?.message ?? '未知錯誤'}`;
+          ? this.language.instant('Overpass 失敗：HTTP {{status}} {{message}}', { status: err.status, message: err.statusText ?? '' })
+          : this.language.instant('Overpass 失敗：{{message}}', { message: err?.message ?? '未知錯誤' });
       this.errorMsg = msg;
       console.error('[MapTest] getOSMData error =', err);
     }
@@ -418,10 +404,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       const ctx = dyn.getContext();
 
       // 逐張載入 tile 並畫到 DynamicTexture
-      let okCount = 0;
       let errCount = 0;
-      const total = (xMax - xMin + 1) * (yMax - yMin + 1);
-
       
       for (let x = xMin; x <= xMax; x++) {
         for (let y = yMin; y <= yMax; y++) {
@@ -435,7 +418,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
               const dy = (y - yMin) * tileSize;
               ctx.drawImage(img, dx, dy, tileSize, tileSize);
 
-              okCount++;
                             res();
             };
 
@@ -454,7 +436,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       
       // ✅ Debug：檢查 mosaic canvas 是否真的有畫到像素（避免白圖）
       try {
-        const sample = ctx.getImageData(10, 10, 1, 1).data;
+        ctx.getImageData(10, 10, 1, 1);
               } catch (e) {
         console.warn('[2D2U4WJ6][DBG-MOSAIC-PIXEL] blocked (tainted canvas likely)', e);
       }
@@ -550,7 +532,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       // [2D2U4WJ6][Stage2-E1] ✅ 貼圖對位基準：bbox 對應到 texture 的像素尺寸（後面要拿來算 u/v → pixel）
       
       try {
-        const sample2 = bboxCtx.getImageData(10, 10, 1, 1).data;
+        bboxCtx.getImageData(10, 10, 1, 1);
               } catch (e) {
         console.warn('[2D2U4WJ6][DBG-BBOX-PIXEL] blocked (tainted canvas likely)', e);
       }
@@ -596,10 +578,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       this.groundMesh.visibility = 1;
       this.groundMesh.isVisible = true;
 
-      // ✅ Debug：確認 ground UV 是否正常（如果 UV 全 0，貼圖會變單色）
-      const uvs = this.groundMesh.getVerticesData('uv');
-      
-      
 
       // ✅ 新增：避免接縫 + 修正上下顛倒
       dynBBox.wrapU = Texture.CLAMP_ADDRESSMODE;
@@ -612,22 +590,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       dynBBox.uScale = -1;
       dynBBox.uOffset = 1;
 
-      
-      
-      // ✅ 渲染後再檢查一次：避免「當下 log 有設到，但下一幀被覆蓋/失效」
-      if (!this._postRenderCheckOnce) {
-        this._postRenderCheckOnce = true;
-
-        this.scene.onAfterRenderObservable.addOnce(() => {
-          const m = this.groundMesh?.material as any;
-          const tex = m?.emissiveTexture as any;
-
-                  });
-      }
-
-      const tex: any = mat.emissiveTexture;
-      // ✅ 不要再改 uOffset/uScale/vScale/vOffset
-
           } catch (e) {
       console.error('[MapTest] captureMapToGround mosaic failed', e);
     }
@@ -635,10 +597,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   }
   private ENABLE_DEBUG_PLANE = false; 
   private debugPlane: Mesh | null = null;
-
-  private _postRenderCheckOnce = false;
-
-  private USE_DIFFUSE_FOR_GROUND_DEBUG = false;
 
   private createDebugPlaneForTexture(tex: Texture): void {
     // 清掉舊 plane（避免越來越多）
@@ -657,12 +615,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     plane.material = mat;
     this.debugPlane = plane;
 
-    
-    // ✅ 下一幀檢查 plane 的貼圖是否 ready
-    this.scene.onAfterRenderObservable.addOnce(() => {
-      const t: any = tex as any;
-          });
-
   }
 
     /**
@@ -675,10 +627,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
       clearTimeout(this.captureTimer);
           }
 
-    const scheduledAt = Date.now();
     const groundUniqueIdAtSchedule = (this.groundMesh as any)?.uniqueId ?? null;
-    const bboxAtSchedule = this.lastBBox;
-
     
     this.captureTimer = setTimeout(async () => {
       
@@ -815,22 +764,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     const ne = this.coord.convertToVector3(bbox.north, bbox.east); // 右上
     const nw = this.coord.convertToVector3(bbox.north, bbox.west); // 左上
 
-    // [CHK-PROJ-1] Compare MapCoordinateService (equirect) vs Leaflet CRS (web mercator meters)
-    const crs: any = (this.map as any)?.options?.crs;
-    if (crs?.project) {
-      const pSW = crs.project(L.latLng(bbox.south, bbox.west));
-      const pSE = crs.project(L.latLng(bbox.south, bbox.east));
-      const pNW = crs.project(L.latLng(bbox.north, bbox.west));
-
-      const w_equirect = Math.abs(se.x - sw.x);
-      const h_equirect = Math.abs(nw.z - sw.z);
-
-      const w_merc = Math.abs(pSE.x - pSW.x);
-      const h_merc = Math.abs(pNW.y - pSW.y); // note: mercator y grows southward in many impl
-
-          } else {
-          }
-
     // 2) 地面尺寸（以公尺計）
     const width = Math.max(10, Math.abs(se.x - sw.x));
     const height = Math.max(10, Math.abs(nw.z - sw.z));
@@ -846,17 +779,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     );
     this.groundMesh.position = new Vector3(center.x, 0, center.z);
 
-    // [CHK-UV-1] Check axis direction: in our coord, north should be +z. Verify ground corners.
-    const halfW = width / 2;
-    const halfH = height / 2;
-
-    // ground corners in world (assuming no rotation)
-    const gCenter = this.groundMesh.position;
-    const gSW = new Vector3(gCenter.x - halfW, 0, gCenter.z - halfH);
-    const gNE = new Vector3(gCenter.x + halfW, 0, gCenter.z + halfH);
-
-    
-    
     // ✅ ground 初始材質：只在第一次沒有 material 時建立，避免覆蓋貼圖材質
     if (!this.groundMesh.material) {
       const gmat = new StandardMaterial('bbox_ground_mat', this.scene);
@@ -905,35 +827,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-
-  private rebuildCornerSpheres(bbox: BBox): void {
-    // 清掉舊球
-    for (const s of this.cornerSpheres) s.dispose(false, true);
-    this.cornerSpheres = [];
-
-    const sw = this.coord.convertToVector3(bbox.south, bbox.west);
-    const se = this.coord.convertToVector3(bbox.south, bbox.east);
-    const ne = this.coord.convertToVector3(bbox.north, bbox.east);
-    const nw = this.coord.convertToVector3(bbox.north, bbox.west);
-
-    const add = (name: string, p: Vector3, color: Color3) => {
-      const s = MeshBuilder.CreateSphere(name, { diameter: 2 }, this.scene);
-      s.position = new Vector3(p.x, 1.0, p.z);
-      const m = new StandardMaterial(name + '_mat', this.scene);
-      m.disableLighting = true;
-      m.diffuseColor = color;
-      m.emissiveColor = color;
-      s.material = m;
-      this.cornerSpheres.push(s);
-    };
-
-    // NW 綠、NE 藍、SE 紫、SW 橘（和貼圖標記一致）
-    add('corner_NW', nw, new Color3(0, 1, 0));
-    add('corner_NE', ne, new Color3(0.2, 0.4, 1));
-    add('corner_SE', se, new Color3(1, 0, 1));
-    add('corner_SW', sw, new Color3(1, 0.5, 0));
-
-      }
   private frameCameraToBuildings(): void {
     if (this.buildingMeshes.length === 0) return;
 
@@ -953,36 +846,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     this.camera.setTarget(center);
     this.camera.radius = Math.max(30, radius);
   }
-
-  private logBuildingsVsBBox(bbox: BBox): void {
-    if (!this.buildingMeshes || this.buildingMeshes.length === 0) {
-            return;
-    }
-
-    // BBox 在 3D 空間的範圍（以 reference point 為原點）
-    const sw = this.coord.convertToVector3(bbox.south, bbox.west);
-    const ne = this.coord.convertToVector3(bbox.north, bbox.east);
-
-    const bboxMinX = Math.min(sw.x, ne.x);
-    const bboxMaxX = Math.max(sw.x, ne.x);
-    const bboxMinZ = Math.min(sw.z, ne.z);
-    const bboxMaxZ = Math.max(sw.z, ne.z);
-
-    // 建築群 bounding box
-    let bMinX = Number.POSITIVE_INFINITY;
-    let bMaxX = Number.NEGATIVE_INFINITY;
-    let bMinZ = Number.POSITIVE_INFINITY;
-    let bMaxZ = Number.NEGATIVE_INFINITY;
-
-    for (const m of this.buildingMeshes) {
-      const bb = m.getBoundingInfo().boundingBox;
-      bMinX = Math.min(bMinX, bb.minimumWorld.x);
-      bMaxX = Math.max(bMaxX, bb.maximumWorld.x);
-      bMinZ = Math.min(bMinZ, bb.minimumWorld.z);
-      bMaxZ = Math.max(bMaxZ, bb.maximumWorld.z);
-    }
-
-      }
 
   
 }

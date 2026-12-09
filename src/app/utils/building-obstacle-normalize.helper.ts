@@ -8,7 +8,7 @@
  *   2) Any of width, length, obstacleHeight cannot be resolved (metadata ∪ bounding box must
  *      yield finite values for all three; if any dimension stays unresolved → skip).
  * - Fallback (log `[Obstacle][Building][Fallback]`): optional fields use metadata, bounding box,
- *   or default value — see per-field `resolution` map.
+ *   or a default value.
  */
 import {
   OBSTACLE_MATERIAL_DEFAULT_ID_BASIC,
@@ -45,14 +45,26 @@ export interface BuildingObstacleRowLike {
   metadata?: Record<string, unknown>;
 }
 
-/** Loose mesh shape for map buildings (avoid extending Babylon AbstractMesh — getBoundingInfo() typing conflicts). */
-export interface BuildingObstacleMeshLike {
+type BuildingPoint = { x?: number; y?: number; z?: number };
+
+interface BuildingBounds {
+  minimumWorld?: BuildingPoint;
+  maximumWorld?: BuildingPoint;
+  centerWorld?: BuildingPoint;
+}
+
+/** Data needed to serialize a building after its scene has been measured. */
+export interface BuildingObstacleMeasurement {
   name?: string;
   metadata?: Record<string, unknown>;
-  /** Local/world translation (Babylon); obstacle plane uses x and z for horizontal tuple. */
-  position?: { x?: number; y?: number; z?: number };
+  position?: BuildingPoint;
+  boundingBox?: BuildingBounds;
+}
+
+/** Also accepts a live mesh for callers that serialize it immediately. */
+export interface BuildingObstacleMeshLike extends BuildingObstacleMeasurement {
   getBoundingInfo?: () => unknown;
-  getAbsolutePosition?: () => { x?: number; y?: number; z?: number };
+  getAbsolutePosition?: () => BuildingPoint;
 }
 
 /** Emitted when a building row/mesh cannot be turned into an obstacle tuple (for SimFinal diagnostics). */
@@ -175,11 +187,6 @@ function normalizeBuildingObstacleCore(
   const resolvedWidth = widthFromMetadata ?? widthFromBbox;
   const resolvedLength = lengthFromMetadata ?? lengthFromBbox;
   const resolvedHeight = heightFromMetadata ?? heightFromBbox;
-  const normalizedSource =
-    widthFromMetadata != null && lengthFromMetadata != null
-      ? 'metadata'
-      : 'bboxWorld';
-
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     const missingFields: string[] = [];
     if (!Number.isFinite(x)) missingFields.push('x');
@@ -229,37 +236,6 @@ function normalizeBuildingObstacleCore(
     return null;
   }
 
-  /** Which source supplied the value used in the tuple: metadata | bounding_box | default_value */
-  const resolution: Record<string, 'metadata' | 'bounding_box' | 'default_value'> = {};
-  resolution.width = Number.isFinite(widthFromMetadata!)
-    ? 'metadata'
-    : 'bounding_box';
-  resolution.length = Number.isFinite(lengthFromMetadata!)
-    ? 'metadata'
-    : 'bounding_box';
-  resolution.obstacleHeight = Number.isFinite(heightFromMetadata!)
-    ? 'metadata'
-    : 'bounding_box';
-  resolution.baseHeight = Number.isFinite(rawBaseHeight as number)
-    ? 'metadata'
-    : 'default_value';
-  resolution.material =
-    (row as any)?.materialId != null || meta['materialId'] != null ? 'metadata' : 'default_value';
-  if (angleFromMetadata != null || angleFromRow != null) {
-    resolution.angle = 'metadata';
-  } else {
-    resolution.angle = 'default_value';
-  }
-  resolution.shape =
-    row?.shape != null || meta['shape'] != null ? 'metadata' : 'default_value';
-  resolution.color =
-    row?.color != null || meta['color'] != null ? 'metadata' : 'default_value';
-
-  const resolutionSummary = Object.entries(resolution)
-    .map(([field, src]) => `${field}=${src}`)
-    .join(', ');
-
-  
   const rawMaterialId = (row as any)?.materialId ?? meta['materialId'];
   const materialName = (row as any)?.materialName ?? (row as any)?.material ?? meta['material'];
   const materialId = resolveObstacleMaterialId(
@@ -408,15 +384,8 @@ function readBoundingBox(mesh: BuildingObstacleMeshLike | undefined): {
   centerWorldX: number | null;
   centerWorldZ: number | null;
 } | null {
-  if (!mesh?.getBoundingInfo) return null;
-  const bi = mesh.getBoundingInfo() as {
-    boundingBox?: {
-      minimumWorld?: { x?: number; y?: number; z?: number };
-      maximumWorld?: { x?: number; y?: number; z?: number };
-      centerWorld?: { x?: number; y?: number; z?: number };
-    };
-  } | null;
-  const bb = bi?.boundingBox;
+  const info = mesh?.getBoundingInfo?.() as { boundingBox?: BuildingBounds } | null | undefined;
+  const bb = mesh?.boundingBox ?? info?.boundingBox;
   if (!bb) return null;
   const minW = bb.minimumWorld;
   const maxW = bb.maximumWorld;

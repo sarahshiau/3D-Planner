@@ -18,7 +18,7 @@
 
 輸出（`BaseTaskPayload`）：後端期望的 flat legacy 格式
 
-**注意**：此 builder 內部使用 `TASK_PAYLOAD_MOCK_DEFAULTS` 作為預設值基底，部分欄位在正式流程中仍以 mock 填入。
+舊任務格式的相容預設值由 [專案模組](../features/planner/project/task-payload-defaults.ts) 提供。
 
 ---
 
@@ -64,17 +64,7 @@
 
 ---
 
-### result-panel.builder.ts
-組裝右側結果面板的 ViewModel（`ResultPanelVm`），將 API 回傳資料轉為 UI 所需格式。
-
----
-
-### subfield-analysis.builder.ts
-組裝觀測區分析 ViewModel（`SubfieldAnalysisVm[]`）。
-
-- 輸入：`SubfieldRow[]`（來自 Store）+ API 回傳的 `subfieldStatistics`
-- 輸出：每個觀測區的覆蓋率、SINR、RSRP、throughput 等指標的顯示 VM
-- 排序邏輯：先依 `sortOrder` 升序，再依 `subfieldID` 升序
+右側結果面板與觀測區分析位於 [規劃結果功能](../features/planner/result/)。
 
 ## 資料流
 

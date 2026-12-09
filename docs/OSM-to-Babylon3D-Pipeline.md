@@ -440,7 +440,9 @@ private estimateAttenuation(tags: Record<string, any>): number {
 
 ## 6️⃣ 使用示例
 
-### 调用流程（在 MapSceneComponent 中）
+### 地图生成服务调用示例
+
+地圖選取由 `MapPickerComponent` 處理，`GisProjectOpen` 透過 `MapPreviewService` 載入 GIS 場景。以下範例示範底層的建物產生服務。
 
 ```typescript
 // 1. 用户画 BBox 框
@@ -549,7 +551,8 @@ const bboxCenter = {
 | 文件 | 用途 |
 |------|------|
 | [map-generator.service.ts](src/app/services/map-generator.service.ts) | Overpass 查询 + 坐标转换 + 建筑生成 |
-| [map-scene.component.ts](src/app/pages/EditScene/components/map-scene/map-scene.component.ts) | UI 集成，处理用户交互 |
+| [map-picker.component.ts](../src/app/components/map-picker/map-picker.component.ts) | 選取並預覽地圖範圍 |
+| [gis-project-open.ts](../src/app/features/planner/project/gis-project-open.ts) | 開啟 GIS 專案並載入場景 |
 | [map-coordinate.service.ts](src/app/services/map-coordinate.service.ts) | 坐标系统转换 |
 | [EditScene.component.ts](src/app/pages/EditScene/EditScene.component.ts) | 主页面逻辑 |
 

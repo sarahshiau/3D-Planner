@@ -1,5 +1,6 @@
+import { TranslationService } from '../../../services/translation.service';
 // [Step3][SettingsModal] Existing BS / Wi-Fi AP Settings Modal
-import {
+import { inject,
   Component,
   EventEmitter,
   Input,
@@ -48,10 +49,12 @@ export interface AntennaSelectOption {
 
 @Component({
   selector: 'app-existing-bs-settings-modal',
+  host: { class: 'planner-object-settings' },
   templateUrl: './existing-bs-settings-modal.component.html',
   styleUrls: ['./existing-bs-settings-modal.component.scss'],
 })
 export class ExistingBsSettingsModalComponent implements OnChanges {
+  private readonly language = inject(TranslationService);
   @Input() visible = false;
   @Input() row: ExistingBsSettingsRowLike | null = null;
   @Input() zIndexBase = 4000;
@@ -85,6 +88,11 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   modulationOptions: SelectOptionString[] = [];
 
   filteredAntennaOptions: AntennaSelectOption[] = [];
+  get selectedAntennaName(): string | null {
+    const selectedId = this.form.get('antennaId')?.value;
+    if (selectedId == null) return null;
+    return this.filteredAntennaOptions.find((option) => option.id === Number(selectedId))?.name ?? null;
+  }
 
   constructor(
     private readonly fb: FormBuilder,
@@ -169,7 +177,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   get title(): string {
     const seq = this.row?.seq ?? '-';
-    return this.isWifiMode ? `AP 【No.${seq}】 參數設定` : `基站【No.${seq}】 參數設定`;
+    return this.isWifiMode ? this.language.instant('AP 【No.{{id}}】 參數設定', { id: seq }) : this.language.instant('基站【No.{{id}}】 參數設定', { id: seq });
   }
 
   onBackdropClick(): void {

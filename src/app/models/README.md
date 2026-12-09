@@ -44,13 +44,7 @@
 
 ---
 
-### result-panel.model.ts
-右側結果面板的 ViewModel 型別（`ResultPanelVm`）。
-
----
-
-### subfield-analysis.vm.ts
-觀測區分析的 ViewModel 型別（`SubfieldAnalysisVm`、`SubfieldAnalysisStatus`、`ObservationAreaCountsVm`）。
+右側結果面板與觀測區分析的顯示型別位於 [規劃結果功能](../features/planner/result/)。
 
 ---
 

@@ -1,41 +1,45 @@
-<div class="dt-modal-card">
-  <div class="dt-modal-header">
-    <div class="dt-modal-title">{{ title }}</div>
-    <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
-  </div>
+<app-planning-goal-dialog
+  [dialogTitle]="title"
+  (cancelled)="onCancel()"
+  (confirmed)="onConfirm()">
 
   <div class="dt-modal-body">
     <div class="dt-toolbar">
-      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">新增</button>
+      <button type="button" class="dt-btn dt-btn-primary" (click)="onAdd()">{{ '新增' | translate }}</button>
     </div>
 
     <div class="dt-grid-head observe-goal-head">
-      <div>規劃目標</div>
-      <div>條件</div>
-      <div>目標閾值</div>
+      <div>{{ '規劃目標' | translate }}</div>
+      <div>{{ '條件' | translate }}</div>
+      <div>{{ '目標閾值' | translate }}</div>
       <div></div>
     </div>
 
     <div class="dt-grid-row observe-goal-row" *ngFor="let row of rows; let i = index">
-      <select class="dt-select" [ngModel]="row.goal" (ngModelChange)="onGoalChange(row, $event)">
-        <option *ngFor="let goal of goalOptions" [value]="goal.value">{{ goal.label }}</option>
-      </select>
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '規劃目標' | translate }}</span>
+        <select class="dt-select" [ngModel]="row.goal" (ngModelChange)="onGoalChange(row, $event)">
+          <option *ngFor="let goal of goalOptions" [value]="goal.value">{{ goal.label | translate }}</option>
+        </select>
+      </label>
 
-      <select class="dt-select" [(ngModel)]="row.op">
-        <option *ngFor="let op of opOptions" [value]="op">{{ op }}</option>
-      </select>
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '條件' | translate }}</span>
+        <select class="dt-select" [(ngModel)]="row.op">
+          <option *ngFor="let op of opOptions" [value]="op">{{ op }}</option>
+        </select>
+      </label>
 
-      <div class="value-with-unit">
-        <input class="dt-input" type="number" [(ngModel)]="row.value" />
-        <span class="unit">{{ unitOf(row.goal) }}</span>
-      </div>
+      <label class="dt-grid-field">
+        <span class="dt-field-caption">{{ '目標閾值' | translate }}</span>
+        <div class="value-with-unit">
+          <input class="dt-input" type="number" [(ngModel)]="row.value" />
+          <span class="unit">{{ unitOf(row.goal) }}</span>
+        </div>
+      </label>
 
-      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">刪除</button>
+      <button type="button" class="dt-btn dt-btn-danger" (click)="onRemove(i)" [disabled]="rows.length <= 1">{{ '刪除' | translate }}</button>
     </div>
   </div>
 
-  <div class="dt-modal-footer">
-    <button type="button" class="dt-btn" (click)="onCancel()">取消</button>
-    <button type="button" class="dt-btn dt-btn-primary" (click)="onConfirm()">確定</button>
-  </div>
-</div>
+</app-planning-goal-dialog>

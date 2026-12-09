@@ -1,10 +1,10 @@
 <!-- 全螢幕遮罩：只做隔離與阻擋，不允許點擊關閉 -->
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay catalog-list" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <!-- Modal 本體：阻止事件冒泡，避免點到內容也被當成點遮罩 -->
   <div class="modal-card" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
     <!-- Header -->
     <div class="modal-header">
-      <div class="modal-title">天線管理</div>
+      <div class="modal-title">{{ '天線管理' | translate }}</div>
 
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">
         ✕
@@ -21,7 +21,7 @@
           (ngModelChange)="onPresetChange($event)"
           value="system"
         />
-        <span>系統預設</span>
+        <span>{{ '系統預設' | translate }}</span>
       </label>
 
       <label class="tab">
@@ -32,14 +32,14 @@
           (ngModelChange)="onPresetChange($event)"
           value="custom"
         />
-        <span>自訂</span>
+        <span>{{ '自訂' | translate }}</span>
       </label>
     </div>
 
     <!-- 自訂模式工具列 -->
     <div class="modal-toolbar" *ngIf="isCustom">
       <button class="primary-btn" type="button" (click)="onAdd()" [disabled]="uploading">
-        {{ uploading ? '上傳中…' : '新增' }}
+        {{ (uploading ? '上傳中…' : '新增') | translate }}
       </button>
     </div>
 
@@ -48,40 +48,41 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-name">名稱</th>
-            <th>類型</th>
-            <th>運作頻段(MHz)</th>
-            <th>網路種類</th>
-            <th>埠數</th>
-            <th>型號</th>
-            <th>製造商</th>
-            <th class="col-action">場型數據</th>
-            <th class="col-edit" *ngIf="isCustom">編輯/刪除</th>
+            <th class="col-name">{{ '名稱' | translate }}</th>
+            <th>{{ '類型' | translate }}</th>
+            <th>{{ '運作頻段(MHz)' | translate }}</th>
+            <th>{{ '網路種類' | translate }}</th>
+            <th>{{ '埠數' | translate }}</th>
+            <th>{{ '型號' | translate }}</th>
+            <th>{{ '製造商' | translate }}</th>
+            <th class="col-action">{{ '場型數據' | translate }}</th>
+            <th class="col-edit" *ngIf="isCustom">{{ '編輯/刪除' | translate }}</th>
           </tr>
         </thead>
 
         <tbody>
           <tr *ngIf="!loadingList && currentRows.length === 0">
-            <td class="table-empty" [attr.colspan]="isCustom ? 9 : 8">無任何資料</td>
+            <td class="table-empty" [attr.colspan]="isCustom ? 9 : 8">{{ '無任何資料' | translate }}</td>
           </tr>
 
           <tr *ngFor="let r of currentRows; trackBy: trackByRow">
             <td class="col-name">
-              <span *ngIf="r.__uiStatus !== 'uploading'">{{ r.name }}</span>
-              <span *ngIf="r.__uiStatus === 'uploading'">Uploading… {{ r.name }}</span>
+              <span class="antenna-name" [title]="r.name">
+                <ng-container *ngIf="r.__uiStatus === 'uploading'">{{ '上傳中…' | translate }} </ng-container>{{ r.name }}
+              </span>
             </td>
-            <td>{{ r.type }}</td>
+            <td>{{ r.type | translate }}</td>
             <td>{{ r.freqMHz }}</td>
             <td>{{ r.network }}</td>
             <td>{{ r.count }}</td>
             <td>{{ r.model }}</td>
             <td>{{ r.vendor }}</td>
             <td class="col-action">
-              <button class="view-btn" type="button" (click)="onView(r)" [disabled]="r.__uiStatus === 'uploading'">查看</button>
+              <button class="view-btn" type="button" (click)="onView(r)" [disabled]="r.__uiStatus === 'uploading'">{{ '查看' | translate }}</button>
             </td>
             <td class="col-edit" *ngIf="isCustom">
-              <button class="view-btn" type="button" (click)="onEdit(r)" [disabled]="r.__uiStatus === 'uploading'">編輯</button>
-              <button class="danger-btn" type="button" (click)="onDelete(r)" [disabled]="r.__uiStatus === 'uploading'">刪除</button>
+              <button class="view-btn" type="button" (click)="onEdit(r)" [disabled]="r.__uiStatus === 'uploading'">{{ '編輯' | translate }}</button>
+              <button class="danger-btn" type="button" (click)="onDelete(r)" [disabled]="r.__uiStatus === 'uploading'">{{ '刪除' | translate }}</button>
             </td>
           </tr>
         </tbody>
@@ -90,7 +91,7 @@
       <!-- List loading indicator (below table) -->
       <div class="list-loading" *ngIf="loadingList">
         <span class="spinner" aria-hidden="true"></span>
-        <span class="text">讀取中...</span>
+        <span class="text">{{ '讀取中...' | translate }}</span>
       </div>
     </div>
 

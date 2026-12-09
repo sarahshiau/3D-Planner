@@ -1,4 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { TranslationService } from '../../services/translation.service';
+import { TranslateModule } from '@ngx-translate/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { MapPickerComponent } from 'src/app/components/map-picker/map-picker.component';
+import { Component, DestroyRef, Injector, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ProjectDraftService } from 'src/app/services/project-draft.service';
 import { GlbTestService } from 'src/app/services/glb-test.service';
@@ -7,18 +13,12 @@ import { AlertService } from 'src/app/services/alert.service';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { take } from 'rxjs/operators';
-import { ResultDataService } from 'src/app/services/result-data.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { TaskApiService } from 'src/app/services/task-api.service';
-import { FieldSizeMeters, GlbBoundsService } from 'src/app/services/glb-bounds.service';
+import type { FieldSizeMeters } from 'src/app/services/glb-bounds.service';
 import { environment } from 'src/environments/environment';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
-import { normalizeCompleteCalcResultResponse, resolveTaskOutputMetadata } from 'src/app/utils/result-payload.util';
-import {
-  fieldSizeFromGpsBounds,
-  readHistoryGeoBBox,
-  readHistoryMapKind,
-} from 'src/app/utils/api-coordinate.util';
+import { readGisHistoryListLaunch } from 'src/app/features/planner/project/gis-project-history';
 
 type ProjectSourceType = 'gis' | 'glb';
 type HistoryTaskItem = {
@@ -39,11 +39,17 @@ type NetworkOption = { value: '5G' | 'WiFi' | '5G+WiFi'; label: string };
 type BandOption = { value: string; label: string };
 
 @Component({
+  standalone: true,
+  imports: [TranslateModule, CommonModule, FormsModule, MapPickerComponent],
   selector: 'app-new-project',
   templateUrl: './new-project.component.html',
   styleUrls: ['./new-project.component.scss'],
 })
 export class NewProjectComponent implements OnInit {
+  private readonly language = inject(TranslationService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private launchRequestVersion = 0;
   /** 勿用 getter 在模板 *ngFor：每輪 CD 新陣列／新物件會導致 radio 被整批銷毀重建，嚴重時主執行緒卡死。 */
   networkOptions: NetworkOption[] = [];
 
@@ -81,9 +87,7 @@ export class NewProjectComponent implements OnInit {
     private glbTestService: GlbTestService,
     private alertService: AlertService,
     private http: HttpClient,
-    private resultData: ResultDataService,
     public auth: AuthService,
-    private glbBounds: GlbBoundsService,
     private taskApi: TaskApiService
   ) {}
 
@@ -184,16 +188,6 @@ export class NewProjectComponent implements OnInit {
     return { id, session };
   }
 
-  private pickFirstLocalStorageValue(keys: string[]): string {
-    for (const key of keys) {
-      try {
-        const val = localStorage.getItem(key);
-        if (typeof val === 'string' && val.trim()) return val.trim();
-      } catch {}
-    }
-    return '';
-  }
-
   private mapHistoryGroupItem(raw: any, fallbackIndex: number): HistoryGroupItem {
     const normalizedGroupId = this.normalizeGroupId(raw?.groupId, fallbackIndex);
     const childrenRaw = Array.isArray(raw?.groupTask) ? raw.groupTask : [];
@@ -252,99 +246,32 @@ export class NewProjectComponent implements OnInit {
     const id = this.auth.getUserId();
     const sessionId = this.auth.getSessionInfo();
 
+    const requestVersion = ++this.launchRequestVersion;
     this.taskApi
       .getHistoryDetail(id, sessionId, taskId)
-      .pipe(take(1))
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (detail) => {
-          const normalizedDetail = normalizeCompleteCalcResultResponse(detail);
-          const detailMeta = resolveTaskOutputMetadata(normalizedDetail);
-          const input = normalizedDetail?.input ?? {};
-          const map = input?.map ?? {};
-          const mapKind = readHistoryMapKind(map);
-          const geoBBox = readHistoryGeoBBox(map);
-          const hasValidBbox = !!geoBBox;
-          const boundsSize = fieldSizeFromGpsBounds(map?.gpsBounds);
-
-          if (!hasValidBbox) {
+          if (requestVersion !== this.launchRequestVersion) return;
+          const launch = readGisHistoryListLaunch(detail, { taskId, taskName: row.taskName });
+          if (!launch.committed) {
             this.alertService.error('編輯失敗：此專案缺少 GIS 範圍資料，無法重建場域。');
             return;
           }
-
-          const floorInfo0 = Array.isArray(map?.floorInfo) ? map.floorInfo[0] : null;
-          const floorHeight = Number(floorInfo0?.floorHeight);
-          const height = Number.isFinite(floorHeight) && floorHeight > 0 ? floorHeight : 3.5;
-          const protocol = String(map?.protocol ?? row?.taskName ?? '');
-          const networkType = this.normalizeHistoryNetworkType(protocol);
-          const resolution = Number(map?.resolution);
-          const cutHeights = Array.isArray(map?.height?.[0]?.sliceHeight) ? map.height[0].sliceHeight : [1.05];
-          const safeCutHeights = cutHeights
-            .map((v: any) => Number(v))
-            .filter((v: number) => Number.isFinite(v) && v > 0)
-            .slice(0, 3);
-
-          const projectName = String(
-            detailMeta.taskName || normalizedDetail?.taskName || row?.taskName || '未命名專案'
-          );
-          this.draft.setProjectName(projectName);
-          this.draft.setProjectMeta({
-            projectName,
-            fieldMapSource: mapKind === 'glb' ? 'glb' : 'gis',
-            networkType,
-            band: this.resolveHistoryBand(input, networkType),
-            wifiBand: this.resolveHistoryWifiBand(input, networkType),
-            fieldSize: {
-              length: Number(map?.length ?? boundsSize?.length ?? 0) || 0,
-              width: Number(map?.width ?? boundsSize?.width ?? 0) || 0,
-              height,
-            },
-            heatmapGrid: Number.isFinite(resolution) && resolution > 0 ? `${resolution}x${resolution}` : '1x1',
-            cutHeights: safeCutHeights.map((v: number) => String(v)),
-          });
-
-          this.draft.setHistoryDetailDraft({
-            ...normalizedDetail,
-            taskId: detailMeta.taskId || taskId,
-          });
-          this.draft.setCommittedMap({
-            provider: 'osm',
-            zoom: 17,
-            committedAtISO: new Date().toISOString(),
-            bbox: geoBBox!,
-          });
-
-          this.resultData.resetToEdit();
+          this.draft.clearPendingLaunch();
+          this.draft.setProjectName(launch.meta.projectName);
+          this.draft.setProjectMeta(launch.meta);
+          this.draft.setHistoryDetailDraft(launch.history);
+          this.draft.setCommittedMap(launch.committed);
           this.router.navigate(['/editscene']);
         },
         error: (err) => {
+          if (requestVersion !== this.launchRequestVersion) return;
           console.error('[NewProject] getHistoryDetail failed', err);
           const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
-          this.alertService.error(msg ? `編輯失敗：${msg}` : '編輯失敗，請稍後再試。');
+          this.alertService.error(msg ? this.language.instant('編輯失敗：{{message}}', { message: msg }) : '編輯失敗，請稍後再試。');
         },
       });
-  }
-
-  private normalizeHistoryNetworkType(protocol: string): '5G' | 'WiFi' | '5G+WiFi' {
-    const text = String(protocol ?? '').toLowerCase();
-    const has5g = text.includes('5g');
-    const hasWifi = text.includes('wi-fi') || text.includes('wifi');
-    if (has5g && hasWifi) return '5G+WiFi';
-    if (hasWifi) return 'WiFi';
-    return '5G';
-  }
-
-  private resolveHistoryBand(input: any, networkType: '5G' | 'WiFi' | '5G+WiFi'): string {
-    if (networkType === 'WiFi') return '';
-    const defaultBs0 = input?.bsList?.defaultBs?.[0];
-    const band = String(defaultBs0?.params?.band ?? '').trim();
-    return band || 'n78';
-  }
-
-  private resolveHistoryWifiBand(input: any, networkType: '5G' | 'WiFi' | '5G+WiFi'): string {
-    if (networkType === '5G') return '';
-    const defaultAp0 = input?.apList?.defaultAp?.[0];
-    const wifiBand = String(defaultAp0?.params?.band ?? input?.wifiBand ?? '').trim();
-    return wifiBand || '2.4GHz';
   }
 
   onDeleteGroupClick(row: HistoryGroupItem): void {
@@ -353,10 +280,10 @@ export class NewProjectComponent implements OnInit {
     }
 
     const groupId = row.groupId;
-    const label = row.taskName || `群組 ${groupId}`;
+    const label = row.taskName || this.language.instant('群組 {{id}}', { id: groupId });
     const message = this.hasChildren(row)
-      ? `確定要刪除專案「${label}」及其所有版本嗎？此操作無法復原。`
-      : `確定要刪除專案「${label}」嗎？此操作無法復原。`;
+      ? this.language.instant('確定要刪除專案「{{name}}」及其所有版本嗎？此操作無法復原。', { name: label })
+      : this.language.instant('確定要刪除專案「{{name}}」嗎？此操作無法復原。', { name: label });
 
     this.alertService.question(message).subscribe((ok) => {
       if (!ok) return;
@@ -370,8 +297,8 @@ export class NewProjectComponent implements OnInit {
           next: (res) => {
             const count = res?.deletedCount;
             const suffix =
-              typeof count === 'number' && count > 0 ? `（共 ${count} 筆）` : '';
-            this.alertService.success(`刪除成功${suffix}`);
+              typeof count === 'number' && count > 0 ? this.language.instant('（共 {{count}} 筆）', { count }) : '';
+            this.alertService.success(this.language.instant('刪除成功{{summary}}', { summary: suffix }));
             this.expandedGroupIds.delete(groupId);
             void this.loadHistoryProjects();
           },
@@ -399,7 +326,7 @@ export class NewProjectComponent implements OnInit {
 
     const label = row.taskName || taskId;
     this.alertService
-      .question(`確定要刪除版本「${label}」嗎？此操作無法復原。`)
+      .question(this.language.instant('確定要刪除版本「{{name}}」嗎？此操作無法復原。', { name: label }))
       .subscribe((ok) => {
         if (!ok) return;
 
@@ -431,7 +358,7 @@ export class NewProjectComponent implements OnInit {
     if (status === 401) return '刪除失敗：尚未登入或 session 已失效，請重新登入。';
     if (status === 404) return msg || '刪除失敗：找不到指定的專案或版本。';
     if (status === 400) return msg || '刪除失敗：參數格式不正確。';
-    if (msg) return `刪除失敗：${msg}`;
+    if (msg) return this.language.instant('刪除失敗：{{message}}', { message: msg });
     return '刪除失敗，請稍後再試。';
   }
 
@@ -496,7 +423,8 @@ export class NewProjectComponent implements OnInit {
       createdAtISO: new Date().toISOString(),
     };
 
-    // 保存專案名稱到 Service
+    ++this.launchRequestVersion;
+    this.draft.clearPendingLaunch();
     this.draft.setProjectName(projectName);
 
     // ✅ GLB 測試分支：直接跳轉到 GLBmap
@@ -539,6 +467,7 @@ export class NewProjectComponent implements OnInit {
         this.alertService.info('請只選擇 .glb 檔案');
         input.value = ''; // 清空輸入
         this.selectedGlbFile = null;
+        this.glbFieldSizeLoading = false;
         this.glbDefaultFieldSize = null;
         return;
       }
@@ -565,26 +494,27 @@ export class NewProjectComponent implements OnInit {
   onCommittedFromPicker(committed: CommittedMapData): void {
         this.draft.setCommittedMap(committed);
     this.showGisPicker = false;
-    // ResultDataService 為 root 單例：先前若已在 EditScene 進入過結果模式，viewMode 會維持 result；
-    // 新建專案進場時必須回到編輯模式，否則會沿用舊的結果模式 UI。
-    this.resultData.resetToEdit();
     this.router.navigate(['/editscene']);
   }
 
   private async applyGlbDefaultFieldSize(file: File): Promise<void> {
     this.glbFieldSizeLoading = true;
     try {
-      const size = await this.glbBounds.measureFieldSizeMeters(file);
+      const { GlbBoundsService } = await import('src/app/services/glb-bounds.service');
+      if (this.selectedGlbFile !== file) return;
+      const size = await this.injector.get(GlbBoundsService).measureFieldSizeMeters(file);
+      if (this.selectedGlbFile !== file) return;
       this.glbDefaultFieldSize = { ...size };
       this.draftForm.fieldSize = { ...size };
       this.glbFieldSizeAuto = true;
     } catch (err) {
+      if (this.selectedGlbFile !== file) return;
       console.warn('[NewProject] GLB field size measure failed', err);
       this.alertService.info('無法自動讀取 GLB 尺寸，請手動輸入場域尺寸');
       this.glbDefaultFieldSize = null;
       this.glbFieldSizeAuto = false;
     } finally {
-      this.glbFieldSizeLoading = false;
+      if (this.selectedGlbFile === file) this.glbFieldSizeLoading = false;
     }
   }
 

@@ -94,9 +94,8 @@ Content-Type 均為 `text/plain`（後端期望接收 JSON 序列化字串）。
 | `alert.service.ts` | 統一確認對話框（question / success / error / info），包裝 `ConfirmDialogComponent` |
 | `auth.service.ts` | 認證相關 |
 | `translation.service.ts` | 多語系（i18n）輔助 |
-| `signal-test.service.ts` | 訊號測試（用途待確認） |
 | `glb-test.service.ts` | GLB 模型載入測試 |
-| `project-file.service.ts` | 專案存檔 / 讀檔 |
+| `gis-task-workflow.service.ts` | GIS 專案儲存、模擬與歷史結果 |
 | `obstacle-master.service.ts` | 障礙物主資料管理 |
 | `ris-profile-xlsx.service.ts` | RIS Profile xlsx 匯入 |
 | `antenna-pattern/` | 天線輻射方向圖（XLSX 解析、3D 模型視覺化） |

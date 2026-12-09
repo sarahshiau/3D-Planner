@@ -323,7 +323,8 @@ buildings.forEach(mesh => {
 |------|------|--------|
 | OSM 查询 | `map-generator.service.ts` | `getOSMData()` |
 | 建筑生成 | `map-generator.service.ts` | `generateBuildings()` |
-| UI 集成 | `map-scene.component.ts` | (无关键方法) |
+| 地圖選取與預覽 | `map-picker.component.ts` | `onConfirm()` |
+| GIS 專案開啟 | `gis-project-open.ts` | `openEditor()` |
 | 坐标转换 | `map-coordinate.service.ts` | `convertToVector3()` |
 
 ---

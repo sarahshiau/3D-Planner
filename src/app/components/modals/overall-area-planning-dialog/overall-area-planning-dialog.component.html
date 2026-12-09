@@ -1,18 +1,13 @@
-<div class="dt-modal-card">
-  <div class="dt-modal-header">
-    <div class="dt-modal-title">{{ title }}</div>
-    <button type="button" class="dt-close-btn" (click)="onCancel()">×</button>
-  </div>
+<app-planning-goal-dialog
+  [dialogTitle]="title"
+  (cancelled)="onCancel()"
+  (confirmed)="onConfirm()">
 
   <div class="dt-modal-body">
     <div class="dt-field-line">
-      <span class="dt-field-label">覆蓋率(%) &gt;=</span>
+      <span class="dt-field-label">{{ '覆蓋率(%) >=' | translate }}</span>
       <input class="dt-input" type="number" [(ngModel)]="coveragePct" />
     </div>
   </div>
 
-  <div class="dt-modal-footer">
-    <button type="button" class="dt-btn" (click)="onCancel()">取消</button>
-    <button type="button" class="dt-btn dt-btn-primary" (click)="onConfirm()">確定</button>
-  </div>
-</div>
+</app-planning-goal-dialog>

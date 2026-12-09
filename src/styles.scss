@@ -1,7 +1,3 @@
-@import '@angular/material/prebuilt-themes/indigo-pink.css';
-@import "leaflet/dist/leaflet.css";
-@import "leaflet-draw/dist/leaflet.draw.css";
-
 :root {
   /* ===== War-room glass palette ===== */
   --war-bg: #08111f;
@@ -92,55 +88,8 @@ html, body { height: 100%; margin: 0; color: var(--dt-text); background: var(--d
   font-weight: 600; letter-spacing: .5px;
 }
 
-/* 只影響 ConfirmDialog */
 .cdk-overlay-container {
   z-index: 10000;
-}
-
-.cdk-overlay-pane.planner-confirm-dialog {
-  z-index: 10001 !important;
-}
-
-.planner-confirm-dialog .mat-mdc-dialog-container {
-  padding: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.planner-confirm-dialog .mdc-dialog__surface {
-  padding: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-/* 只影響你自己的 dialog */
-.cdk-overlay-pane.dt-mat-dialog-panel {
-  max-width: calc(100vw - 32px) !important;
-}
-
-.dt-mat-dialog-panel .mat-mdc-dialog-container,
-.dt-mat-dialog-panel .mat-mdc-dialog-surface,
-.dt-mat-dialog-panel .mdc-dialog__surface {
-  --mdc-dialog-container-color: transparent;
-  --mdc-dialog-container-shadow: none;
-
-  padding: 0 !important;
-  background: transparent !important;
-  background-color: transparent !important;
-  box-shadow: none !important;
-}
-
-.dt-mat-dialog-panel .mdc-dialog__container {
-  height: auto !important;
-}
-
-.dt-mat-dialog-panel .mat-mdc-dialog-surface,
-.dt-mat-dialog-panel .mdc-dialog__surface {
-  display: flex !important;
-  flex-direction: column !important;
-  height: auto !important;
-  max-height: calc(100vh - 48px) !important;
-  overflow: hidden !important;
 }
 
 /* ===== War-room shared surfaces for project-management / management panels ===== */

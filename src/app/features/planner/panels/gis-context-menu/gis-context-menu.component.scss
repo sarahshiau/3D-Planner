@@ -1,0 +1,193 @@
+@use '../../../../../styles/form-controls' as fc;
+
+.floating-menu {
+  position: fixed;
+  background: rgba(20, 24, 36, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  z-index: 20000; /* 高於左右 sidebar / panel，避免被蓋住 */
+  min-width: 140px;
+  max-width: calc(100vw - 24px);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+
+  .menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #1e2433;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: move;
+    user-select: none;
+    color: #fff;
+  }
+
+  .menu-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .menu-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .menu-subtitle {
+    font-size: 11px;
+    color: #9fb3d8;
+    opacity: 0.85;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .menu-close-btn {
+    background: none;
+    border: none;
+    color: #fff;
+    cursor: pointer;
+    font-size: 16px;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s ease;
+
+    &:hover {
+      color: #ff6b6b;
+    }
+  }
+
+  .menu-actions {
+    .menu-item {
+      padding: 10px 20px;
+      cursor: pointer;
+      color: #fff;
+      font-size: 13px;
+      transition: background-color 0.15s ease;
+      user-select: none;
+
+      &:hover {
+        background: rgba(128, 255, 232, 0.1);
+        color: fc.$fc-accent;
+      }
+
+      &:active {
+        background: rgba(128, 255, 232, 0.18);
+      }
+
+      &:not(:last-child) {
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+    }
+  }
+
+  /* ===== [PROPERTIES_PANEL] ===== */
+  .properties-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: min(340px, calc(100vw - 26px));
+    max-width: 420px;
+    max-height: 680px;
+    overflow: hidden;
+  }
+
+  .properties-content {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px 16px 16px;
+    overflow-y: auto;
+    max-height: calc(680px - 56px);
+  }
+
+  .property-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    > label {
+      color: fc.$fc-text-muted;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+  }
+
+  /* theme-shared.scss 以 [class*='row'] !important 強制底色，這裡需同樣用 !important 才蓋得過 */
+  .transform-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    background: transparent !important;
+    border: 0 !important;
+
+    > .axis-label {
+      flex: 0 0 auto;
+      padding-bottom: 8px;
+      color: fc.$fc-text-muted;
+      font-size: 12px;
+    }
+  }
+
+  .axis-input {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .axis-label {
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 11px;
+      font-weight: 600;
+    }
+  }
+
+  .property-input {
+    @include fc.field;
+    @include fc.no-spin;
+    width: 100%;
+  }
+
+  .action-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 2px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .confirm-btn,
+  .cancel-btn {
+    @include fc.btn-base;
+    min-width: 80px;
+  }
+
+  .confirm-btn {
+    @include fc.btn-primary($with-base: false);
+  }
+
+  .cancel-btn {
+    @include fc.btn-outline($with-base: false);
+  }
+
+  &:lang(en) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 24px);
+
+    .menu-header { flex-shrink: 0; }
+    .properties-panel { min-height: 0; }
+    .menu-actions { overflow-y: auto; }
+  }
+}

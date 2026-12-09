@@ -13,3 +13,9 @@ export interface AntennaUpsertDraft {
   property: string;
   sha256sum?: string;
 }
+
+export interface AntennaEditConfirmPayload {
+  draft: AntennaUpsertDraft;
+  file?: File;
+  sha256sum?: string;
+}

@@ -79,8 +79,40 @@ export interface FieldRowBase {
 
 /* ================== Category-Specific Row Interfaces ================== */
 
+export function isBasicObstacleShape(shape: unknown): boolean {
+  return shape === 'box' || shape === 'sphere' || shape === 'cylinder';
+}
+
+export function isPolygonObstacleShape(shape: unknown): boolean {
+  return shape === 'building';
+}
+
+export function isLandscapeObstacleShape(shape: unknown): boolean {
+  return typeof shape === 'string' && (shape === 'landscape' || shape.toLowerCase().includes('tree'));
+}
+
+export const obstacleDimensionKeys = ['length', 'width', 'height'] as const;
+type ObstacleDimension = typeof obstacleDimensionKeys[number];
+
+export function resizeLandscapeDimensions(
+  current: Pick<ObstacleFieldRow, ObstacleDimension>,
+  dimension: ObstacleDimension,
+  size: number,
+): Pick<ObstacleFieldRow, ObstacleDimension> | undefined {
+  if (!Number.isFinite(size) || size <= 0 || current[dimension] <= 0 || current[dimension] === size) return;
+  const ratio = size / current[dimension];
+  if (!Number.isFinite(ratio)) return;
+  return {
+    length: Number((current.length * ratio).toFixed(4)),
+    width: Number((current.width * ratio).toFixed(4)),
+    height: Number((current.height * ratio).toFixed(4)),
+    [dimension]: size,
+  };
+}
+
 export interface ObstacleFieldRow extends FieldRowBase {
   category: 'obstacle';
+  objectName?: string;
   x: number;
   y: number;
   startHeight: number;
@@ -93,6 +125,8 @@ export interface ObstacleFieldRow extends FieldRowBase {
   position?: { x: number; y: number; z: number };
   /** Optional semantic shape identifier (e.g. box, sphere, cylinder, tree). */
   shape?: string;
+  isBuildingObstacle?: boolean;
+  metadata?: Record<string, unknown>;
   /** Optional display/payload color. */
   color?: string;
 
@@ -107,6 +141,7 @@ export interface ObstacleFieldRow extends FieldRowBase {
 
   materialId?: number | null;
   materialName?: string;
+  materialDecay?: number | null;
 }
 
 export interface ExistingBsFieldRow extends FieldRowBase {
@@ -134,6 +169,8 @@ export interface ExistingBsFieldRow extends FieldRowBase {
 
   noiseFigure?: number;
 
+  /** 歷史 AP 在編輯前保留完整天線及安裝設定，供專案儲存。 */
+  restoredAp?: Record<string, unknown>;
   /** Wi-Fi AP 專用參數 */
   wifiProtocol?: string;
   wifiBandwidth?: number;

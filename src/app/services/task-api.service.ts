@@ -8,7 +8,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
 import { BaseTaskPayload } from '../models/task-payload.model';
 import {
   buildStoreTaskV2Payload,
@@ -147,10 +146,7 @@ export class TaskApiService {
       headers: headers,
       observe: 'response',
       responseType: 'text'
-    }).pipe(
-      tap((resp: HttpResponse<string>) => {
-              })
-    );
+    });
   }
 
   /**

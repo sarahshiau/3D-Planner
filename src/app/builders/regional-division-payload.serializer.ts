@@ -3,8 +3,9 @@
  * Output shape matches v2 `field.regionalDivision` (regionId, pathLossModel.id, shape.id).
  */
 
-import type { RegionalDivisionFieldRow } from '../models/field-domain.model';
-import { DEFAULT_REGIONAL_DIVISION_COLOR } from '../models/field-domain.model';
+import type { FieldDomainState, RegionalDivisionFieldRow } from '../models/field-domain.model';
+import { createDefaultRegionalDivisionRow, DEFAULT_REGIONAL_DIVISION_COLOR } from '../models/field-domain.model';
+import { buildGisZoneRegionGeometry, GIS_ZONE_COLOR, gisZoneSceneObjectId } from '../utils/gis-zone.util';
 import type { TaskPayloadRegionalDivisionItem } from '../models/task-payload.model';
 
 export interface SerializeRegionalDivisionContext {
@@ -104,4 +105,44 @@ export function serializeRegionalDivisionPayloadRows(
   return list
     .map((r) => serializeRegionalDivisionForPayload(r, ctx))
     .filter((x): x is TaskPayloadRegionalDivisionItem => x != null);
+}
+
+export function serializeGisRegionalDivisions(
+  { zones, regionalDivisions }: Pick<FieldDomainState, 'zones' | 'regionalDivisions'>,
+  ctx: SerializeRegionalDivisionContext,
+): TaskPayloadRegionalDivisionItem[] {
+  const usedIds = new Set(regionalDivisions.map((region) => region.regionID).filter(Number.isFinite));
+  const pairedObjects = new Set(
+    regionalDivisions
+      .filter((region) => region.sceneObjectId != null)
+      .map((region) => String(region.sceneObjectId))
+  );
+  let fallbackId = 0;
+  for (const id of usedIds) {
+    fallbackId = Math.max(fallbackId, id);
+  }
+  for (const zone of zones) {
+    fallbackId = Math.max(fallbackId, zone.seq);
+  }
+
+  // A legacy scene can contain unpaired zones alongside restored regional divisions.
+  const legacyRows: RegionalDivisionFieldRow[] = [];
+  for (const zone of zones) {
+    const sceneObjectId = gisZoneSceneObjectId(zone);
+    if (sceneObjectId != null && pairedObjects.has(sceneObjectId)) continue;
+
+    const regionID = usedIds.has(zone.seq) ? ++fallbackId : zone.seq;
+    const modelId = Number(zone.pathLossModelId);
+    usedIds.add(regionID);
+    legacyRows.push({
+      id: `rdiv_${regionID}`,
+      regionID,
+      ...createDefaultRegionalDivisionRow({
+        ...buildGisZoneRegionGeometry(zone),
+        color: 'color' in zone && typeof zone.color === 'string' ? zone.color : GIS_ZONE_COLOR,
+        pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
+      }),
+    });
+  }
+  return serializeRegionalDivisionPayloadRows([...regionalDivisions, ...legacyRows], ctx);
 }

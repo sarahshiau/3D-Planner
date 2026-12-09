@@ -1,4 +1,4 @@
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay ris-form" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div
     class="modal-card modal-card--narrow"
     (click)="$event.stopPropagation()"
@@ -6,7 +6,7 @@
   >
     <!-- Header -->
     <div class="modal-header">
-      <div class="modal-title">新增智慧反射面板</div>
+      <div class="modal-title">{{ '新增智慧反射面板' | translate }}</div>
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
@@ -14,31 +14,31 @@
     <div class="modal-body">
       <!-- Stepbar -->
       <div class="stepbar">
-        <div class="step" [class.active]="step === 1">1. 表單</div>
-        <div class="step" [class.active]="step === 2">2. 上傳檔案</div>
+        <div class="step" [class.active]="step === 1">{{ '1. 表單' | translate }}</div>
+        <div class="step" [class.active]="step === 2">{{ '2. 上傳檔案' | translate }}</div>
       </div>
 
       <!-- Step 1: Form -->
       <div *ngIf="step === 1" class="form-grid">
         <div class="form-row">
-          <div class="label-cell">名稱</div>
+          <div class="label-cell">{{ '名稱' | translate }}</div>
           <div class="field-cell">
             <input class="text-input" type="text" [(ngModel)]="draft.name" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">類型</div>
+          <div class="label-cell">{{ '類型' | translate }}</div>
           <div class="field-cell">
             <select class="select-input" [(ngModel)]="draft.type">
-              <option value="主動">主動</option>
-              <option value="被動">被動</option>
+              <option value="主動">{{ '主動' | translate }}</option>
+              <option value="被動">{{ '被動' | translate }}</option>
             </select>
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">運作頻段(MHz)</div>
+          <div class="label-cell">{{ '運作頻段(MHz)' | translate }}</div>
           <div class="field-cell field-cell--range">
             <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.freqStartMHz" />
             <span class="range-sep">~</span>
@@ -47,17 +47,17 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">製造商</div>
+          <div class="label-cell">{{ '製造商' | translate }}</div>
           <div class="field-cell">
             <input class="text-input" type="text" [(ngModel)]="draft.vendor" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">材質</div>
+          <div class="label-cell">{{ '材質' | translate }}</div>
           <div class="field-cell">
             <select class="text-input" [(ngModel)]="draft.materialId">
-              <option value="" disabled>請選擇材質</option>
+              <option value="" disabled>{{ '請選擇材質' | translate }}</option>
               <option *ngFor="let opt of materialOptions" [value]="opt.id">
                 {{ opt.label }}
               </option>
@@ -66,7 +66,7 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">元件數量</div>
+          <div class="label-cell">{{ '元件數量' | translate }}</div>
           <div class="field-cell field-cell--pair">
             <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.elemCountX" />
             <span class="range-sep">X</span>
@@ -75,7 +75,7 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">元件尺寸(mm)</div>
+          <div class="label-cell">{{ '元件尺寸(mm)' | translate }}</div>
           <div class="field-cell field-cell--pair">
             <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.elemSizeX" />
             <span class="range-sep">X</span>
@@ -84,14 +84,14 @@
         </div>
 
         <div class="form-row">
-          <div class="label-cell">平均功耗</div>
+          <div class="label-cell">{{ '平均功耗' | translate }}</div>
           <div class="field-cell">
             <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.avgPower" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">價格</div>
+          <div class="label-cell">{{ '價格' | translate }}</div>
           <div class="field-cell">
             <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.price" />
           </div>
@@ -102,7 +102,7 @@
       <!-- <div *ngIf="step === 2" class="upload-panel form-grid"> -->
       <div *ngIf="step === 2" class="upload-panel form-grid">
         <div class="form-row">
-          <div class="label-cell">配置名稱</div>
+          <div class="label-cell">{{ '配置名稱' | translate }}</div>
           <div class="field-cell">
             <input class="text-input" type="text" [(ngModel)]="draft.profileName" />
           </div>
@@ -110,46 +110,46 @@
 
         <div class="form-row">
           <div class="label-cell">
-            入射水平角範圍
-            <button class="mini-link" type="button" (click)="openHelp('入射水平角範圍')">(詳)</button>
+            {{ '入射水平角範圍' | translate }}
+            <button class="mini-link" type="button" (click)="openHelp('入射水平角範圍')">{{ '(詳)' | translate }}</button>
           </div>
           <div class="field-cell">
-            <input class="text-input" type="text" [(ngModel)]="draft.incAzRange" placeholder="例：0 ~ 360" />
+            <input class="text-input" type="text" [(ngModel)]="draft.incAzRange" [placeholder]="'例：0 ~ 360' | translate" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="label-cell">
-            入射垂直角範圍
-            <button class="mini-link" type="button" (click)="openHelp('入射垂直角範圍')">(詳)</button>
+            {{ '入射垂直角範圍' | translate }}
+            <button class="mini-link" type="button" (click)="openHelp('入射垂直角範圍')">{{ '(詳)' | translate }}</button>
           </div>
           <div class="field-cell">
-            <input class="text-input" type="text" [(ngModel)]="draft.incElRange" placeholder="例：0 ~ 90" />
+            <input class="text-input" type="text" [(ngModel)]="draft.incElRange" [placeholder]="'例：0 ~ 90' | translate" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="label-cell">
-            反射水平角
-            <button class="mini-link" type="button" (click)="openHelp('反射水平角')">(詳)</button>
+            {{ '反射水平角' | translate }}
+            <button class="mini-link" type="button" (click)="openHelp('反射水平角')">{{ '(詳)' | translate }}</button>
           </div>
           <div class="field-cell">
-            <input class="text-input" type="text" [(ngModel)]="draft.refAz" placeholder="例：0" />
+            <input class="text-input" type="text" [(ngModel)]="draft.refAz" [placeholder]="'例：0' | translate" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="label-cell">
-            反射垂直角
-            <button class="mini-link" type="button" (click)="openHelp('反射垂直角')">(詳)</button>
+            {{ '反射垂直角' | translate }}
+            <button class="mini-link" type="button" (click)="openHelp('反射垂直角')">{{ '(詳)' | translate }}</button>
           </div>
           <div class="field-cell">
-            <input class="text-input" type="text" [(ngModel)]="draft.refEl" placeholder="例：90" />
+            <input class="text-input" type="text" [(ngModel)]="draft.refEl" [placeholder]="'例：90' | translate" />
           </div>
         </div>
 
         <div class="form-row">
-          <div class="label-cell">反射係數大小(dB)</div>
+          <div class="label-cell">{{ '反射係數大小(dB)' | translate }}</div>
           <div class="field-cell">
             <input class="text-input text-input--sm" type="number" [(ngModel)]="draft.reflGainDb" />
           </div>
@@ -157,9 +157,9 @@
 
         <div class="form-row">
           <div class="label-cell">
-            場型數據
+            {{ '場型數據' | translate }}
             <a class="link-btn" href="javascript:void(0)" (click)="downloadTemplate()">
-              (範例檔案下載)
+              {{ '(範例檔案下載)' | translate }}
             </a>
           </div>
 
@@ -172,8 +172,8 @@
               (change)="onFileSelected($event)"
             />
 
-            <button class="view-btn" type="button" (click)="fileInput.click()">上傳檔案</button>
-            <span class="file-name">{{ selectedFileName || '未選擇檔案' }}</span>
+            <button class="view-btn" type="button" (click)="fileInput.click()">{{ '上傳檔案' | translate }}</button>
+            <span class="file-name">{{  selectedFileName || ('未選擇檔案' | translate)  }}</span>
           </div>
         </div>
       </div>
@@ -181,26 +181,26 @@
 
     <!-- Footer -->
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
 
-      <button *ngIf="step === 2" class="view-btn" type="button" (click)="goPrev()">上一步</button>
-      <button *ngIf="step === 1" class="primary-btn" type="button" (click)="goNext()">下一步</button>
+      <button *ngIf="step === 2" class="view-btn" type="button" (click)="goPrev()">{{ '上一步' | translate }}</button>
+      <button *ngIf="step === 1" class="primary-btn" type="button" (click)="goNext()">{{ '下一步' | translate }}</button>
 
-      <button *ngIf="step === 2" class="primary-btn" type="button" (click)="onConfirm()">確定</button>
+      <button *ngIf="step === 2" class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
   </div>
 </div>
 
 <!-- 角度說明圖（詳） -->
 <div
-  class="angle-help-overlay"
+  class="angle-help-overlay ris-form"
   *ngIf="angleHelpOpen"
   (click)="closeAngleHelp()"
   [style.zIndex]="zIndexBase + 50"
 >
   <div class="angle-help-card" (click)="$event.stopPropagation()">
     <div class="angle-help-header">
-      <div class="angle-help-title">RIS 角度說明</div>
+      <div class="angle-help-title">{{ 'RIS 角度說明' | translate }}</div>
       <button class="close-btn" type="button" (click)="closeAngleHelp()">✕</button>
     </div>
 

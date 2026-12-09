@@ -3,19 +3,19 @@
     <div class="brand">3D Planner</div>
 
     <label class="field">
-      <span>帳號</span>
+      <span>{{ '帳號' | translate }}</span>
       <input name="userId" [(ngModel)]="userId" autocomplete="username" />
     </label>
 
     <label class="field">
-      <span>密碼</span>
+      <span>{{ '密碼' | translate }}</span>
       <input name="key" type="password" [(ngModel)]="key" autocomplete="current-password" />
     </label>
 
-    <div class="error" *ngIf="errorMessage">{{ errorMessage }}</div>
+    <div class="error" *ngIf="errorMessage">{{ errorMessage | translate }}</div>
 
     <button class="primary" type="submit" [disabled]="loading">
-      {{ loading ? '登入中...' : '登入' }}
+      {{ (loading ? '登入中...' : '登入') | translate }}
     </button>
   </form>
 </div>

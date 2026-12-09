@@ -56,7 +56,7 @@ export class MaterialService {
   /**
    * 刪除材質
    */
-  deleteMaterial(id: number, name: string): Observable<void> {
+  deleteMaterial(id: number): Observable<void> {
     const sessionToken = this.authService.getSessionInfo();
     const url = `${this.apiBase}/deleteObstacle/${id}/${sessionToken}`;
 

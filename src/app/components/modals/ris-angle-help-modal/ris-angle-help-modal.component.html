@@ -1,7 +1,7 @@
 <div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card modal-card--img" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
     <div class="modal-header">
-      <div class="modal-title">{{ title }}</div>
+      <div class="modal-title">{{ title | translate }}</div>
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
@@ -12,7 +12,7 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onClose()">關閉</button>
+      <button class="view-btn" type="button" (click)="onClose()">{{ '關閉' | translate }}</button>
     </div>
   </div>
 </div>

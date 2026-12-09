@@ -5,19 +5,12 @@ export type AntennaExcelMetadata = {
 };
 
 export type AntennaExcelParseResult =
-  | { ok: true; metadata: AntennaExcelMetadata }
+  | { ok: true; metadata: AntennaExcelMetadata; sheetNames: string[] }
   | { ok: false; reason: string; sheetNames: string[] };
 
 const ITTRI_SHEET_NAME_PATTERN = /^port(\d+)[_-](\d+)$/i;
 const ANT_SHEET_NAME_PATTERN = /^ANT(\d+)_(\d+)$/i;
 const GENERIC_SHEET_NAME_PATTERN = /^(.+?)_(\d+)$/i;
-
-function normalizeHeader(value: unknown): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-}
 
 function readCellRaw(ws: any, addr: string): unknown {
   return ws?.[addr]?.v ?? ws?.[addr]?.w ?? null;
@@ -30,28 +23,6 @@ function readCellText(ws: any, addr: string): string {
 function readFrequency(ws: any): number | null {
   const freq = Number(readCellRaw(ws, 'B2'));
   return Number.isFinite(freq) && freq > 0 ? freq : null;
-}
-
-function isItriTemplateSheet(ws: any): boolean {
-  return (
-    normalizeHeader(readCellRaw(ws, 'A1')) === 'name' &&
-    normalizeHeader(readCellRaw(ws, 'A2')) === 'frequency (mhz)' &&
-    normalizeHeader(readCellRaw(ws, 'A3')) === 'gain (dbi)' &&
-    normalizeHeader(readCellRaw(ws, 'A4')) === 'planename' &&
-    normalizeHeader(readCellRaw(ws, 'B5')) === 'phi (deg)' &&
-    normalizeHeader(readCellRaw(ws, 'C5')) === 'gain(db)' &&
-    normalizeHeader(readCellRaw(ws, 'E5')) === 'theta(deg)' &&
-    normalizeHeader(readCellRaw(ws, 'F5')) === 'gain(db)'
-  );
-}
-
-function isLooseTemplateSheet(ws: any): boolean {
-  return (
-    normalizeHeader(readCellRaw(ws, 'A1')) === 'name' &&
-    normalizeHeader(readCellRaw(ws, 'A2')) === 'frequency (mhz)' &&
-    normalizeHeader(readCellRaw(ws, 'A3')) === 'gain (dbi)' &&
-    normalizeHeader(readCellRaw(ws, 'A4')) === 'planename'
-  );
 }
 
 function parsePortIndexFromName(name: string): number | null {
@@ -132,14 +103,6 @@ function extractSheetEntry(
   return { portName, frequency };
 }
 
-function isParseableAntennaSheet(ws: any, sheetName: string): boolean {
-  if (isItriTemplateSheet(ws) || isLooseTemplateSheet(ws)) {
-    return extractSheetEntry(ws, sheetName) != null;
-  }
-
-  return extractSheetEntry(ws, sheetName) != null;
-}
-
 export function parseAntennaWorkbookMetadata(wb: any): AntennaExcelParseResult {
   const sheetNames: string[] = wb?.SheetNames ?? [];
   if (!Array.isArray(sheetNames) || sheetNames.length === 0) {
@@ -153,11 +116,9 @@ export function parseAntennaWorkbookMetadata(wb: any): AntennaExcelParseResult {
 
   for (const sheetName of sheetNames) {
     const ws = wb.Sheets?.[sheetName];
-    if (!ws || !isParseableAntennaSheet(ws, sheetName)) continue;
-
-    hasRecognizedSheet = true;
     const entry = extractSheetEntry(ws, sheetName);
     if (!entry) continue;
+    hasRecognizedSheet = true;
 
     frequencies.push(entry.frequency);
     if (!seenPortNames.has(entry.portName)) {
@@ -184,10 +145,18 @@ export function parseAntennaWorkbookMetadata(wb: any): AntennaExcelParseResult {
 
   return {
     ok: true,
+    sheetNames,
     metadata: {
       portNames,
       freqStartMHz: Math.min(...frequencies),
       freqEndMHz: Math.max(...frequencies),
     },
   };
+}
+
+/** Shared by the upload dialog and HTTP service so metadata cannot drift. */
+export async function parseAntennaFileMetadata(file: File, buffer?: ArrayBuffer): Promise<AntennaExcelParseResult> {
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.read(buffer ?? await file.arrayBuffer(), { type: 'array' });
+  return parseAntennaWorkbookMetadata(workbook);
 }

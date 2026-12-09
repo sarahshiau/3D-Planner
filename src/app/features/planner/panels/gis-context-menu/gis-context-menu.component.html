@@ -1,0 +1,301 @@
+<div
+  class="floating-menu"
+  #floatingMenu
+  *ngIf="visible"
+  [style.left.px]="position.x"
+  [style.top.px]="position.y"
+  (click)="$event.stopPropagation()"
+  (contextmenu)="$event.preventDefault()"
+>
+  <ng-container *ngIf="readView() as view">
+    <div class="menu-header" (mousedown)="startDrag($event)" (click)="$event.stopPropagation()">
+      <div class="menu-title-block">
+        <span class="menu-title">{{ title(view.kind) | translate }}</span>
+        <span class="menu-subtitle" *ngIf="view.subtitle !== null">{{ view.subtitle }}</span>
+      </div>
+      <button class="menu-close-btn" (click)="closeFromHeader($event)">✕</button>
+    </div>
+
+    <!-- ===== [MENU MODE: ACTIONS] ===== -->
+    <div *ngIf="!view.properties" class="menu-actions">
+      <div class="menu-item" *ngFor="let item of items(view.kind)" (click)="action.emit(item.id)">
+        {{ item.label | translate }}
+      </div>
+    </div>
+
+    <!-- ===== [MENU MODE: PROPERTIES] ===== -->
+    <div *ngIf="view.properties as properties" class="properties-panel">
+      <div class="properties-content">
+        <ng-container *ngIf="properties.obstacle as obs; else genericSizeFields">
+          <div class="property-group">
+            <label>{{ '尺寸' | translate }}</label>
+            <div class="transform-row">
+              <ng-container *ngIf="isCylinder(obs); else obstacleBoxSize">
+                <div class="axis-input">
+                  <span class="axis-label">{{ '直徑' | translate }}</span>
+                  <input
+                    #obstacleDiameterInput
+                    type="number"
+                    [value]="obs.length"
+                    step="0.01"
+                    min="0.1"
+                    (input)="
+                      propertyChange.emit({
+                        kind: 'metric',
+                        metric: 'length',
+                        value: toNum(obstacleDiameterInput.value),
+                      })
+                    "
+                    class="property-input"
+                  />
+                </div>
+              </ng-container>
+              <ng-template #obstacleBoxSize>
+                <div class="axis-input">
+                  <span class="axis-label">{{ '長' | translate }}</span>
+                  <input
+                    #obstacleLengthInput
+                    type="number"
+                    [value]="obs.length"
+                    step="0.01"
+                    min="0.1"
+                    (input)="
+                      propertyChange.emit({
+                        kind: 'metric',
+                        metric: 'length',
+                        value: toNum(obstacleLengthInput.value),
+                      })
+                    "
+                    class="property-input"
+                  />
+                </div>
+                <div class="axis-input">
+                  <span class="axis-label">{{ '寬' | translate }}</span>
+                  <input
+                    #obstacleWidthInput
+                    type="number"
+                    [value]="obs.width"
+                    step="0.01"
+                    min="0.1"
+                    (input)="
+                      propertyChange.emit({
+                        kind: 'metric',
+                        metric: 'width',
+                        value: toNum(obstacleWidthInput.value),
+                      })
+                    "
+                    class="property-input"
+                  />
+                </div>
+              </ng-template>
+              <div class="axis-input">
+                <span class="axis-label">{{ '高度' | translate }}</span>
+                <input
+                  #obstacleHeightInput
+                  type="number"
+                  [value]="obs.height"
+                  step="0.01"
+                  min="0.1"
+                  (input)="
+                    propertyChange.emit({
+                      kind: 'metric',
+                      metric: 'height',
+                      value: toNum(obstacleHeightInput.value),
+                    })
+                  "
+                  class="property-input"
+                />
+              </div>
+              <span class="axis-label">{{ '公尺' | translate }}</span>
+            </div>
+          </div>
+          <div class="property-group">
+            <div class="transform-row">
+              <label class="axis-input">
+                <span class="axis-label">{{ '角度' | translate }}</span>
+                <input
+                  #obstacleAngleInput
+                  type="number"
+                  [value]="obs.angle"
+                  step="0.01"
+                  (input)="
+                    propertyChange.emit({
+                      kind: 'metric',
+                      metric: 'angle',
+                      value: toNum(obstacleAngleInput.value),
+                    })
+                  "
+                  class="property-input"
+                />
+              </label>
+              <span class="axis-label">{{ '度' | translate }}</span>
+            </div>
+          </div>
+        </ng-container>
+        <ng-template #genericSizeFields>
+          <div class="property-group" *ngIf="!properties.omitsSize">
+            <label>{{ '尺寸 (長/高/寬)' | translate }}</label>
+            <div class="transform-row">
+              <div class="axis-input">
+                <span class="axis-label">{{ '長(X)' | translate }}</span>
+                <input
+                  #scaleXInput
+                  type="number"
+                  [value]="properties.scale.x"
+                  step="0.1"
+                  min="0.1"
+                  (input)="
+                    propertyChange.emit({
+                      kind: 'transform',
+                      property: 'scaleX',
+                      value: toNum(scaleXInput.value),
+                    })
+                  "
+                  class="property-input"
+                />
+              </div>
+              <div class="axis-input">
+                <span class="axis-label">{{ '高(Y)' | translate }}</span>
+                <input
+                  #scaleYInput
+                  type="number"
+                  [value]="properties.scale.y"
+                  step="0.1"
+                  min="0.1"
+                  (input)="
+                    propertyChange.emit({
+                      kind: 'transform',
+                      property: 'scaleY',
+                      value: toNum(scaleYInput.value),
+                    })
+                  "
+                  class="property-input"
+                />
+              </div>
+              <div class="axis-input">
+                <span class="axis-label">{{ '寬(Z)' | translate }}</span>
+                <input
+                  #scaleZInput
+                  type="number"
+                  [value]="properties.scale.z"
+                  step="0.1"
+                  min="0.1"
+                  (input)="
+                    propertyChange.emit({
+                      kind: 'transform',
+                      property: 'scaleZ',
+                      value: toNum(scaleZInput.value),
+                    })
+                  "
+                  class="property-input"
+                />
+              </div>
+            </div>
+          </div>
+        </ng-template>
+
+        <div class="property-group">
+          <app-coord-input
+            variant="menu"
+            label="座標"
+            [objectKey]="properties.position.key"
+            [x]="properties.position.x"
+            [y]="properties.position.y"
+            [z]="properties.position.z"
+            [showZ]="properties.position.showZ"
+            [zLabel]="properties.position.zLabel"
+            [originLat]="properties.originLat"
+            [originLon]="properties.originLon"
+            [originAlt]="properties.originAlt"
+            [mode]="properties.coordinateMode"
+            (modeChange)="coordinateModeChange.emit($event)"
+            (relativeChange)="propertyChange.emit({ kind: 'position', position: $event })"
+          >
+          </app-coord-input>
+        </div>
+
+        <div class="property-group" *ngIf="properties.omitsSize && !properties.omitsRotation">
+          <label>{{ '旋轉' | translate }}</label>
+          <div class="transform-row">
+            <div class="axis-input">
+              <span class="axis-label">{{ '角度' | translate }}</span>
+              <input
+                #yawInput
+                type="number"
+                [value]="properties.yaw"
+                step="1"
+                (input)="propertyChange.emit({ kind: 'yaw', value: toNum(yawInput.value) })"
+                class="property-input"
+              />
+            </div>
+            <span class="axis-label">{{ '度' | translate }}</span>
+          </div>
+        </div>
+
+        <!-- 旋轉 (三軸橫排)；障礙物與通訊元件／終端改走單一角度 -->
+        <div class="property-group" *ngIf="!properties.obstacle && !properties.omitsSize">
+          <label>{{ '旋轉 (度)' | translate }}</label>
+          <div class="transform-row">
+            <div class="axis-input">
+              <span class="axis-label">X</span>
+              <input
+                #rotationXInput
+                type="number"
+                [value]="properties.rotation.x"
+                step="5"
+                (input)="
+                  propertyChange.emit({
+                    kind: 'transform',
+                    property: 'rotationX',
+                    value: toNum(rotationXInput.value),
+                  })
+                "
+                class="property-input"
+              />
+            </div>
+            <div class="axis-input">
+              <span class="axis-label">Y</span>
+              <input
+                #rotationYInput
+                type="number"
+                [value]="properties.rotation.y"
+                step="5"
+                (input)="
+                  propertyChange.emit({
+                    kind: 'transform',
+                    property: 'rotationY',
+                    value: toNum(rotationYInput.value),
+                  })
+                "
+                class="property-input"
+              />
+            </div>
+            <div class="axis-input">
+              <span class="axis-label">Z</span>
+              <input
+                #rotationZInput
+                type="number"
+                [value]="properties.rotation.z"
+                step="5"
+                (input)="
+                  propertyChange.emit({
+                    kind: 'transform',
+                    property: 'rotationZ',
+                    value: toNum(rotationZInput.value),
+                  })
+                "
+                class="property-input"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- 確定/取消按鈕組 -->
+        <div class="action-buttons">
+          <button class="cancel-btn" (click)="cancelled.emit()">{{ '取消' | translate }}</button>
+          <button class="confirm-btn" (click)="confirmed.emit()">{{ '確定' | translate }}</button>
+        </div>
+      </div>
+    </div>
+  </ng-container>
+</div>

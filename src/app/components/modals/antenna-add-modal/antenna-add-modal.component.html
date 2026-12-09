@@ -1,9 +1,9 @@
 <!-- overlay -->
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay antenna-form" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card modal-card--narrow" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
     <!-- Header -->
     <div class="modal-header">
-      <div class="modal-title">新增天線</div>
+      <div class="modal-title">{{ '新增天線' | translate }}</div>
 
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">
         ✕
@@ -16,29 +16,29 @@
         <div class="form-grid">
           <!-- 名稱 -->
           <div class="form-row">
-            <div class="label-cell">名稱</div>
+            <label class="label-cell" for="add-antenna-name">{{ 'ui.antennaNameLabel' | translate: { limit: nameMaxLength } }}</label>
             <div class="field-cell">
-              <input class="text-input" type="text" formControlName="name" />
+              <input id="add-antenna-name" class="text-input" type="text" formControlName="name" [attr.maxlength]="nameMaxLength" />
               <div class="err" *ngIf="f['name']?.touched && f['name']?.invalid">
-                天線名稱不可含空白或特殊字元，且須在16字以內!
+                {{ 'ui.antennaNameHint' | translate: { limit: nameMaxLength } }}
               </div>
             </div>
           </div>
 
           <!-- 類型 -->
           <div class="form-row">
-            <div class="label-cell">類型</div>
+            <div class="label-cell">{{ '類型' | translate }}</div>
             <div class="field-cell">
               <select class="select-input" formControlName="type">
-                <option value="全向">全向</option>
-                <option value="指向">指向</option>
+                <option value="全向">{{ '全向' | translate }}</option>
+                <option value="指向">{{ '指向' | translate }}</option>
               </select>
             </div>
           </div>
 
           <!-- 網路種類 -->
           <div class="form-row">
-            <div class="label-cell">網路種類</div>
+            <div class="label-cell">{{ '網路種類' | translate }}</div>
             <div class="field-cell">
               <label class="radio-inline">
                 <input type="radio" formControlName="network" value="5G" />
@@ -54,20 +54,20 @@
 
           <!-- 運作頻段 -->
           <div class="form-row">
-            <div class="label-cell">運作頻段(MHz)</div>
+            <div class="label-cell">{{ '運作頻段(MHz)' | translate }}</div>
             <div class="field-cell field-cell--range">
               <input class="text-input text-input--sm" type="text" formControlName="freqStartMHz" />
               <span class="range-sep">~</span>
               <input class="text-input text-input--sm" type="text" formControlName="freqEndMHz" />
               <div class="err" *ngIf="(form.touched || submitAttempted) && (form.errors?.['bandRange'] || f['freqStartMHz']?.invalid || f['freqEndMHz']?.invalid)">
-                天線運作頻段應為正整數，且後面的數字應大於等於前面的數字!
+                {{ '天線運作頻段應為正整數，且後面的數字應大於等於前面的數字!' | translate }}
               </div>
             </div>
           </div>
 
           <!-- 埠數 -->
           <div class="form-row">
-            <div class="label-cell">埠數</div>
+            <div class="label-cell">{{ '埠數' | translate }}</div>
             <div class="field-cell">
               <input class="text-input text-input--sm" type="number" formControlName="count" />
             </div>
@@ -75,22 +75,22 @@
 
           <!-- 製造商 -->
           <div class="form-row">
-            <div class="label-cell">製造商</div>
+            <div class="label-cell">{{ '製造商' | translate }}</div>
             <div class="field-cell">
               <input class="text-input" type="text" formControlName="vendor" />
               <div class="err" *ngIf="f['vendor']?.touched && f['vendor']?.invalid">
-                天線製造商不可含空白或特殊字元，且須在16字以內!
+                {{ '天線製造商不可含空白或特殊字元，且須在16字以內!' | translate }}
               </div>
             </div>
           </div>
 
           <!-- 型號 -->
           <div class="form-row">
-            <div class="label-cell">型號</div>
+            <div class="label-cell">{{ '型號' | translate }}</div>
             <div class="field-cell">
               <input class="text-input" type="text" formControlName="model" />
               <div class="err" *ngIf="f['model']?.touched && f['model']?.invalid">
-                天線型號不可含空白或特殊字元，且須在16字以內!
+                {{ '天線型號不可含空白或特殊字元，且須在16字以內!' | translate }}
               </div>
             </div>
           </div>
@@ -98,9 +98,9 @@
           <!-- 場型數據 -->
           <div class="form-row">
             <div class="label-cell">
-              場型數據
+              {{ '場型數據' | translate }}
               <a class="link-btn" href="javascript:void(0)" (click)="downloadTemplate()">
-                (範例檔案下載)
+                {{ '(範例檔案下載)' | translate }}
               </a>
             </div>
 
@@ -115,14 +115,14 @@
               />
 
               <button class="view-btn" type="button" (click)="fileInput.click()">
-                上傳檔案
+                {{ '上傳檔案' | translate }}
               </button>
 
               <span class="file-name">
                 {{ selectedFileName}}
               </span>
               <div class="err" *ngIf="submitAttempted && !selectedFile">
-                新增天線時，必須上傳場型數據檔案!
+                {{ '新增天線時，必須上傳場型數據檔案!' | translate }}
               </div>
             </div>
           </div>
@@ -132,8 +132,9 @@
 
     <!-- Footer -->
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
-      <button class="primary-btn" type="button" [disabled]="submitting" (click)="onConfirm()">確定</button>
+      <!-- Keep validation from moving the footer between a mouse press and its click. -->
+      <button class="view-btn" type="button" (mousedown)="$event.preventDefault()" (click)="onCancel()">{{ '取消' | translate }}</button>
+      <button class="primary-btn" type="button" [disabled]="submitting" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
   </div>
 </div>

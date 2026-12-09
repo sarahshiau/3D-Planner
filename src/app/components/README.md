@@ -9,12 +9,12 @@ components/
 ├── confirm-dialog/          通用確認對話框
 ├── top-bar/                 頂部導覽列
 │   └── topbar-panel/        頂部面板子元件
-└── right-sidebar/           右側側欄（注意：EditScene 內也有一個同名元件）
+└── right-sidebar/           舊右側欄
 ```
 
 ## 重要說明：right-sidebar 的位置
 
-本目錄的 `right-sidebar/` 與 `pages/EditScene/components/right-sidebar/` 是**不同的兩個元件**，接手時請確認使用的是哪一個。目前主要使用的是 `EditScene/components/right-sidebar/`（顯示模擬結果）。
+GIS 與 GLB 使用 `src/app/features/planner/panels/right-sidebar/` 顯示編輯工具與模擬結果。兩頁共用的任務及場域面板也位於 `src/app/features/planner/panels/`。
 
 ---
 

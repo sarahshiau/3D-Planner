@@ -1,21 +1,21 @@
 <div class="page">
   <div class="top">
-    <div class="title">專案管理</div>
-    <button *ngIf="auth.canAddDelete()" class="primary" (click)="onOpenCreateModal()">新增專案</button>
+    <div class="title">{{ '專案管理' | translate }}</div>
+    <button *ngIf="auth.canAddDelete()" class="primary" (click)="onOpenCreateModal()">{{ '新增專案' | translate }}</button>
   </div>
 
   <!-- 歷史專案列表（Phase 0: mock） -->
   <div class="list-card">
     <div class="list-header">
-      <div class="col name">專案名稱</div>
-      <div class="col type">網路種類</div>
-      <div class="col time">建立時間</div>
-      <div class="col act">編輯</div>
-      <div class="col act" *ngIf="auth.canAddDelete()">刪除</div>
+      <div class="col name">{{ '專案名稱' | translate }}</div>
+      <div class="col type">{{ '網路種類' | translate }}</div>
+      <div class="col time">{{ '建立時間' | translate }}</div>
+      <div class="col act">{{ '編輯' | translate }}</div>
+      <div class="col act" *ngIf="auth.canAddDelete()">{{ '刪除' | translate }}</div>
     </div>
 
     <div class="list-row empty-row" *ngIf="projects.length === 0">
-      <div class="table-empty">無任何資料</div>
+      <div class="table-empty">{{ '無任何資料' | translate }}</div>
     </div>
 
     <div class="project-group" *ngFor="let p of projects">
@@ -28,20 +28,20 @@
             type="image"
             src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E"
             (click)="toggleGroup(p.groupId)"
-            [attr.aria-label]="isExpanded(p.groupId) ? '收合群組' : '展開群組'"
-            [attr.title]="isExpanded(p.groupId) ? '收合群組' : '展開群組'"
+            [attr.aria-label]="(isExpanded(p.groupId) ? '收合群組' : '展開群組') | translate"
+            [attr.title]="(isExpanded(p.groupId) ? '收合群組' : '展開群組') | translate"
           />
           <span>{{ p.taskName }}</span>
         </div>
-        <div class="col type">{{ p.protocol }}</div>
-        <div class="col time">{{ p.createTime }}</div>
+        <div class="col type" [attr.data-label]="'網路種類' | translate">{{ p.protocol }}</div>
+        <div class="col time" [attr.data-label]="'建立時間' | translate">{{ p.createTime }}</div>
         <div class="col act">
-          <button class="icon-btn edit-btn" title="編輯" (click)="onEditHistoryTask(p)">✎</button>
+          <button class="icon-btn edit-btn" [title]="'編輯' | translate" (click)="onEditHistoryTask(p)">✎</button>
         </div>
         <div class="col act" *ngIf="auth.canAddDelete()">
           <button
             class="icon-btn delete-btn"
-            title="刪除專案群組"
+            [title]="'刪除專案群組' | translate"
             [disabled]="deleting"
             (click)="onDeleteGroupClick(p)">
             🗑
@@ -52,15 +52,15 @@
       <div class="child-list" *ngIf="hasChildren(p) && isExpanded(p.groupId)">
         <div class="list-row child-row" *ngFor="let child of p.groupTask">
           <div class="col name child-name">{{ child.taskName }}</div>
-          <div class="col type">{{ child.protocol }}</div>
-          <div class="col time">{{ child.createTime }}</div>
+          <div class="col type" [attr.data-label]="'網路種類' | translate">{{ child.protocol }}</div>
+          <div class="col time" [attr.data-label]="'建立時間' | translate">{{ child.createTime }}</div>
           <div class="col act">
-            <button class="icon-btn edit-btn" title="編輯" (click)="onEditHistoryTask(child)">✎</button>
+            <button class="icon-btn edit-btn" [title]="'編輯' | translate" (click)="onEditHistoryTask(child)">✎</button>
           </div>
           <div class="col act" *ngIf="auth.canAddDelete()">
             <button
               class="icon-btn delete-btn"
-              title="刪除此版本"
+              [title]="'刪除此版本' | translate"
               [disabled]="deleting"
               (click)="onDeleteTaskClick(child)">
               🗑
@@ -74,21 +74,21 @@
   <div class="modal-backdrop" *ngIf="showCreateModal" (click)="onCloseCreateModal()">
     <div class="modal-card" (click)="$event.stopPropagation()">
       <div class="modal-title">
-        新增專案
+        {{ '新增專案' | translate }}
         <button class="close-btn" (click)="onCloseCreateModal()">×</button>
       </div>
 
       <div class="modal-body">
         <div class="row">
-          <div class="label">專案名稱</div>
-          <input class="input" [(ngModel)]="draftForm.projectName" placeholder="輸入名稱" />
-          <div class="name-error" *ngIf="isProjectNameEmpty">專案名稱不可為空白</div>
-          <div class="name-error" *ngIf="!isProjectNameEmpty && isProjectNameDuplicate">專案名稱重複</div>
+          <div class="label">{{ '專案名稱' | translate }}</div>
+          <input class="input" [(ngModel)]="draftForm.projectName" [placeholder]="'輸入名稱' | translate" />
+          <div class="name-error" *ngIf="isProjectNameEmpty">{{ '專案名稱不可為空白' | translate }}</div>
+          <div class="name-error" *ngIf="!isProjectNameEmpty && isProjectNameDuplicate">{{ '專案名稱重複' | translate }}</div>
         </div>
 
         <div class="form-section">
           <div class="row">
-            <div class="label">網路種類</div>
+            <div class="label">{{ '網路種類' | translate }}</div>
             <div class="radio-row">
               <label class="radio" *ngFor="let option of networkOptions; trackBy: trackByNetworkOption">
                 <input
@@ -103,7 +103,7 @@
           </div>
 
           <div class="row" *ngIf="showFiveGBandField">
-            <div class="label">{{ draftForm.networkType === '5G+WiFi' ? '5G頻段' : '頻段' }}</div>
+            <div class="label">{{ (draftForm.networkType === '5G+WiFi' ? '5G頻段' : '頻段') | translate }}</div>
             <div class="radio-row">
               <label class="radio" *ngFor="let option of currentFiveGBandOptions; trackBy: trackByBandOption">
                 <input type="radio" name="band" [(ngModel)]="draftForm.band" [value]="option.value" />
@@ -113,7 +113,7 @@
           </div>
 
           <div class="row" *ngIf="showWifiBandField">
-            <div class="label">{{ draftForm.networkType === '5G+WiFi' ? 'Wi-Fi頻段' : '頻段' }}</div>
+            <div class="label">{{ (draftForm.networkType === '5G+WiFi' ? 'Wi-Fi頻段' : '頻段') | translate }}</div>
             <div class="radio-row">
               <label class="radio" *ngFor="let option of wifiBandOptions; trackBy: trackByBandOption">
                 <input type="radio" name="wifiBand" [(ngModel)]="draftForm.wifiBand" [value]="option.value" />
@@ -125,56 +125,56 @@
 
         <div class="form-section">
           <div class="row">
-            <div class="label">場域圖</div>
+            <div class="label">{{ '場域圖' | translate }}</div>
 
             <div class="radio-row">
               <label class="radio">
                 <input type="radio" name="fieldMapSource" [(ngModel)]="draftForm.fieldMapSource" value="glb" />
-                <span>上傳 GLB 檔案</span>
+                <span>{{ '上傳 GLB 檔案' | translate }}</span>
               </label>
 
               <label class="radio">
                 <input type="radio" name="fieldMapSource" [(ngModel)]="draftForm.fieldMapSource" value="gis" />
-                <span>使用 GIS 地圖</span>
+                <span>{{ '使用 GIS 地圖' | translate }}</span>
               </label>
             </div>
 
             <div class="sub" *ngIf="draftForm.fieldMapSource === 'glb'">
               <input type="file" accept=".glb" (change)="onPickFile($event, 'glb')" />
-              <div class="hint" *ngIf="selectedGlbFile">已選：{{ selectedGlbFile.name }}</div>
-              <div class="hint" *ngIf="glbFieldSizeLoading">正在依 GLB 模型計算場域尺寸…</div>
+              <div class="hint" *ngIf="selectedGlbFile">{{ '已選：' | translate }}{{ selectedGlbFile.name }}</div>
+              <div class="hint" *ngIf="glbFieldSizeLoading">{{ '正在依 GLB 模型計算場域尺寸…' | translate }}</div>
               <div class="hint" *ngIf="glbFieldSizeAuto && !glbFieldSizeLoading">
-                已依 GLB 自動帶入場域尺寸，可自行修改後再建立專案。
+                {{ '已依 GLB 自動帶入場域尺寸，可自行修改後再建立專案。' | translate }}
               </div>
             </div>
 
             <div class="sub" *ngIf="draftForm.fieldMapSource === 'gis'">
-              <div class="hint">按下「確認」後將進入 GIS 地圖範圍選擇。</div>
+              <div class="hint">{{ '按下「確認」後將進入 GIS 地圖範圍選擇。' | translate }}</div>
             </div>
           </div>
         </div>
 
         <div class="form-section" *ngIf="draftForm.fieldMapSource !== 'gis'">
           <div class="row">
-            <div class="label">場域尺寸</div>
+            <div class="label">{{ '場域尺寸' | translate }}</div>
             <div class="hint field-size-hint">
-              預設為 GLB 模型實際大小。調整參數不影響 GLB 模型比例。
+              {{ '預設為 GLB 模型實際大小。調整參數不影響 GLB 模型比例。' | translate }}
             </div>
             <div class="size-grid">
               <div class="size-item">
-                <span class="tag">長</span>
+                <span class="tag">{{ '長' | translate }}</span>
                 <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.length" />
-                <span class="unit">公尺</span>
+                <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-item">
-                <span class="tag">寬</span>
+                <span class="tag">{{ '寬' | translate }}</span>
                 <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.width" />
-                <span class="unit">公尺</span>
+                <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-item">
-                <span class="tag">高</span>
+                <span class="tag">{{ '高' | translate }}</span>
                 <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.height" />
-                <span class="unit">公尺</span>
+                <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-actions">
                 <button
@@ -182,7 +182,7 @@
                   class="secondary size-reset-btn"
                   [disabled]="isFieldSizeAtDefault"
                   (click)="resetFieldSizeToDefault()">
-                  回復預設值
+                  {{ '回復預設值' | translate }}
                 </button>
               </div>
             </div>
@@ -191,12 +191,12 @@
       </div>
 
       <div class="modal-footer" (click)="$event.stopPropagation()">
-        <button class="secondary" (click)="onCloseCreateModal()">取消</button>
+        <button class="secondary" (click)="onCloseCreateModal()">{{ '取消' | translate }}</button>
         <button
           class="primary"
           [disabled]="!canConfirmCreate"
           (click)="onCreateConfirm(); $event.stopPropagation()">
-          確認
+          {{ '確認' | translate }}
         </button>
       </div>
     </div>
@@ -204,10 +204,17 @@
 
   <div class="modal-backdrop" *ngIf="showGisPicker" (click)="onCancelGisPicker()">
     <div class="gis-modal-host" (click)="$event.stopPropagation()">
-      <app-map-picker
-        (cancel)="onCancelGisPicker()"
-        (committed)="onCommittedFromPicker($event)">
-      </app-map-picker>
+      @defer (when showGisPicker) {
+        <app-map-picker
+          (cancel)="onCancelGisPicker()"
+          (committed)="onCommittedFromPicker($event)">
+        </app-map-picker>
+      } @loading {
+        <p role="status">{{ '載入 GIS 地圖中…' | translate }}</p>
+      } @error {
+        <p role="alert">{{ '無法載入 GIS 地圖，請重新整理後再試。' | translate }}</p>
+        <button type="button" (click)="onCancelGisPicker()">{{ '返回' | translate }}</button>
+      }
     </div>
   </div>
 </div>

@@ -1,10 +1,10 @@
 <!-- overlay -->
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay catalog-list" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
 
     <!-- Header -->
     <div class="modal-header">
-      <div class="modal-title">無線衰減模型管理</div>
+      <div class="modal-title">{{ '無線衰減模型管理' | translate }}</div>
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
@@ -18,7 +18,7 @@
           (ngModelChange)="onPresetChange($event)"
           value="system"
         />
-        <span>系統預設</span>
+        <span>{{ '系統預設' | translate }}</span>
       </label>
 
       <label class="tab">
@@ -29,14 +29,14 @@
           (ngModelChange)="onPresetChange($event)"
           value="custom"
         />
-        <span>自訂</span>
+        <span>{{ '自訂' | translate }}</span>
       </label>
     </div>
 
     <!-- 自訂工具列 -->
     <div class="modal-toolbar" *ngIf="isCustom">
       <button class="primary-btn" type="button" (click)="onAdd()" [disabled]="uploading">
-        {{ uploading ? '上傳中…' : '新增' }}
+        {{ (uploading ? '上傳中…' : '新增') | translate }}
       </button>
     </div>
 
@@ -45,31 +45,31 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-name">衰減模型名稱</th>
-            <th class="col-distancePowerLoss">距離功率損耗係數</th>
-            <th class="col-floorPenetrationLoss">場域耗損係數</th>
-            <th class="col-formula">衰減模型公式</th>
-            <th class="col-edit" *ngIf="isCustom">編輯/刪除</th>
+            <th class="col-name">{{ '衰減模型名稱' | translate }}</th>
+            <th class="col-distancePowerLoss">{{ '距離功率損耗係數' | translate }}</th>
+            <th class="col-floorPenetrationLoss">{{ '場域耗損係數' | translate }}</th>
+            <th class="col-formula">{{ '衰減模型公式' | translate }}</th>
+            <th class="col-edit" *ngIf="isCustom">{{ '編輯/刪除' | translate }}</th>
           </tr>
         </thead>
 
         <tbody>
           <tr *ngIf="!loadingList && currentRows.length === 0">
-            <td class="table-empty" [attr.colspan]="isCustom ? 5 : 4">無任何資料</td>
+            <td class="table-empty" [attr.colspan]="isCustom ? 5 : 4">{{ '無任何資料' | translate }}</td>
           </tr>
 
           <tr *ngFor="let r of currentRows; trackBy: trackByRow">
             <td class="col-name">
               <span *ngIf="r.__uiStatus !== 'uploading'">{{ r.name }}</span>
-              <span *ngIf="r.__uiStatus === 'uploading'">Uploading… {{ r.name }}</span>
+              <span *ngIf="r.__uiStatus === 'uploading'">{{ '上傳中…' | translate }} {{ r.name }}</span>
             </td>
             <td class="col-distancePowerLoss">{{ r.distancePowerLoss }}</td>
             <td class="col-floorPenetrationLoss">{{ r.floorPenetrationLoss }}</td>
             <td class="col-formula">{{ r.formula }}</td>
 
             <td class="col-edit" *ngIf="isCustom">
-              <button class="view-btn" type="button" (click)="onEdit(r)" [disabled]="r.__uiStatus === 'uploading'">編輯</button>
-              <button class="danger-btn" type="button" (click)="onDelete(r)" [disabled]="r.__uiStatus === 'uploading'">刪除</button>
+              <button class="view-btn" type="button" (click)="onEdit(r)" [disabled]="r.__uiStatus === 'uploading'">{{ '編輯' | translate }}</button>
+              <button class="danger-btn" type="button" (click)="onDelete(r)" [disabled]="r.__uiStatus === 'uploading'">{{ '刪除' | translate }}</button>
             </td>
           </tr>
         </tbody>
@@ -77,7 +77,7 @@
 
       <div class="list-loading" *ngIf="loadingList">
         <span class="spinner" aria-hidden="true"></span>
-        <span class="text">讀取中...</span>
+        <span class="text">{{ '讀取中...' | translate }}</span>
       </div>
     </div>
 

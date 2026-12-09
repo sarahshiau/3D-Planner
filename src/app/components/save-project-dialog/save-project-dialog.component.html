@@ -1,29 +1,29 @@
-<div class="planner-modal-card type-question" role="dialog" aria-modal="true">
+<div appPlannerDialogFrame class="planner-modal-card type-question" role="dialog" aria-modal="true">
   <div class="planner-modal-header">
-    <div class="title">儲存專案</div>
+    <div class="title">{{ '儲存專案' | translate }}</div>
     <button class="close-btn" type="button" aria-label="close" (click)="close(false)">
       <mat-icon>close</mat-icon>
     </button>
   </div>
 
   <div class="planner-modal-body">
-    <div class="message">是否要更改專案名稱？您可修改下方名稱後再儲存。</div>
-    <label class="field-label" for="save-project-name">專案名稱</label>
+    <div class="message">{{ '是否要更改專案名稱？您可修改下方名稱後再儲存。' | translate }}</div>
+    <label class="field-label" for="save-project-name">{{ '專案名稱' | translate }}</label>
     <input
       id="save-project-name"
       class="name-input"
       type="text"
       [(ngModel)]="taskName"
       maxlength="120"
-      placeholder="請輸入專案名稱"
+      [placeholder]="'請輸入專案名稱' | translate"
     />
-    <div class="name-error" *ngIf="isDuplicateName">專案名稱重複</div>
+    <div class="name-error" *ngIf="isDuplicateName">{{ '專案名稱重複' | translate }}</div>
   </div>
 
   <div class="planner-modal-footer">
-    <button class="danger-btn" type="button" (click)="close(false)">取消</button>
+    <button class="danger-btn" type="button" (click)="close(false)">{{ '取消' | translate }}</button>
     <button class="view-btn primary" type="button" (click)="close(true)" [disabled]="!canSave">
-      儲存
+      {{ '儲存' | translate }}
     </button>
   </div>
 </div>

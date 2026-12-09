@@ -27,7 +27,7 @@ export class OverallQualityTargetDialogComponent {
   title = '整體場域訊號品質目標函數設定';
   opOptions: Op[] = ['>=', '<='];
 
-  rows = new FormArray<FormGroup>([]);
+  rows = new FormArray<ReturnType<OverallQualityTargetDialogComponent['createRow']>>([]);
 
   constructor() {
     if (this.data?.title) {
@@ -42,7 +42,7 @@ export class OverallQualityTargetDialogComponent {
     initRows.forEach(r => this.rows.push(this.createRow(r)));
   }
 
-  private createRow(r?: Partial<OverallQualityRow>): FormGroup {
+  private createRow(r?: Partial<OverallQualityRow>) {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
       op: new FormControl<Op>(r?.op === '<=' ? '<=' : '>=', { nonNullable: true }),

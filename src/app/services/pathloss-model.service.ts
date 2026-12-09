@@ -156,12 +156,14 @@ export class PathLossModelService {
     return this.buildError('request', err).message;
   }
 
+  requestCatalog(session: string): Observable<unknown> {
+    return this.http.get(`${this.baseUrl}/getPathLossModel/${session}`);
+  }
+
   async getList(sessionOverride?: string): Promise<PathlossApiDto[]> {
     const session = sessionOverride ?? this.getSession();
-    const url = `${this.baseUrl}/getPathLossModel/${session}`;
-
     try {
-      const res = await firstValueFrom(this.http.get<any>(url));
+      const res = await firstValueFrom(this.requestCatalog(session));
       const list = this.extractArray(res);
       return list
         .map(raw => this.normalizeAnyToDto(raw))

@@ -105,7 +105,11 @@ export class MapCoordinateService {
   }
 
   convertToVector3(lat: number, lon: number): Vector3 {
-    const { lat: lat0, lon: lon0 } = this.refPoint;
+    return this.convertAtReference(lat, lon, this.refPoint);
+  }
+
+  convertAtReference(lat: number, lon: number, reference: ReferencePoint): Vector3 {
+    const { lat: lat0, lon: lon0 } = reference;
 
     const x = this.lonToMercX(lon) - this.lonToMercX(lon0);
     const z = this.latToMercY(lat) - this.latToMercY(lat0);
@@ -113,8 +117,4 @@ export class MapCoordinateService {
     return new Vector3(x, 0, z);
   }
 
-
-  private degToRad(deg: number): number {
-    return (deg * Math.PI) / 180;
-  }
 }

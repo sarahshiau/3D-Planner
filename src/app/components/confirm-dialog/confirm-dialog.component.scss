@@ -1,18 +1,5 @@
-:host {
-  display: block;
-}
-
-/* 主卡片：貼近你目前的 modal card 風格 */
 .planner-modal-card {
   width: 360px;
-  max-width: calc(100vw - 32px);
-  border-radius: 10px;
-  background: var(--war-glass, linear-gradient(90deg, rgba(73,119,132,.55), rgba(10,23,47,.65)));
-  border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
-  border-bottom: 1px solid var(--war-border-strong, rgba(160, 230, 220, 0.55));
-  color: var(--war-text, #e7eaf0);
-  backdrop-filter: blur(14px);
-  overflow: hidden;
 }
 
 .planner-modal-card.type-success {
@@ -29,16 +16,6 @@
 
 .planner-modal-card.type-question {
   border-bottom-color: var(--war-border-strong, rgba(160, 230, 220, 0.55));
-}
-
-/* Header */
-.planner-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
 }
 
 .title {
@@ -62,26 +39,11 @@
     box-shadow: 0 0 7px rgba(128, 255, 232, 0.5);
 }
 
-/* Body */
-.planner-modal-body {
-  padding: 14px 16px;
-}
-
 .message {
   font-size: 13px;
   line-height: 1.6;
   color: var(--war-text, rgba(231, 234, 240, 0.92));
   white-space: pre-line;
-}
-
-/* Footer */
-.planner-modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-
-  padding: 12px 16px;
-  border-top: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
 }
 
 /* buttons */
@@ -98,7 +60,6 @@
     border-color 0.18s ease,
     box-shadow 0.18s ease;
 }
-
 
   .view-btn:hover {
       background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));
@@ -124,7 +85,6 @@
     border-color 0.18s ease,
     box-shadow 0.18s ease;
 }
-
 
   .danger-btn:hover {
       border: 1px solid rgba(245, 158, 158, 0.9);

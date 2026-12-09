@@ -1,0 +1,39 @@
+:where(.antenna-form) {
+  .modal-card {
+    width: 760px;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 80px);
+
+    background: rgba(15, 19, 35, 0.55);
+    border: 1px solid rgba(205, 219, 232, 0.45);
+    border-radius: 6px;
+    overflow: hidden;
+
+    color: #ffffff;
+    font-size: 13px;
+    letter-spacing: 0.2px;
+
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px);
+
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.antenna-form {
+  // These modifiers override the component-scoped .field-cell gap.
+  .field-cell.field-cell--range {
+    gap: 8px;
+  }
+
+  .field-cell.field-cell--file {
+    gap: 12px;
+  }
+
+  .radio-inline input[type='radio'] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+  }
+}

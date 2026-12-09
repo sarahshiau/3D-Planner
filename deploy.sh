@@ -7,27 +7,29 @@ PORT="4123"
 # echo "===== Pull latest code ====="
 # git pull
 
-echo "===== Stop old container ====="
-sudo docker stop $CONTAINER_NAME || true
-
-echo "===== Remove old container ====="
-sudo docker rm $CONTAINER_NAME || true
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
 
 echo "===== Build docker image ====="
-sudo docker build -t $IMAGE_NAME .
+sudo docker build -t "$IMAGE_NAME" . || fail 'Docker build failed'
 
-if [ $? -ne 0 ]; then
-  echo "Docker build failed"
-  exit 1
+existing_container=$(sudo docker container ls -aq --filter "name=^/${CONTAINER_NAME}$") || fail 'Docker container lookup failed'
+if [ -n "$existing_container" ]; then
+  echo "===== Stop old container ====="
+  sudo docker stop "$CONTAINER_NAME" || fail 'Docker stop failed'
+
+  echo "===== Remove old container ====="
+  sudo docker rm "$CONTAINER_NAME" || fail 'Docker remove failed'
 fi
 
 echo "===== Run new container ====="
 sudo docker run -d \
-  --name $CONTAINER_NAME \
+  --name "$CONTAINER_NAME" \
   --restart unless-stopped \
-  -p $PORT:80 \
-  $IMAGE_NAME
+  -p "$PORT:80" \
+  "$IMAGE_NAME" || fail 'Docker run failed'
 
+sudo docker ps || fail 'Docker status check failed'
 echo "===== Deploy finished ====="
-
-sudo docker ps

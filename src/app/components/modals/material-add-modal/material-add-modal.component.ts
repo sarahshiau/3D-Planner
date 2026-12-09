@@ -16,7 +16,6 @@ export interface MaterialAddDraft extends MaterialCoefficientFields {
 @Component({
   selector: 'app-material-add-modal',
   templateUrl: './material-add-modal.component.html',
-  styleUrls: ['./material-add-modal.component.scss'],
 })
 export class MaterialAddModalComponent {
   @Input() zIndexBase = 3020;

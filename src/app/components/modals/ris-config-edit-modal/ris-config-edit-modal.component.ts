@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output, OnInit, OnDestroy, OnChanges, SimpleChanges } from '@angular/core';
-import { Subject, take, firstValueFrom } from 'rxjs';
-import { RisProfileRow, RisRawDataApi, UpdateRisProfilePayload } from '../../../models/ris.model';
+import { Subject, take } from 'rxjs';
+import { RisRawDataApi, UpdateRisProfilePayload } from '../../../models/ris.model';
 import { RisService } from '../../../services/ris.service';
 import { RisProfileXlsxService } from '../../../services/ris-profile-xlsx.service';
 import { AlertService } from 'src/app/services/alert.service';
@@ -153,7 +153,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
 
           this.loadRawData();
         } catch (e: any) {
-          this.errorMsg = `讀取場型失敗：${e?.message || 'Unknown error'}`;
+          this.errorMsg = '讀取場型失敗，請稍後再試。';
           console.error('[RisConfigEditModal] loadRawData failed', e);
         }
       }, 0);
@@ -161,7 +161,10 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
   }
 
   ngOnInit(): void {}
+  private importVersion = 0;
+
   ngOnDestroy(): void {
+    this.importVersion++;
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -195,7 +198,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
 
                   },
         error: (err) => {
-          this.errorMsg = `Failed to load profile data: ${err.message || 'Unknown error'}`;
+          this.errorMsg = '讀取配置資料失敗，請稍後再試。';
           console.error('[RisConfigEditModal] loadRawData error:', err);
         },
         complete: () => {
@@ -208,10 +211,12 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       }
 
   onClose(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
   onCancel(): void {
+    this.importVersion++;
         this.close.emit();
   }
 
@@ -241,6 +246,11 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
    * Handle Excel file upload (optional - only if user wants to update raw data).
    */
   async onFileSelected(evt: Event): Promise<void> {
+    const version = ++this.importVersion;
+    this.pendingRawData = null;
+    this.pendingFileName = null;
+    this.sha256sum = null;
+    this.isParsing = false;
     const input = evt.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
 
@@ -261,24 +271,29 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
     this.isParsing = true;
     this.parseError = null;
     try {
-      this.pendingRawData = await this.risProfileXlsx.parse(file);
+      const parsed = await this.risProfileXlsx.parse(file);
+      const hash = await this.sha256Hex(file);
+      if (version !== this.importVersion) return;
+      this.pendingRawData = parsed;
       this.pendingFileName = file.name;
       
       // Calculate sha256
-      this.sha256sum = await this.sha256Hex(file);
+      this.sha256sum = hash;
           } catch (e: any) {
+      if (version !== this.importVersion) return;
       this.pendingRawData = null;
       this.pendingFileName = null;
-      this.parseError = `Excel 解析失敗: ${e.message || 'Unknown error'}`;
+      this.parseError = 'Excel 解析失敗，請確認檔案格式。';
       this.selectedFile = null;
       this.sha256sum = null;
       console.error('[RisConfigEditModal] Excel parse error:', e);
     } finally {
-      this.isParsing = false;
+      if (version === this.importVersion) this.isParsing = false;
     }
   }
 
   async onConfirm(): Promise<void> {
+    if (this.isParsing || this.parseError) return;
     // Validate name
     const nextName = (this.draft.profileName ?? '').trim();
     if (!nextName) {
@@ -305,7 +320,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       refHorizontal: this.draft.refHorizontal,
       refVertical: this.draft.refVertical,
       refCoefficient: this.draft.refCoefficient,
-      file: this.selectedFile,
+      file: this.selectedFile ?? undefined,
       sha256sum: this.selectedFile ? (this.sha256sum ?? undefined) : undefined,
     };
 

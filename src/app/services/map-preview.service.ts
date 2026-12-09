@@ -18,6 +18,7 @@ import {
 
 import { MapCoordinateService } from './map-coordinate.service';
 import { MapGeneratorService, BBox as GenBBox } from './map-generator.service';
+import type { CommittedMapData } from '../models/committed-map-data.model';
 
 export interface GeneratedSceneAssets {
   root: TransformNode;
@@ -35,11 +36,20 @@ export class MapPreviewService {
     private mapGen: MapGeneratorService
   ) {}
 
+  generateCommitted(
+    scene: Scene,
+    { bbox, zoom }: Pick<CommittedMapData, 'bbox' | 'zoom'>,
+    options: { includeBuildings: boolean; signal: AbortSignal },
+  ): Promise<GeneratedSceneAssets> {
+    const bounds = L.latLngBounds(L.latLng(bbox.south, bbox.west), L.latLng(bbox.north, bbox.east));
+    return this.generate(scene, bounds, zoom ?? 17, options);
+  }
+
   async generate(
     scene: Scene,
     bounds: L.LatLngBounds,
     zoom = 18,
-    options?: { includeBuildings?: boolean }
+    options?: { includeBuildings?: boolean; signal?: AbortSignal }
   ): Promise<GeneratedSceneAssets> {
     const includeBuildings = options?.includeBuildings !== false;
     
@@ -59,15 +69,28 @@ export class MapPreviewService {
     const yMid = (ySouth + yNorth) / 2;
     const centerLat = this.coord.mercYToLat(yMid);
     this.coord.setReferencePoint(centerLat, centerLon);
+    const reference = { ...this.coord.refPoint };
+    const toScene = (lat: number, lon: number) => this.coord.convertAtReference(lat, lon, reference);
+
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const cancel = () => controller.abort(options?.signal?.reason);
+    options?.signal?.throwIfAborted();
+    options?.signal?.addEventListener('abort', cancel, { once: true });
+    const timeoutId = setTimeout(() => controller.abort(new Error('Map loading timeout')), 60000);
+    const disposeObserver = scene.onDisposeObservable.add(() => controller.abort());
 
     const root = new TransformNode('mapPreviewRoot', scene);
+    root.setEnabled(false);
+    try {
     
     // Ground
     const ground = this.buildGroundFromBBox(scene, bbox);
     ground.setParent(root);
 
     // Tiles -> bbox texture -> apply to ground
-    const bboxTex = await this.createBBoxTextureFromTiles(scene, bbox, previewZoom);
+    const bboxTex = await this.createBBoxTextureFromTiles(scene, bbox, previewZoom, signal);
+    signal.throwIfAborted();
     const mat = new StandardMaterial('mapPreviewGroundMat', scene);
     mat.diffuseTexture = bboxTex;
     const previewTex = mat.diffuseTexture as Texture;
@@ -86,8 +109,6 @@ export class MapPreviewService {
     previewTex.vRotationCenter = 0.5;
     previewTex.wRotationCenter = 0.5;
 
-    this.logMapPreviewGroundUvApplied(previewTex);
-
     // [UX] Make map ground readable: unlit/emissive to avoid dark look & avoid specular glare
     mat.disableLighting = true;
     // Let the texture be self-lit (stable across camera angles)
@@ -101,25 +122,14 @@ export class MapPreviewService {
 
     ground.material = mat;
 
-    try {
-      const bb = ground.getBoundingInfo().boundingBox;
-      const min = bb.minimumWorld;
-      const max = bb.maximumWorld;
-      const groundWidth = max.x - min.x;
-      const groundHeight = max.z - min.z;
-      const tex = mat.diffuseTexture as Texture | null;
-
-          } catch (e) {
-      console.warn('[DBG][MapPreview][BBoxGround] failed to log bbox/ground info', e);
-    }
-
     // Buildings (optional — history restore uses obstacleList instead of OSM footprints)
     const buildingsRoot = new TransformNode('mapPreviewBuildingsRoot', scene);
     buildingsRoot.setParent(root);
 
     if (includeBuildings) {
-      const osm = await this.mapGen.getOSMData(bbox);
-      const meshes = this.mapGen.generateBuildings(scene, osm, bbox);
+      const osm = await this.mapGen.getOSMData(bbox, signal);
+      signal.throwIfAborted();
+      const meshes = this.mapGen.generateBuildings(scene, osm, bbox, toScene);
       if (!Array.isArray(meshes)) {
         throw new Error('Building generation failed: invalid mesh result');
       }
@@ -128,7 +138,18 @@ export class MapPreviewService {
       }
     }
 
+    signal.throwIfAborted();
+    root.setEnabled(true);
     return { root, ground, buildingsRoot, bbox, zoom: previewZoom, texture: bboxTex };
+    } catch (error) {
+      controller.abort();
+      root.dispose(false, true);
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+      options?.signal?.removeEventListener('abort', cancel);
+      scene.onDisposeObservable.remove(disposeObserver);
+    }
   }
 
   disposeAssets(assets: GeneratedSceneAssets | null): void {
@@ -184,7 +205,7 @@ export class MapPreviewService {
 
   /* -------------------- Tiles pipeline (mosaic -> crop bbox-only) -------------------- */
 
-  private async createBBoxTextureFromTiles(scene: Scene, bbox: GenBBox, zoom: number): Promise<DynamicTexture> {
+  private async createBBoxTextureFromTiles(scene: Scene, bbox: GenBBox, zoom: number, signal: AbortSignal): Promise<DynamicTexture> {
     const tileSize = 256;
     const { xMin, xMax, yMin, yMax } = this.bboxToTileRange(bbox, zoom);
 
@@ -198,10 +219,22 @@ export class MapPreviewService {
 
     const loadOne = (x: number, y: number) =>
       new Promise<HTMLImageElement>((resolve, reject) => {
+        signal.throwIfAborted();
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = (e) => reject(e);
+        const finish = () => {
+          signal.removeEventListener('abort', cancel);
+          img.onload = null;
+          img.onerror = null;
+        };
+        const cancel = () => {
+          finish();
+          img.removeAttribute('src');
+          reject(signal.reason);
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        img.onload = () => { finish(); resolve(img); };
+        img.onerror = () => { finish(); reject(new Error('Map tile loading failed')); };
         img.src = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
       });
 
@@ -217,7 +250,9 @@ export class MapPreviewService {
         );
       }
     }
+    try {
     await Promise.all(tasks);
+    signal.throwIfAborted();
     mosaic.update();
 
     // bbox corners -> world pixel
@@ -262,42 +297,10 @@ export class MapPreviewService {
     );
     bboxTex.update();
 
-    
-    this.logMapPreviewTileCanvasOrientation({
-      bbox,
-      zoom,
-      xMin,
-      xMax,
-      yMin,
-      yMax,
-      tileSize,
-      texW,
-      texH,
-      mosaicOriginPx,
-      swPx,
-      nePx,
-      left,
-      right,
-      top,
-      bottom,
-      cropLeft,
-      cropTop,
-      cropRight,
-      cropBottom,
-      cropW,
-      cropH,
-    });
-    this.logMapPreviewImageCornerMeaning(bbox, {
-      cropW,
-      cropH,
-      cropLeft,
-      cropTop,
-      cropRight,
-      cropBottom,
-    });
-
-    mosaic.dispose();
     return bboxTex;
+    } finally {
+      mosaic.dispose();
+    }
   }
 
   private bboxToTileRange(bbox: GenBBox, z: number): { xMin: number; xMax: number; yMin: number; yMax: number } {
@@ -334,46 +337,4 @@ export class MapPreviewService {
 
     return { x, y };
   }
-
-  /**
-   * Diagnosis only: how OSM tiles land on 2D canvas and bbox crop (no behavior change).
-   */
-  private logMapPreviewTileCanvasOrientation(d: {
-    bbox: GenBBox;
-    zoom: number;
-    xMin: number;
-    xMax: number;
-    yMin: number;
-    yMax: number;
-    tileSize: number;
-    texW: number;
-    texH: number;
-    mosaicOriginPx: { x: number; y: number };
-    swPx: { x: number; y: number };
-    nePx: { x: number; y: number };
-    left: number;
-    right: number;
-    top: number;
-    bottom: number;
-    cropLeft: number;
-    cropTop: number;
-    cropRight: number;
-    cropBottom: number;
-    cropW: number;
-    cropH: number;
-  }): void {
-      }
-
-  /**
-   * Diagnosis only: geographic meaning of bbox DynamicTexture corners in **canvas2D** space after crop (before material UV transform).
-   */
-  private logMapPreviewImageCornerMeaning(
-    bbox: GenBBox,
-    crop: { cropW: number; cropH: number; cropLeft: number; cropTop: number; cropRight: number; cropBottom: number }
-  ): void {
-      }
-
-  /** Full diffuseTexture UV transform after Strategy A (rotation-only test). */
-  private logMapPreviewGroundUvApplied(tex: Texture): void {
-      }
 }

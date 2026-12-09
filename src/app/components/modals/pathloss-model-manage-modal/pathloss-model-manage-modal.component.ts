@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
+import { TranslationService } from '../../../services/translation.service';
+import { inject, Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import {
   PathLossModelService,
   PathlossApiDto,
@@ -27,6 +28,7 @@ export type PathlossRow = PathLossModelRow & {
   styleUrls: ['./pathloss-model-manage-modal.component.scss'],
 })
 export class PathlossModelManageModalComponent implements OnInit {
+  private readonly language = inject(TranslationService);
   @Input() zIndexBase = 3000;
   @Output() close = new EventEmitter<void>();
 
@@ -113,7 +115,7 @@ export class PathlossModelManageModalComponent implements OnInit {
       }
     } catch (error) {
       console.error('[PathlossManageModal] refresh failed', error);
-      this.alertService.error(this.pathlossService.formatError(error));
+      this.alertService.error('載入衰減模型清單失敗，請稍後再試。');
     } finally {
       this.loadingList = false;
     }
@@ -185,7 +187,7 @@ export class PathlossModelManageModalComponent implements OnInit {
       this.closeEdit();
     } catch (error) {
       console.error('[PathlossManageModal] update failed', error);
-      this.alertService.error(this.pathlossService.formatError(error));
+      this.alertService.error('更新衰減模型失敗，請稍後再試。');
     } finally {
       this.updating = false;
     }
@@ -193,7 +195,7 @@ export class PathlossModelManageModalComponent implements OnInit {
 
   async onDelete(row: PathlossRow): Promise<void> {
     if (!this.isCustom) return;
-    this.alertService.question(`確定要刪除路損模型「${row.name}」？`).subscribe(async ok => {
+    this.alertService.question(this.language.instant('確定要刪除路損模型「{{name}}」？', { name: row.name })).subscribe(async ok => {
       if (!ok) return;
       if (this.deleting) return;
 
@@ -206,7 +208,7 @@ export class PathlossModelManageModalComponent implements OnInit {
         await this.refresh();
       } catch (error) {
         console.error('[PathlossManageModal] delete failed', error);
-        this.alertService.error(this.pathlossService.formatError(error));
+        this.alertService.error('刪除衰減模型失敗，請稍後再試。');
       } finally {
         this.deleting = false;
       }
@@ -288,8 +290,8 @@ export class PathlossModelManageModalComponent implements OnInit {
           );
         } catch (fetchErr) {
           this.removePendingRow(pendingKey);
-          const fetchErrMsg = (fetchErr as any)?.message || String(fetchErr);
-          this.alertService.error(`取得計算結果失敗：${fetchErrMsg}`);
+          console.error('[Pathloss] Failed to fetch calculated model', fetchErr);
+          this.alertService.error('取得計算結果失敗，請稍後重新整理清單。');
           return;
         }
 
@@ -300,7 +302,7 @@ export class PathlossModelManageModalComponent implements OnInit {
           const N = calculatedModel.distancePowerLoss;
           const Lf = calculatedModel.floorPenetrationLoss;
           this.alertService.success(
-            `無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + ${N} log10 d + ${Lf} - 28`
+            this.language.instant('無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + {{coefficient}} log10 d + {{loss}} - 28', { coefficient: N, loss: Lf })
           );
         } else {
           const created =
@@ -313,7 +315,7 @@ export class PathlossModelManageModalComponent implements OnInit {
             const N = created.distancePowerLoss;
             const Lf = created.floorPenetrationLoss;
             this.alertService.success(
-              `無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + ${N} log10 d + ${Lf} - 28`
+              this.language.instant('無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + {{coefficient}} log10 d + {{loss}} - 28', { coefficient: N, loss: Lf })
             );
           } else {
             this.alertService.success('已上傳並開始計算，但尚未完成，請稍後刷新列表');
@@ -323,7 +325,7 @@ export class PathlossModelManageModalComponent implements OnInit {
     } catch (error) {
       this.removePendingRow(pendingKey);
       console.error('[PathlossManageModal] add failed', error);
-      this.alertService.error(this.pathlossService.formatError(error));
+      this.alertService.error('新增衰減模型失敗，請確認資料後再試。');
     } finally {
       this.uploading = false;
     }

@@ -2,7 +2,7 @@
 
 Angular 單頁應用。使用者登入後新建或開啟專案，在 EditScene 編輯 3D 場域並送出模擬，結果畫在同一頁的右側面板。
 
-各子目錄另有較細的 README。那些檔有些路由與後端位址已過期；目錄職責以本文件和程式為準。API 欄位對照見 `docs/handover/05-api-and-payload-source.md` 與 `self-planning-3D_api_20261022.yaml`。
+各子目錄另有較細的 README。API 欄位對照見 `docs/handover/05-api-and-payload-source.md` 與 `self-planning-3D_api_20261022.yaml`。GIS 六條操作流程的職責見[第 38～46 批驗收](docs/handover/architecture-batches-38-46.md)。
 
 ## 目錄總覽
 
@@ -51,8 +51,9 @@ src/app/
 | `/editscene` | `EditSceneComponent` | 地圖（GIS）場域的編輯頁。模擬完成後留在這一頁，切成結果模式 |
 | `/GLBmap` | `GLBmapComponent` | 新增場域時上傳 GLB 後進入的編輯頁。結果同樣留在這一頁 |
 | `/result` | `ComputeResultComponent` | 舊的獨立結果頁。程式裡導向這頁的程式已註解，畫面上不會進來 |
-| `/osmscene` | `osmSceneComponent` | 早期試驗頁。寫死一塊經緯度，把 OSM 建物畫進 3D，新建專案不會進來 |
 | `/map-test` | `MapTestComponent` | 早期試驗頁。左側地圖拉框、右側長出 OSM 建物，新建專案不會進來 |
+
+舊 `/osmscene` 網址沿用未知路徑的導向規則。已登入時前往 `/project/new`，未登入時由守衛導向 `/login`。
 
 ## 主要資料流
 
@@ -89,25 +90,31 @@ NewProject
 |---|---|---|
 | `Login/` | `login.component.ts` | 登入表單 |
 | `NewProject/` | `new-project.component.ts` | 新專案與歷史清單 |
-| `EditScene/` | `EditScene.component.ts`（另有 html、scss） | GIS 場域的編輯與結果。單一檔案非常大，改之前先搜尋相關函式 |
+| `EditScene/` | `EditScene.component.ts`（另有 html、scss） | GIS 編輯、運算及結果的畫面協調 |
 | `GLBmap/` | `glbmap.component.ts`（另有 html、scss） | 上傳 GLB 後的編輯與結果 |
 | `ComputeResult/` | `compute-result.component.ts` | 舊的獨立結果頁，目前沒有入口 |
 | `MapTest/` | `map-test.component.ts` | 地圖拉框長建物的試驗頁，沒有入口 |
-| `OSMScene/` | `osmScene.component.ts` | 固定範圍 OSM 3D 的試驗頁，沒有入口 |
 
-### EditScene/components
+### GIS 編輯介面
 
 | 目錄 | 功能 |
 |---|---|
-| `banner/` | 頂列：模式、分布圖、存檔與匯出 |
-| `left-sidebar/` | 左側工具（形體、標記、天線、RIS 等） |
-| `map-scene/` | 場景內小地圖 |
-| `right-sidebar/` | 模擬結果與觀測區分析。這是畫面上用的右側欄 |
+| `features/planner/panels/banner/` | GIS 與 GLB 共用的模式、分布圖、存檔與匯出頂列 |
+| `features/planner/panels/left-sidebar/` | GIS 與 GLB 共用的左側工具（形體、標記、天線、RIS 等） |
+| `features/planner/panels/right-sidebar/` | 編輯操作、模擬結果與觀測區分析。EditScene 與 GLBmap 共用同一個右側欄。 |
+| `features/planner/result/` | 規劃結果的協定資料、目標判定、觀測區、熱圖資料、GLB 預覽圖表與 GIS PDF。 |
+| `features/planner/panels/gis-context-menu/` | GIS 右鍵選單及物件屬性表單。管理選單定位、拖曳、側欄避讓與滑鼠監聽。 |
 | `panels/edit-field-panel/` | 場域物件清單 |
 | `panels/edit-task-panel/` | 規劃模式與目標門檻 |
-| `panels/edit-file-panel/` | 天線、材質、路損、RIS 的管理入口 |
+| `features/planner/panels/edit-file-panel/` | GIS 與 GLB 共用的天線、材質、路損、RIS 管理入口 |
 
-`components/right-sidebar/`（在 `src/app/components`）是另一個同名元件，不是 EditScene 這份。
+地圖框選由 `components/map-picker/` 處理，GIS 編輯場景由 `GisProjectOpen` 載入。
+
+### GIS 專案流程
+
+- `features/planner/project/gis-project-autosave.ts` 管理五分鐘排程、跳過條件與離頁取消。EditScene 提供畫面狀態並顯示儲存結果。
+- `features/planner/project/gis-project-task-snapshot.ts` 透過 `GisProjectTasks` 共用手動與自動儲存流程，記錄成功儲存的資料狀態。模擬副本和模擬請求從同一份場域快照組裝。
+- `services/gis-task-workflow.service.ts` 管理各階段使用的任務 ID、請求順序、進度輪詢和取消。
 
 ## components
 
@@ -158,7 +165,7 @@ NewProject
 | `auth.guard.ts` | 路由守衛 |
 | `field-domain-store.service.ts` | 場域物件的唯一狀態。新增、修改、刪除都不直接改原陣列 |
 | `project-draft.service.ts` | NewProject 傳給 EditScene 的地圖與專案名稱，讀過即清空 |
-| `project-file.service.ts` | 專案存檔、讀檔 |
+| `gis-task-workflow.service.ts` | GIS 專案儲存、模擬與歷史結果 |
 | `result-data.service.ts` | 模擬結果，以及編輯／結果兩種畫面模式 |
 | `task-api.service.ts` | 存任務、歷史明細、刪除任務、存結果 |
 | `simulation-api.service.ts` | `POST /api/simulation` |
@@ -176,16 +183,9 @@ NewProject
 | `model-tool-icon.service.ts` | 左側工具圖示 |
 | `alert.service.ts` | 包一層確認對話框 |
 | `translation.service.ts` | 語系 |
-| `signal-test.service.ts` | 訊號試驗用 |
 | `antenna-pattern/antenna-pattern-xlsx.service.ts` | 天線方向圖 Excel |
 | `antenna-pattern/antenna-pattern-model.service.ts` | 方向圖 3D 模型 |
 | `antenna-pattern/antenna-pattern.types.ts` | 方向圖型別 |
-| `report/report-pdf.service.ts` | 輸出 PDF |
-| `report/report-document.builder.ts` | 報告文件結構 |
-| `report/report-scene-figure.util.ts` | 報告用場景圖 |
-| `report/report-heatmap-figure.util.ts` | 報告用熱圖 |
-| `report/report-colorscale.util.ts` | 色階 |
-| `report/report.model.ts` | 報告型別 |
 
 ## builders
 
@@ -193,7 +193,7 @@ NewProject
 
 | 檔案 | 功能 |
 |---|---|
-| `base-task-payload.builder.ts` | 組模擬前的任務主體。內部仍用 `mocks/task-payload.mock.ts` 的預設值補空欄 |
+| `base-task-payload.builder.ts` | 組模擬前的任務主體，使用專案模組的任務相容預設值 |
 | `store-task-v2.serializer.ts` | 收成目前後端的 v2 `storeTask` / `simulation` 格式 |
 | `bs-legacy-serializer.ts` | 基站、天線、Wi-Fi AP |
 | `obstacle-serializer.builder.ts` | 障礙物字串 |
@@ -201,8 +201,6 @@ NewProject
 | `subfield-payload.serializer.ts` | 觀測子場域 |
 | `regional-division-payload.serializer.ts` | 區域分割 |
 | `evaluation-func.serializer.ts` | 評估函式／規劃目標 |
-| `result-panel.builder.ts` | 右側結果面板的顯示資料 |
-| `subfield-analysis.builder.ts` | 觀測區分析卡片 |
 
 ## models
 
@@ -214,8 +212,6 @@ NewProject
 | `store-task-v2.model.ts` | v2 任務輸入與結果 |
 | `committed-map-data.model.ts` | 地圖框選結果 |
 | `project-meta.model.ts` | 專案名稱等中繼資料 |
-| `result-panel.model.ts` | 結果面板 |
-| `subfield-analysis.vm.ts` | 觀測區分析 |
 | `antenna.model.ts` | 天線主型別 |
 | `antenna/antenna.api.dto.ts` | 天線 API 形狀 |
 | `antenna/antenna.ui.model.ts` | 天線畫面形狀 |
@@ -247,11 +243,7 @@ NewProject
 | `utils/solver-config.util.ts` | 求解器設定 |
 | `utils/task-name.util.ts` | 任務名稱 |
 | `utils/result-payload.util.ts` | 結果 JSON 轉成畫面與舊欄位用的形狀 |
-| `utils/ray-tracing-analysis.util.ts` | 射線追蹤表格與圖 |
 | `utils/sha256.util.ts` | 上傳檔案的雜湊 |
-| `helpers/observation-area-status.helper.ts` | 觀測區卡片的狀態文字與樣式 |
-| `extractors/subfield-result.extractor.ts` | 從計算結果取出子場域指標 |
-| `mocks/task-payload.mock.ts` | 任務預設值，builder 仍會用到，不要刪 |
 | `mocks/antenna.mock.ts` | 天線假資料 |
 | `mocks/material.mock.ts` | 材質假資料 |
 | `mocks/pathloss-model.mock.ts` | 路損假資料 |

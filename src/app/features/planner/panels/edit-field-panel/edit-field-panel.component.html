@@ -1,0 +1,840 @@
+<div class="panel-header">
+    <h3 class="panel-title">{{ '場域設定' | translate }}</h3>
+</div>
+
+<div class="panel-body">
+    <!-- 場域設定：外層可展開列表 -->
+    <div class="field-accordion">
+    <div
+        class="field-accordion-item"
+        *ngFor="let section of visibleFieldSettingSections">
+        <!-- 可點擊的標題列：
+            一般項目 = 展開 / 收合
+            pathloss  = 打開衰減模型視窗 -->
+        <button
+        type="button"
+        class="field-accordion-header"
+        (click)="
+            section.mode === 'dialog'
+            ? openPathlossDialog()
+            : toggleFieldSettingSection(section)
+        ">
+        <span class="field-accordion-title">
+            {{ section.title | translate }}
+        </span>
+
+        <!-- 右側數量 badge -->
+        <span class="field-accordion-count" *ngIf="showSectionCount(section)">
+            {{ section.id === 'existingBs' ? existingBsList.length : section.count }}
+        </span>
+
+        <!-- 展開箭頭：只有一般 accordion 類型才顯示 -->
+        <span
+            class="field-accordion-chevron"
+            *ngIf="section.mode !== 'dialog'"
+            [class.open]="section.opened">
+            ▾
+        </span>
+        </button>
+
+        <!-- 內層內容：basic 有實際表單，其它先 placeholder -->
+        <div
+        class="field-accordion-body"
+        *ngIf="section.opened && section.id !== 'pathloss'">
+        <ng-container [ngSwitch]="section.id">
+            <!-- 場域基本資訊 -->
+            <div *ngSwitchCase="'basic'" class="basic-field-form">
+            <div class="field-line">
+                <span class="field-label">{{ '專案名稱' | translate }}</span>
+                <input
+                type="text"
+                [(ngModel)]="fieldSettingsState.projectName" />
+            </div>
+
+            <ng-container *ngIf="isGlbFieldMapSource; else gisFieldSizeBlock">
+              <div class="field-line field-line--field-size">
+                <span class="field-label">{{ '場域尺寸' | translate }}</span>
+                <div class="field-size-grid">
+                  <div class="field-size-item">
+                    <span class="field-size-tag">{{ '長' | translate }}</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      min="0.01"
+                      step="0.01"
+                      [(ngModel)]="fieldSettingsState.length" />
+                    <span class="unit-text">{{ '公尺' | translate }}</span>
+                  </div>
+                  <div class="field-size-item">
+                    <span class="field-size-tag">{{ '寬' | translate }}</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      min="0.01"
+                      step="0.01"
+                      [(ngModel)]="fieldSettingsState.width" />
+                    <span class="unit-text">{{ '公尺' | translate }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="field-line field-line--field-size-actions" *ngIf="showResetFieldSizeButton">
+                <span class="field-label"></span>
+                <div class="field-size-actions">
+                  <button
+                    type="button"
+                    class="field-size-reset-btn"
+                    [disabled]="isFieldSizeAtDefault"
+                    (click)="resetFieldSizeToDefault()">
+                    {{ '回復預設值' | translate }}
+                  </button>
+                </div>
+              </div>
+              <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">
+                  {{ '修改僅影響運算／匯出設定，不會改變 GLB 場域模型與已放置物件的 3D 比例（元件比例於新建專案時依「GLB 原生÷宣告場域」鎖定）。' | translate }}
+                </span>
+              </div>
+            </ng-container>
+            <ng-template #gisFieldSizeBlock>
+              <div class="field-line field-line--field-size">
+                <span class="field-label">{{ '場域尺寸' | translate }}</span>
+                <div class="field-size-grid">
+                  <div class="field-size-item">
+                    <span class="field-size-tag">{{ '長' | translate }}</span>
+                    <span>{{ format2(fieldSettingsState.length) }} {{ '公尺' | translate }}</span>
+                  </div>
+                  <div class="field-size-item">
+                    <span class="field-size-tag">{{ '寬' | translate }}</span>
+                    <span>{{ format2(fieldSettingsState.width) }} {{ '公尺' | translate }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">{{ '（由地圖框選範圍自動計算，無法手動修改）' | translate }}</span>
+              </div>
+            </ng-template>
+
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">{{ '座標原點緯度' | translate }}</span>
+                <input
+                  type="number"
+                  step="0.000001"
+                  [(ngModel)]="fieldSettingsState.gpsOriginLat"
+                  (ngModelChange)="gpsOriginLatLonEdit.emit()" />
+            </div>
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">{{ '座標原點經度' | translate }}</span>
+                <input
+                  type="number"
+                  step="0.000001"
+                  [(ngModel)]="fieldSettingsState.gpsOriginLon"
+                  (ngModelChange)="gpsOriginLatLonEdit.emit()" />
+            </div>
+            <div class="field-line field-line--gps-origin">
+                <span class="field-label">{{ '座標原點海拔' | translate }}</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  [(ngModel)]="fieldSettingsState.gpsOriginAlt" />
+                <span class="unit">{{ '公尺' | translate }}</span>
+            </div>
+            <div class="field-line field-line--readonly-hint">
+                <span class="field-label"></span>
+                <span class="unit-text">
+                  {{ '相對座標 (0, 0, 0) 對應的 GPS。地圖場域會帶入框選範圍西南角；GLB 場域請手動填寫後，物件才能改用 GPS 輸入。' | translate }}
+                </span>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label">{{ '網路種類' | translate }}</span>
+                <select
+                  [ngModel]="fieldSettingsState.networkType"
+                  (ngModelChange)="onNetworkTypeChange($event)">
+                <option
+                    *ngFor="let opt of networkTypeOptions"
+                    [ngValue]="opt.value">
+                    {{ opt.label | translate }}
+                </option>
+                </select>
+            </div>
+
+            <div class="field-line" *ngIf="showFiveGBandField">
+                <span class="field-label">{{ (fieldSettingsState.networkType === '5G+WiFi' ? '5G頻段' : '頻段') | translate }}</span>
+                <select [(ngModel)]="fieldSettingsState.band">
+                <option
+                    *ngFor="let opt of currentFiveGBandOptions"
+                    [value]="opt.value">
+                    {{ opt.label | translate }}
+                </option>
+                </select>
+            </div>
+
+            <div class="field-line" *ngIf="showWifiBandField">
+                <span class="field-label">{{ (fieldSettingsState.networkType === '5G+WiFi' ? 'Wi-Fi頻段' : '頻段') | translate }}</span>
+                <select [(ngModel)]="fieldSettingsState.wifiBand">
+                <option
+                    *ngFor="let opt of wifiBandOptions"
+                    [value]="opt.value">
+                    {{ opt.label | translate }}
+                </option>
+                </select>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label"
+                >{{ '以 RSRP 計算覆蓋率閾值' | translate }}</span
+                >
+                <input
+                type="number"
+                class="inline-input small"
+                [(ngModel)]="fieldSettingsState.rsrpThreshold" />
+                <span class="unit">dBm</span>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label"
+                >{{ '以 SINR 計算覆蓋率閾值' | translate }}</span
+                >
+                <input
+                type="number"
+                class="inline-input small"
+                [(ngModel)]="fieldSettingsState.sinrThreshold" />
+                <span class="unit">dB</span>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label">
+                {{ '切面高度（單位：公尺）' | translate }}
+                </span>
+                <input
+                  type="text"
+                  class="inline-input small"
+                  placeholder="—"
+                  [(ngModel)]="fieldSettingsState.cutHeights[0]" />
+                <input
+                  type="text"
+                  class="inline-input small"
+                  placeholder="—"
+                  [(ngModel)]="fieldSettingsState.cutHeights[1]" />
+                <input
+                  type="text"
+                  class="inline-input small"
+                  placeholder="—"
+                  [(ngModel)]="fieldSettingsState.cutHeights[2]" />
+                <span class="unit-text">{{ '公尺' | translate }}</span>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label">{{ '熱點圖網格大小' | translate }}</span>
+                <select [(ngModel)]="fieldSettingsState.heatmapGrid">
+                <option
+                    *ngFor="let opt of heatmapGridOptions"
+                    [value]="opt.value">
+                    {{ opt.label | translate }}
+                </option>
+                </select>
+            </div>
+
+            <div class="field-line">
+                <span class="field-label">{{ '最多反射次數' | translate }}</span>
+                <input
+                  #maxReflectionInput
+                  type="number"
+                  class="inline-input small"
+                  min="0"
+                  max="5"
+                  step="1"
+                  [ngModel]="fieldSettingsState.solverConfig.maxDepth"
+                  (ngModelChange)="onMaxReflectionDepthChange($event, maxReflectionInput)"
+                  (blur)="onMaxReflectionDepthChange(maxReflectionInput.value, maxReflectionInput)" />
+                <span class="unit-text">{{ '次（輸入範圍：0～5）' | translate }}</span>
+            </div>
+
+            </div>
+            
+            <!-- 場域障礙物資訊 -->
+            <div *ngSwitchCase="'obstacle'" class="obstacle-list">
+            <ng-container *ngIf="obstacles.length > 0; else emptyObstacle">
+            <div
+                class="obstacle-item"
+                *ngFor="let obs of obstacles; trackBy: trackByRowId"
+                [class.is-selected]="selectedContextRowId === obs.id"
+                (click)="emitFieldCardSelect('obstacle', obs.id, 'obstacle')">
+
+                <!-- 每一個障礙物的標題列（編碼 + 刪除按鈕） -->
+                <div class="obstacle-header">
+                <span>{{ getObstacleDisplayTitle(obs) }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearObstacle(obs)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="obs.id"
+                  [x]="obs.x"
+                  [y]="obs.y"
+                  [z]="obs.startHeight"
+                  zLabel="起始高度"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onObstaclePositionChange(obs, $event)">
+                </app-coord-input>
+
+                <div class="field-line field-line--dims">
+                <span class="field-label">{{ '尺寸' | translate }}</span>
+                <div class="dim-group">
+                <ng-container *ngIf="isCylinderObstacle(obs); else boxDimensions">
+                  <label class="dim-field">
+                    <span>{{ '直徑' | translate }}</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [ngModel]="obs.length"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  </label>
+                </ng-container>
+                <ng-template #boxDimensions>
+                  <label class="dim-field">
+                    <span>{{ '長' | translate }}</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [ngModel]="obs.length"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'length', $event)" />
+                  </label>
+                  <label class="dim-field">
+                    <span>{{ '寬' | translate }}</span>
+                    <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [ngModel]="obs.width"
+                      (ngModelChange)="onObstacleDimensionChange(obs, 'width', $event)" />
+                  </label>
+                </ng-template>
+                <label class="dim-field">
+                  <span>{{ '高' | translate }}</span>
+                  <input
+                      type="number"
+                      class="inline-input small"
+                      (click)="stopCardClickPropagation($event)"
+                      [ngModel]="obs.height"
+                      (ngModelChange)="onObstacleFieldChange(obs, 'height', $event)" />
+                </label>
+                <span class="unit">{{ '公尺' | translate }}</span>
+                </div>
+                </div>
+
+                <label class="field-line">
+                  <span class="field-label">{{ '角度' | translate }}</span>
+                  <input type="number" class="inline-input small"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="obs.angle"
+                    (ngModelChange)="onObstacleFieldChange(obs, 'angle', $event)" />
+                  <span class="unit">{{ '度' | translate }}</span>
+                </label>
+
+                <!-- 材質 下拉 -->
+                <div class="field-line">
+                <span class="field-label">{{ '材質' | translate }}</span>
+                <select [ngModel]="obs.material" (click)="stopCardClickPropagation($event)" (ngModelChange)="onObstacleMaterialChange(obs, $event)">
+                    <option
+                    *ngFor="let m of obstacleMaterialOptions"
+                    [value]="m.value">
+                    {{ m.label }}
+                    </option>
+                </select>
+                </div>
+
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyObstacle>
+              <p class="field-empty-state">{{ '場域內無障礙物' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'existingBs'" class="simple-item-list">
+            <ng-container *ngIf="existingBsList.length > 0; else emptyExistingBs">
+            <div class="simple-item" *ngFor="let item of existingBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('existingBs', item.id, 'existingBs')">
+                <div class="simple-item-header">
+                <span>{{ '基站' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn settings-btn"
+                    (click)="stopCardClickPropagation($event); onOpenExistingBsSettings(item)"
+                    [title]="'設定' | translate">
+                    <span class="material-symbols-outlined">settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearExistingBs(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onExistingBsPositionChange(item, $event)">
+                </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">{{ '旋轉' | translate }}</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('existingBs', item.id, $event)" />
+                  <span class="unit">{{ '度' | translate }}</span>
+                </div>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyExistingBs>
+              <p class="field-empty-state">{{ '場域內無基站與天線' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'availableBs'" class="simple-item-list">
+            <ng-container *ngIf="availableBsList.length > 0; else emptyAvailableBs">
+            <div class="simple-item" *ngFor="let item of availableBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateBs', item.id, 'availableBs')">
+                <div class="simple-item-header">
+                <span>{{ '可放置基站位置' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearAvailableBs(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onCandidateBsPositionChange(item, $event)">
+                </app-coord-input>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyAvailableBs>
+              <p class="field-empty-state">{{ '場域內無可安裝無線基站位置' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'intelligentPanel'" class="simple-item-list">
+            <ng-container *ngIf="intelligentPanelList.length > 0; else emptyIntelligentPanel">
+            <div class="simple-item" *ngFor="let item of intelligentPanelList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('intelligentPanel', item.id, 'intelligentPanel')">
+                <div class="simple-item-header">
+                <span>{{ '智慧反射面板' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn settings-btn"
+                    (click)="stopCardClickPropagation($event); onOpenIntelligentPanelSettings(item)"
+                    [title]="'設定' | translate">
+                    <span class="material-symbols-outlined">settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearIntelligentPanel(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onRisPositionChange(item, $event)">
+                </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">{{ '旋轉' | translate }}</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('intelligentPanel', item.id, $event)" />
+                  <span class="unit">{{ '度' | translate }}</span>
+                </div>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyIntelligentPanel>
+              <p class="field-empty-state">{{ '場域內無智慧反射面板' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'availablePanel'" class="simple-item-list">
+            <ng-container *ngIf="availablePanelList.length > 0; else emptyAvailablePanel">
+            <div class="simple-item" *ngFor="let item of availablePanelList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateRis', item.id, 'availablePanel')">
+                <div class="simple-item-header">
+                <span>{{ '可放置RIS位置' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearAvailablePanel(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onCandidateRisPositionChange(item, $event)">
+                </app-coord-input>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyAvailablePanel>
+              <p class="field-empty-state">{{ '場域內無可安裝智慧反射面板位置' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'ueDistribution'" class="simple-item-list">
+            <ng-container *ngIf="ueDistributionList.length > 0; else emptyUeDistribution">
+            <div class="simple-item" *ngFor="let item of ueDistributionList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('ue', item.id, 'ueDistribution')">
+                <div class="simple-item-header">
+                <span>{{ '行動終端' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn settings-btn"
+                    (click)="stopCardClickPropagation($event); onOpenUeSettings(item)">
+                    settings
+                  </button>
+
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearUe(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [z]="item.z"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onUePositionChange(item, $event)">
+                </app-coord-input>
+                <div class="field-line">
+                  <span class="field-label">{{ '旋轉' | translate }}</span>
+                  <input
+                    type="number"
+                    class="inline-input small"
+                    step="1"
+                    (click)="stopCardClickPropagation($event)"
+                    [ngModel]="item.angle ?? 0"
+                    (ngModelChange)="onActorYawChange('ue', item.id, $event)" />
+                  <span class="unit">{{ '度' | translate }}</span>
+                </div>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyUeDistribution>
+              <p class="field-empty-state">{{ '場域內無行動終端' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'zone'" class="simple-item-list">
+            <ng-container *ngIf="zoneList.length > 0; else emptyZone">
+            <div class="simple-item" *ngFor="let item of zoneList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('zone', item.id, 'zone')">
+                <div class="simple-item-header">
+                <span>{{ '分區' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn settings-btn"
+                    [title]="'編輯衰減模型' | translate"
+                    (click)="stopCardClickPropagation($event); openZonePathLossDialog(item.id)">
+                    <span class="material-symbols-outlined">settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearZone(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [showZ]="false"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onZonePositionChange(item, $event)">
+                </app-coord-input>
+
+                <!-- 尺寸 -->
+                <div class="field-line">
+                <span class="field-label">{{ '長' | translate }}</span>
+                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [ngModel]="item.length" (ngModelChange)="onZoneFieldChange(item, 'length', $event)" />
+
+                <span>{{ '寬' | translate }}</span>
+                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [ngModel]="item.width" (ngModelChange)="onZoneFieldChange(item, 'width', $event)" />
+
+                <span>{{ '角度' | translate }}</span>
+                <input type="number" class="inline-input small" (click)="stopCardClickPropagation($event)" [ngModel]="item.angle" (ngModelChange)="onZoneFieldChange(item, 'angle', $event)" />
+                </div>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyZone>
+              <p class="field-empty-state">{{ '場域內無自訂分區' | translate }}</p>
+            </ng-template>
+            </div>
+
+            <div *ngSwitchCase="'observe'" class="simple-item-list">
+            <ng-container *ngIf="observeList.length > 0; else emptyObserve">
+            <div class="simple-item" *ngFor="let item of observeList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('observe', item.id, 'observe')">
+                <div class="simple-item-header">
+                <span>{{ '觀測區' | translate }} {{ item.seq }}</span>
+
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="icon-btn clear-btn"
+                    (click)="stopCardClickPropagation($event); onClearObserve(item)">
+                    ✕
+                  </button>
+                </div>
+                </div>
+
+                <app-coord-input
+                  label="位置"
+                  [objectKey]="item.id"
+                  [x]="item.x"
+                  [y]="item.y"
+                  [showZ]="false"
+                  [originLat]="fieldSettingsState.gpsOriginLat"
+                  [originLon]="fieldSettingsState.gpsOriginLon"
+                  [originAlt]="fieldSettingsState.gpsOriginAlt"
+                  [mode]="coordInputMode"
+                  (modeChange)="onCoordInputModeChange($event)"
+                  (relativeChange)="onObservePositionChange(item, $event)">
+                </app-coord-input>
+            </div>
+            </ng-container>
+            
+            <ng-template #emptyObserve>
+              <p class="field-empty-state">{{ '場域內無觀測區域' | translate }}</p>
+            </ng-template>
+            </div>
+
+
+            <!-- 其它尚未實作的區塊：先放 placeholder -->
+            <p
+            *ngSwitchDefault
+            class="field-accordion-placeholder">
+            {{ 'ui.sectionPlaceholder' | translate: { section: (section.title | translate) } }}
+            </p>
+        </ng-container>
+        </div>
+    </div>
+    </div>
+
+    <!-- ⭐ 衰減模型設定視窗（Pathloss Modal） -->
+    <div
+    class="pathloss-modal-backdrop"
+    *ngIf="pathlossDialogOpen">
+    <div class="pathloss-modal">
+        <!-- 上方藍色抬頭列 -->
+        <div class="pathloss-modal-title-bar">
+        <span class="pathloss-modal-title">
+            {{ '場域內無線訊號衰減模型' | translate }}
+        </span>
+        <button
+            type="button"
+            class="modal-close-btn"
+            (click)="closePathlossDialog()">
+            ✕
+        </button>
+        </div>
+
+        <!-- 標題列：衰減模型名稱 / 衰減模型公式 -->
+        <div class="pathloss-modal-header-row">
+        <div class="ph-col-name">{{ '衰減模型名稱' | translate }}</div>
+        <div class="ph-col-formula">{{ '衰減模型公式' | translate }}</div>
+        </div>
+
+        <p class="pathloss-loading" *ngIf="pathlossModelsLoading">{{ '載入衰減模型列表…' | translate }}</p>
+
+        <!-- 5G 模型列 -->
+        <div class="pathloss-modal-body-row" *ngIf="show5gPathLossRow">
+        <div class="ph-col-name">
+            <div class="ph-inline-label">{{ '預設5G無線模型' | translate }}</div>
+            <select
+            class="ph-select"
+            [(ngModel)]="pathlossDraft5gId"
+            [disabled]="pathlossModelsLoading || !pathlossModels.length">
+            <option
+                *ngFor="let m of pathlossModels"
+                [ngValue]="m.id">
+                {{ pathlossOptionLabel(m) }}
+            </option>
+            </select>
+        </div>
+        <div class="ph-col-formula">
+            <div class="ph-formula-text">
+            {{ selectedPathloss5gModel?.formula || '—' }}
+            </div>
+        </div>
+        </div>
+
+        <!-- Wi-Fi 模型列 -->
+        <div class="pathloss-modal-body-row" *ngIf="showWifiPathLossRow">
+        <div class="ph-col-name">
+            <div class="ph-inline-label">{{ '預設Wi-Fi無線模型' | translate }}</div>
+            <select
+            class="ph-select"
+            [(ngModel)]="pathlossDraftWifiId"
+            [disabled]="pathlossModelsLoading || !pathlossModels.length">
+            <option
+                *ngFor="let m of pathlossModels"
+                [ngValue]="m.id">
+                {{ pathlossOptionLabel(m) }}
+            </option>
+            </select>
+        </div>
+        <div class="ph-col-formula">
+            <div class="ph-formula-text">
+            {{ selectedPathlossWifiModel?.formula || '—' }}
+            </div>
+        </div>
+        </div>
+
+        <!-- 底部按鈕列 -->
+        <div class="modal-footer">
+        <button
+            type="button"
+            class="small-btn"
+            (click)="closePathlossDialog()">
+            {{ '取消' | translate }}
+        </button>
+        <button
+            type="button"
+            class="primary-btn"
+            (click)="savePathlossModel()">
+            {{ '確定' | translate }}
+        </button>
+        </div>
+    </div>
+    </div>
+</div>
+
+<!-- [Step3][ExistingBsSettingsConfirm] Existing BS Settings Modal -->
+<app-existing-bs-settings-modal
+  [visible]="existingBsSettingsOpen"
+  [row]="existingBsSettingsTarget"
+  [wifiBand]="fieldSettingsState.wifiBand"
+  [fiveGBand]="fieldSettingsState.band"
+  [zIndexBase]="4000"
+  (close)="closeExistingBsSettings()"
+  (confirm)="onConfirmExistingBsSettings($event)">
+</app-existing-bs-settings-modal>
+
+<app-intelligent-panel-settings-modal
+  [visible]="intelligentPanelSettingsOpen"
+  [row]="intelligentPanelSettingsTarget"
+  [zIndexBase]="4100"
+  (close)="closeIntelligentPanelSettings()"
+  (confirm)="onConfirmIntelligentPanelSettings($event)">
+</app-intelligent-panel-settings-modal>
+
+<app-ue-settings-modal
+  [visible]="ueSettingsOpen"
+  [row]="ueSettingsTarget"
+  [zIndexBase]="4200"
+  (close)="closeUeSettings()"
+  (confirm)="onConfirmUeSettings($event)">
+</app-ue-settings-modal>
+
+<app-antenna-settings-modal
+  [visible]="antennaSettingsOpen"
+  [row]="antennaSettingsTarget"
+  [zIndexBase]="4100"
+  (close)="closeAntennaSettings()"
+  (confirm)="onConfirmAntennaSettings($event)">
+</app-antenna-settings-modal>

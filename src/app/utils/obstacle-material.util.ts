@@ -122,3 +122,18 @@ export function resolveObstacleMaterialFields(
     materialDecay: Number.isFinite(materialDecay as number) ? (materialDecay as number) : null,
   };
 }
+
+export function normalizeObstacleColorHex(color: unknown, fallback = '#73805c'): string {
+  let raw = String(color ?? '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '');
+  if (!raw) return fallback;
+  if (!raw.startsWith('#')) raw = `#${raw}`;
+  const short = raw.match(/^#([0-9a-fA-F]{3})$/);
+  if (short) {
+    const [r, g, b] = short[1].split('');
+    raw = `#${r}${r}${g}${g}${b}${b}`;
+  }
+  const long = raw.match(/^#([0-9a-fA-F]{6})/);
+  return long ? `#${long[1].toLowerCase()}` : fallback;
+}

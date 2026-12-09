@@ -1,6 +1,7 @@
 import {
   AbstractMesh,
   Color3,
+  Geometry,
   HemisphericLight,
   Material,
   Matrix,
@@ -14,6 +15,7 @@ import {
   VertexBuffer,
 } from '@babylonjs/core';
 import type { FloatArray } from '@babylonjs/core/types';
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
 
 type MeshSnapshot = {
   mesh: AbstractMesh;
@@ -25,10 +27,12 @@ type VertexColorSnapshot = {
   hadColors: boolean;
   previous: FloatArray | null;
   previousUseVertexColors: boolean;
+  originalGeometry?: Geometry | null;
 };
 
 type DisposeSnapshot = {
   material: Material;
+  textures?: BaseTexture[];
 };
 
 /**
@@ -41,30 +45,15 @@ export function prepareSceneMaterialsForGlbExport(scene: Scene): () => void {
   const disposeList: DisposeSnapshot[] = [];
   const cache = new Map<Material, Material>();
 
-  for (const mesh of scene.meshes) {
-    if (!mesh.material || mesh.material.getScene() !== scene) {
-      continue;
-    }
-
-    const sourceMaterial = mesh.material;
-    if (
-      isBuildingMesh(mesh) &&
-      sourceMaterial instanceof StandardMaterial &&
-      !pickColorTexture(sourceMaterial)
-    ) {
-      vertexColorSnapshots.push(applyBuildingVertexColors(mesh, sourceMaterial, scene));
-    }
-
-    meshSnapshots.push({ mesh, material: sourceMaterial });
-    mesh.material = resolveExportMaterial(sourceMaterial, scene, cache, disposeList, mesh);
-  }
-
-  return () => {
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
     for (const snap of vertexColorSnapshots) {
       restoreVertexColors(snap);
     }
     for (const snap of meshSnapshots) {
-      snap.mesh.material = snap.material;
+      if (!snap.mesh.isDisposed()) snap.mesh.material = snap.material;
     }
 
     const unique = [...new Set(disposeList.map((entry) => entry.material))];
@@ -76,8 +65,29 @@ export function prepareSceneMaterialsForGlbExport(scene: Scene): () => void {
       // 不可 disposeTextures：匯出材質與場景共用同一張貼圖（地圖底圖）
       material.dispose(false, false);
     }
+    for (const texture of new Set(disposeList.flatMap(entry => entry.textures ?? []))) texture.dispose();
     cache.clear();
   };
+
+  try {
+    for (const mesh of scene.meshes) {
+      const source = mesh.material;
+      if (!source || source.getScene() !== scene) continue;
+      meshSnapshots.push({ mesh, material: source });
+      if (isBuildingMesh(mesh) && source instanceof StandardMaterial && !pickColorTexture(source)) {
+        vertexColorSnapshots.push(applyBuildingVertexColors(mesh, source, scene));
+        const material = standardToExportMaterial(source, scene, mesh);
+        disposeList.push({ material });
+        mesh.material = material;
+      } else {
+        mesh.material = resolveExportMaterial(source, scene, cache, disposeList, mesh);
+      }
+    }
+    return restore;
+  } catch (error) {
+    restore();
+    throw error;
+  }
 }
 
 function isSubMaterialOfMulti(material: Material, materials: Material[]): boolean {
@@ -135,9 +145,11 @@ function resolveExportMaterial(
     created = standardToExportMaterial(source, scene, mesh);
     disposeList.push({ material: created });
   } else if (source instanceof PBRMaterial) {
+    const sourceTextures = new Set(source.getActiveTextures());
     const clone = source.clone(`${source.name}__glb_export`) as PBRMaterial;
+    const textures = clone.getActiveTextures().filter(texture => !sourceTextures.has(texture));
     created = boostPbrForExport(clone);
-    disposeList.push({ material: created });
+    disposeList.push({ material: created, textures });
   } else {
     created = source;
   }
@@ -154,10 +166,10 @@ function cloneMultiMaterialForExport(
   mesh?: AbstractMesh,
 ): MultiMaterial {
   const mm = new MultiMaterial(`${source.name}__glb_export`, scene);
+  disposeList.push({ material: mm });
   mm.subMaterials = source.subMaterials.map((sub) =>
     sub ? resolveExportMaterial(sub, scene, cache, disposeList, mesh) : null,
   );
-  disposeList.push({ material: mm });
   return mm;
 }
 
@@ -256,14 +268,29 @@ function applyBuildingVertexColors(
     colors[i * 4 + 3] = 1;
   }
 
-  mesh.setVerticesData(VertexBuffer.ColorKind, colors, true);
-  mesh.useVertexColors = true;
-  return { mesh, hadColors: previous !== null, previous, previousUseVertexColors };
+  const originalGeometry = mesh instanceof Mesh && (mesh.geometry?.meshes.length ?? 0) > 1 ? mesh.geometry : null;
+  const snapshot = { mesh, hadColors: previous !== null, previous, previousUseVertexColors, originalGeometry };
+  try {
+    if (originalGeometry) (mesh as Mesh).makeGeometryUnique();
+    mesh.setVerticesData(VertexBuffer.ColorKind, colors, true);
+    mesh.useVertexColors = true;
+    return snapshot;
+  } catch (error) {
+    restoreVertexColors(snapshot);
+    throw error;
+  }
 }
 
 function restoreVertexColors(snap: VertexColorSnapshot): void {
   const mesh = snap.mesh as Mesh;
+  if (mesh.isDisposed()) return;
   mesh.useVertexColors = snap.previousUseVertexColors;
+  if (snap.originalGeometry) {
+    const temporary = mesh.geometry;
+    snap.originalGeometry.applyToMesh(mesh);
+    if (temporary && temporary !== snap.originalGeometry) temporary.dispose();
+    return;
+  }
   if (!snap.hadColors) {
     mesh.removeVerticesData(VertexBuffer.ColorKind);
     return;
@@ -280,7 +307,6 @@ function computeBuildingLitColor(std: StandardMaterial, scene: Scene, normalY: n
 }
 
 function boostPbrForExport(source: PBRMaterial): PBRMaterial {
-  const hadTexture = !!source.albedoTexture || !!source.emissiveTexture;
   const tex = source.albedoTexture ?? source.emissiveTexture;
   const wasLit = !source.unlit;
   const snapshotAlbedo = source.albedoColor.clone();

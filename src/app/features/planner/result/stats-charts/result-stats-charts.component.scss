@@ -1,0 +1,15 @@
+:host {
+  display: block;
+}
+
+.stats-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rs-text-secondary);
+  margin: 12px 0 8px;
+}
+
+.stats-chart-host {
+  min-height: 200px;
+  width: 100%;
+}

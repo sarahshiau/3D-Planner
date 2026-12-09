@@ -4,14 +4,14 @@
   (click)="$event.stopPropagation()"
 >
   <div class="coord-input__head">
-    <span class="coord-input__label">{{ label }}</span>
-    <div class="coord-mode" role="group" aria-label="座標輸入方式">
+    <span class="coord-input__label">{{ label | translate }}</span>
+    <div class="coord-mode" role="group" [attr.aria-label]="'座標輸入方式' | translate">
       <button
         type="button"
         [class.is-active]="mode === 'relative'"
         (click)="setMode('relative')"
       >
-        相對座標
+        {{ '相對座標' | translate }}
       </button>
       <button
         type="button"
@@ -43,7 +43,7 @@
       />
     </label>
     <label class="coord-field" *ngIf="showZ">
-      <span>{{ zLabel }}</span>
+      <span>{{ zLabel | translate }}</span>
       <input
         type="number"
         step="0.01"
@@ -51,16 +51,16 @@
         (ngModelChange)="onRelativeAxis('z', $event)"
       />
     </label>
-    <span class="coord-input__unit">公尺</span>
+    <span class="coord-input__unit">{{ '公尺' | translate }}</span>
   </div>
 
   <ng-template #gpsBlock>
     <p class="coord-input__hint" *ngIf="!anchorReady">
-      請先在場域基本資訊設定座標原點（緯度、經度）。
+      {{ '請先在場域基本資訊設定座標原點（緯度、經度）。' | translate }}
     </p>
     <div class="coord-input__grid" *ngIf="anchorReady">
       <label class="coord-field">
-        <span>緯度</span>
+        <span>{{ '緯度' | translate }}</span>
         <input
           type="number"
           step="0.000001"
@@ -69,7 +69,7 @@
         />
       </label>
       <label class="coord-field">
-        <span>經度</span>
+        <span>{{ '經度' | translate }}</span>
         <input
           type="number"
           step="0.000001"
@@ -78,7 +78,7 @@
         />
       </label>
       <label class="coord-field" *ngIf="showZ">
-        <span>海拔</span>
+        <span>{{ '海拔' | translate }}</span>
         <input
           type="number"
           step="0.01"
@@ -86,7 +86,7 @@
           (ngModelChange)="onGpsField('alt', $event)"
         />
       </label>
-      <span class="coord-input__unit" *ngIf="showZ">公尺</span>
+      <span class="coord-input__unit" *ngIf="showZ">{{ '公尺' | translate }}</span>
     </div>
   </ng-template>
 </div>

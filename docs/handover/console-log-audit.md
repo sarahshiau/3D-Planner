@@ -3,6 +3,7 @@
 > **交接用途**：本文件記錄 `src/app` 下所有 console 呼叫的盤點與分類建議。
 > 審查日期：2026-04-27
 > **更新**：2026-04-27 Patch 完成 Risk=Low Remove Candidates（共 ~61 calls 已移除，詳見下方各節標註）。
+> 本文保留當時的檔名與計數。現行地圖由 `MapPickerComponent` 選取，`GisProjectOpen` 載入場景。原 `map-scene` 元件已於第 42 批移除。
 
 ---
 
@@ -71,7 +72,7 @@
 | `components/modals/ris-manage-modal/ris-manage-modal.component.ts` | `backdrop clicked`、`close clicked`、`preset changed` | `[RisManageModal] backdrop clicked (blocked)`、`close clicked`、`preset changed ->` | 常見 UI 互動；每次開關 modal 都輸出 | Low |
 | `components/modals/ris-config-manage-modal/ris-config-manage-modal.component.ts` | `backdrop clicked`、`close clicked` | `[RisConfigManageModal] backdrop clicked (blocked)`、`close clicked` | 同上 | Low |
 | `components/modals/antenna-manage-modal/antenna-manage-modal.component.ts` | `backdrop clicked`、`close clicked`、`preset changed` | 同模式 | 同上 | Low |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `save project clicked`、`export project clicked` | `[RightSidebar] save project clicked`、`export project clicked` | 與 Banner 同類 click handler log；行動結果才有意義 | Low |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `save project clicked`、`export project clicked` | `[RightSidebar] save project clicked`、`export project clicked` | 與 Banner 同類 click handler log；行動結果才有意義 | Low |
 | `services/logout-api.service.ts` | `tap` operator | `[LogoutApi] logout request sent (stub)` | stub 實作；每次登出都印；`console.warn` 的 warn level 反而比較合理 | Low |
 | `components/modals/pathloss-model-manage-modal/pathloss-model-manage-modal.component.ts` | — | 全部 4 calls 均為 `console.error` in catch blocks | **不可刪**（見 Section 4）；此處為誤判，移至 Keep as Warn/Error | — |
 
@@ -98,8 +99,8 @@
 | `services/result-api.service.ts` | `getCompleteCalcResult()` | `[SIM_API_PHASE2][completeCalcResult][request]`、`[completeCalcResult][response]` | 結果 API 追蹤；**response log 可能輸出數 MB 結果** | `DEBUG_SIM_API` |
 | `pages/EditScene/EditScene.component.ts` | `runSimulationApiFlow()` | `[SIM_API_PHASE3][payload ready]`、`[SIM_API_PHASE3][builderPayload]`、`[SIM_RESOLUTION_CHECK]` | 模擬 payload 最終狀態確認；解析錯誤時診斷 | `DEBUG_SIM_API` |
 | `pages/EditScene/EditScene.component.ts` | `renderBackendHeatmapFromCompleteCalcResult()` | `[HEATMAP][PIPELINE]`、`[HEATMAP][TRACE]`、`[SINR_DEBUG][5GOutput keys]` | heatmap 渲染流程追蹤；熱圖不顯示時診斷 | `DEBUG_HEATMAP` |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `resolveObjectCard()` | `[RightSidebar][DEBUG][object-bs]`、`[object-ris]`、`[object-terminal]`、`[object-ue-rows]`、`[RIS_UI_TRACE_FULL]` | 右側面板物件資料對應診斷；UI 顯示錯誤欄位時追蹤 | `DEBUG_SIDEBAR_OBJECT` |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `buildApiOnlyPayload()` | `[API_ONLY][field]`、`[API_ONLY][bs]`、`[API_ONLY][ue]`、`[API_ONLY][observe]`、`[API_ONLY][bs][fallback]` | API payload 各欄位建構確認；payload 欄位缺失時診斷 | `DEBUG_SIM_API` |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `resolveObjectCard()` | `[RightSidebar][DEBUG][object-bs]`、`[object-ris]`、`[object-terminal]`、`[object-ue-rows]`、`[RIS_UI_TRACE_FULL]` | 右側面板物件資料對應診斷；UI 顯示錯誤欄位時追蹤 | `DEBUG_SIDEBAR_OBJECT` |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `buildApiOnlyPayload()` | `[API_ONLY][field]`、`[API_ONLY][bs]`、`[API_ONLY][ue]`、`[API_ONLY][observe]`、`[API_ONLY][bs][fallback]` | API payload 各欄位建構確認；payload 欄位缺失時診斷 | `DEBUG_SIM_API` |
 | `components/modals/antenna-pattern-modal/antenna-pattern-viewer.ts` | `buildAngleChecklist()`、`verifyPhiRing()` | `[AngleChecklist]`（12 calls）、`[ReferenceRings]`（5 calls）、`========== PHI RING ==========`系列 | 天線 pattern 角度驗證；pattern 顯示異常時唯一診斷工具；但輸出量極大 | `DEBUG_ANTENNA_PATTERN` |
 | `components/modals/antenna-pattern-modal/antenna-pattern-viewer.ts` | `buildPattern()` | `[ColorDbg]`、`[ColorDbgRGB]`、`[Pattern] vtx:` | pattern mesh 頂點 + 顏色計算；3D 圖形錯誤時診斷 | `DEBUG_ANTENNA_PATTERN` |
 | `pages/EditScene/components/panels/edit-task-panel/edit-task-panel.component.ts` | `onScsChange`、`onDuplexModeChange`、`onUlScsChange`、`onDlScsChange` | `[TDD] scs changed =`、`[TDD] bandwidth options =`、`[Duplex] changed =`、`[FDD]` 系列（8 calls） | 頻段/頻寬 UI 聯動邏輯；頻寬選項計算錯誤時診斷 | `DEBUG_TASK_PANEL` |
@@ -155,11 +156,11 @@
 | `pages/EditScene/EditScene.component.ts` | `runSimulationApiFlow()` | `[RIS_PAYLOAD_FINAL]`、`[RISFlow][serializer/builder->finalPayload]`、`[ObstacleFlow][serializer/builder->finalPayload]` | RIS + Obstacle 最終 payload 確認；目前 RIS 設定流程較複雜，這些 log 在 RIS 資料不正確傳入時有診斷價值 | Medium — 需確認 RIS payload 流程是否已穩定 |
 | `pages/EditScene/EditScene.component.ts` | `updateMeshTransform()` | `[updateMeshTransform] Updating X to Y on mesh Z`（7 calls — 每個 transform 屬性一條） | 每次使用者拖曳或調整物件都觸發。有助追蹤 mesh transform 異常，但頻率極高。需確認是否仍需要 | Medium — 操作頻繁，可能有效能影響 |
 | `pages/EditScene/EditScene.component.ts` | `deleteObjectFromScene()` | `[Delete][Registry]`、`[Delete][FieldStore]`、`[Delete][Owner]`、`[Delete][Dispose]`、`[Delete][State]`（7 calls） | 刪除流程各步驟的完整追蹤。刪除後物件仍顯示或 store 不同步時需要這些 log。需確認刪除流程是否已穩定 | Medium |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `resolveForPathLoss()` | `[PathLoss] fetching model list, session=`、`[PathLoss] list result:`、`[PathLoss][RESOLVE]` | 3 條 log 含 session 值 + model list 內容。若 session 值本身被印出，屬敏感資料。需確認 log 內容 | Medium — 含 session 參數 |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `resolveObjectCard()` | `[OBS_DEBUG]`（L2492）、`[STORE_INSTANCE_SIDEBAR]` | OBS_DEBUG 印出 obstacles 完整資料；STORE_INSTANCE_SIDEBAR 印出整個 store 實例。大型物件直接輸出 | Medium — 大型物件輸出 |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `buildBsSimModeSection()` | `[SIM_MODE_FINAL_FIX]`（L593） | 印出 BS sim mode 解析結果；不確定此 log 是否仍反映現行邏輯或為過期 debug | Low |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `mapRisRowToViewModel()` | `[RIS_ROW_MAPPING]` | 每次 RIS row 被映射都輸出完整的 rawRow + mappedVm 物件；若 RIS 清單大，輸出量可觀 | Low |
-| `pages/EditScene/components/right-sidebar/right-sidebar.component.ts` | `DEBUG FULL DATA` | `[DEBUG FULL DATA]`（L492） | 印出 `this._data`，可能是整個 field store snapshot。無法在不讀 right-sidebar 完整 context 的情況下判斷安全性 | Medium — 可能含完整 store 快照 |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `resolveForPathLoss()` | `[PathLoss] fetching model list, session=`、`[PathLoss] list result:`、`[PathLoss][RESOLVE]` | 3 條 log 含 session 值 + model list 內容。若 session 值本身被印出，屬敏感資料。需確認 log 內容 | Medium — 含 session 參數 |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `resolveObjectCard()` | `[OBS_DEBUG]`（L2492）、`[STORE_INSTANCE_SIDEBAR]` | OBS_DEBUG 印出 obstacles 完整資料；STORE_INSTANCE_SIDEBAR 印出整個 store 實例。大型物件直接輸出 | Medium — 大型物件輸出 |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `buildBsSimModeSection()` | `[SIM_MODE_FINAL_FIX]`（L593） | 印出 BS sim mode 解析結果；不確定此 log 是否仍反映現行邏輯或為過期 debug | Low |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `mapRisRowToViewModel()` | `[RIS_ROW_MAPPING]` | 每次 RIS row 被映射都輸出完整的 rawRow + mappedVm 物件；若 RIS 清單大，輸出量可觀 | Low |
+| `features/planner/panels/right-sidebar/right-sidebar.component.ts` | `DEBUG FULL DATA` | `[DEBUG FULL DATA]`（L492） | 印出 `this._data`，可能是整個 field store snapshot。無法在不讀 right-sidebar 完整 context 的情況下判斷安全性 | Medium — 可能含完整 store 快照 |
 | `services/field-domain-store.service.ts` | `addSubfield()` | `[SUBFIELD_ADD_SERVICE_ENTER/DONE]`、`[SUBFIELD_STORE_WRITE]` + `this` 物件 | `this` 物件被直接印出，等同印出整個 service 實例；可能含 private state | Medium — `this` 物件輸出 |
 | `builders/base-task-payload.builder.ts` | `buildBsSection()` | `[BaseTaskPayloadBuilder][planning]`（L234） | 印出 planning 物件；與 mock TODO 相關；當 bsList 替換後應重新評估此 log | Low |
 | `builders/base-task-payload.builder.ts` | `buildObstacleSection()` | `[ObstacleFlow][store->builder][rows]` | 印出 obstacles rows 陣列；OSM 建物多時輸出量極大 | Medium — 大型陣列輸出 |

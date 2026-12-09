@@ -19,7 +19,6 @@ export interface MaterialEditDraft extends MaterialCoefficientFields {
 @Component({
   selector: 'app-material-edit-modal',
   templateUrl: './material-edit-modal.component.html',
-  styleUrls: ['./material-edit-modal.component.scss'],
 })
 export class MaterialEditModalComponent {
   @Input() zIndexBase = 3030;

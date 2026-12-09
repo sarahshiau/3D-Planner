@@ -215,7 +215,7 @@ export class MaterialManageModalComponent implements OnInit {
       this.saving = true;
 
       try {
-        await firstValueFrom(this.materialService.deleteMaterial(row.id, row.name));
+        await firstValueFrom(this.materialService.deleteMaterial(row.id));
         this.showSuccess('刪除成功');
         await this.refresh();
       } catch (error) {

@@ -1,4 +1,5 @@
-import {
+import { TranslationService } from '../../../services/translation.service';
+import { inject,
   Component,
   EventEmitter,
   Input,
@@ -10,6 +11,7 @@ import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from 'src/app/services/auth.service';
 import { environment } from 'src/environments/environment';
+import type { IntelligentPanelSettingsConfirmPayload } from 'src/app/features/planner/field/device-settings';
 
 export interface IntelligentPanelSettingsRowLike {
   id: string;
@@ -48,21 +50,13 @@ export interface RisProfileSelectOption {
   refCoefficient: number;
 }
 
-export interface IntelligentPanelSettingsConfirmPayload {
-  rowId: string;
-  risId: number | null;
-  profileId: number | null;
-  installHorizontalAngle: number;
-  installVerticalAngle: number;
-  installation?: 'custom' | 'ceiling' | 'wall';
-}
-
 @Component({
   selector: 'app-intelligent-panel-settings-modal',
+  host: { class: 'planner-object-settings' },
   templateUrl: './intelligent-panel-settings-modal.component.html',
-  styleUrls: ['./intelligent-panel-settings-modal.component.scss'],
 })
 export class IntelligentPanelSettingsModalComponent implements OnChanges {
+  private readonly language = inject(TranslationService);
   @Input() visible = false;
   @Input() row: IntelligentPanelSettingsRowLike | null = null;
   @Input() variant: 'full' | 'placeable' = 'full';
@@ -138,9 +132,9 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
   get title(): string {
     const seq = this.row?.seq;
     if (this.variant === 'placeable') {
-      return seq != null ? `可安裝智慧反射面板位置【No.${seq}】參數設定` : '可安裝智慧反射面板位置 參數設定';
+      return seq != null ? this.language.instant('可安裝智慧反射面板位置【No.{{id}}】參數設定', { id: seq }) : '可安裝智慧反射面板位置 參數設定';
     }
-    return seq != null ? `智慧反射面板【No.${seq}】參數設定` : '智慧反射面板參數設定';
+    return seq != null ? this.language.instant('智慧反射面板【No.{{id}}】參數設定', { id: seq }) : '智慧反射面板參數設定';
   }
 
   onBackdropClick(): void {

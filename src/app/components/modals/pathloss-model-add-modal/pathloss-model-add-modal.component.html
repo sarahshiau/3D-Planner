@@ -1,10 +1,10 @@
 <!-- overlay -->
-<div class="modal-overlay" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
+<div class="modal-overlay pathloss-form" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card modal-card--narrow" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
 
     <!-- Header -->
     <div class="modal-header">
-      <div class="modal-title">新增自訂無線衰減模型</div>
+      <div class="modal-title">{{ '新增自訂無線衰減模型' | translate }}</div>
 
       <button class="close-btn" type="button" (click)="onClose()" aria-label="close">
         ✕
@@ -17,14 +17,14 @@
       <div class="formula-block">
         <div class="formula-text">Ltotal = 20 log10 f + distancePowerLoss log10 d + floorPenetrationLoss - 28</div>
         <div class="formula-note">
-          f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2
+          {{ 'f：傳輸頻率(MHz)；d：距離(公尺)；註：自由空間傳播可視為 20 log10 f - 2' | translate }}
         </div>
       </div>
 
       <form [formGroup]="form" class="form-grid">
         <!-- 新增模型方式 -->
         <div class="form-row">
-          <div class="label-cell">新增模型方式</div>
+          <div class="label-cell">{{ '新增模型方式' | translate }}</div>
           <div class="field-cell field-cell--radio">
             <label class="radio-label">
               <input
@@ -32,7 +32,7 @@
                 formControlName="mode"
                 value="manual"
               />
-              輸入公式
+              {{ '輸入公式' | translate }}
             </label>
             <label class="radio-label">
               <input
@@ -40,14 +40,14 @@
                 formControlName="mode"
                 value="import"
               />
-              匯入檔案
+              {{ '匯入檔案' | translate }}
             </label>
           </div>
         </div>
 
         <!-- 模型名稱 -->
         <div class="form-row">
-          <div class="label-cell">模型名稱</div>
+          <div class="label-cell">{{ '模型名稱' | translate }}</div>
           <div class="field-cell">
             <input class="text-input" type="text" formControlName="name" />
           </div>
@@ -57,9 +57,9 @@
         <ng-container *ngIf="form.get('mode')?.value === 'import'">
           <div class="form-row">
             <div class="label-cell">
-              無線訊號衰減模型資料
+              {{ '無線訊號衰減模型資料' | translate }}
               <a class="link-btn" href="javascript:void(0)" (click)="downloadTemplate()">
-                (下載)
+                {{ '(下載)' | translate }}
               </a>
             </div>
 
@@ -72,10 +72,10 @@
                 (change)="onFileSelected($event)"
               />
 
-              <button class="view-btn" type="button" (click)="fileInput.click()">上傳檔案</button>
+              <button class="view-btn" type="button" (click)="fileInput.click()">{{ '上傳檔案' | translate }}</button>
 
               <span class="file-name">
-                {{ selectedFileName || '未選擇檔案' }}
+                {{  selectedFileName || ('未選擇檔案' | translate)  }}
               </span>
             </div>
           </div>
@@ -83,7 +83,7 @@
 
         <!-- 距離功率損耗係數 (manual: enabled, import: disabled) -->
         <div class="form-row">
-          <div class="label-cell">距離功率損耗係數 (N)</div>
+          <div class="label-cell">{{ '距離功率損耗係數 (N)' | translate }}</div>
           <div class="field-cell">
             <input
               class="text-input text-input--sm"
@@ -95,7 +95,7 @@
 
         <!-- 場域耗損係數 (manual: enabled, import: disabled) -->
         <div class="form-row">
-          <div class="label-cell">場域耗損係數 (Lf)</div>
+          <div class="label-cell">{{ '場域耗損係數 (Lf)' | translate }}</div>
           <div class="field-cell">
             <input
               class="text-input text-input--sm"
@@ -109,8 +109,8 @@
 
     <!-- Footer -->
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">確定</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
+      <button class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
 
   </div>

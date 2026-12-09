@@ -1,13 +1,13 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, catchError, from, map, Observable, of, switchMap, take, tap, throwError } from 'rxjs';
+import { catchError, from, map, Observable, switchMap, throwError } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { AuthService } from './auth.service';
 import { AntennaApiDto } from '../models/antenna/antenna.api.dto';
 import { AntennaRow } from '../models/antenna/antenna.ui.model';
 import { AntennaUpsertDraft } from '../models/antenna/antenna.draft';
-import { MOCK_ANTENNAS } from '../mocks/antenna.mock';
-import { parseAntennaWorkbookMetadata } from '../utils/antenna-excel.util';
+import { parseAntennaFileMetadata } from '../utils/antenna-excel.util';
+import { resolveAntennaTypeLabel } from '../models/existing-bs-settings.helper';
 
 export type AntennaUploadDomainError =
   | { kind: 'band_invalid'; code: string; messageKey: string }
@@ -32,55 +32,9 @@ export interface AntennaRawDataResponseDto {
   rawData: AntennaRawDataPortDto[];
 }
 
-/**
- * 舊系統 JSON mock 資料（原樣保留，支援 frequencyID/frequencyId normalize）
- */
-const LEGACY_ANTENNA_MOCK: any[] = [
-  {
-    antennaID: 1001,
-    antennaType: 'Omnidirectional',
-    antennaName: 'Mock Omni 410-7125',
-    model: 'MOCK-OMNI-1',
-    manufacturer: 'MockVendor',
-    band: [410, 7125],
-    protocol: '5G',
-    user: 'system',
-    availableFrequency: [],
-  },
-  {
-    antennaID: 2001,
-    antennaType: 'Directional',
-    antennaName: 'Mock Directional 4850',
-    model: 'MOCK-DIR-1',
-    manufacturer: 'MockVendor',
-    band: [4850, 4850],
-    protocol: '5G',
-    user: 'tester',
-    availableFrequency: [
-      {
-        frequency: 4850,
-        ports: [
-          {
-            portID: 1,
-            portName: 'P1',
-            portGain: 10,
-          },
-        ],
-        frequencyId: 1,
-      },
-    ],
-  },
-];
-
 @Injectable({ providedIn: 'root' })
 export class AntennaService {
   private readonly apiUrl = `${environment.apiUrl}/api`;
-  private readonly _mockDb$ = new BehaviorSubject<AntennaApiDto[]>(
-    typeof structuredClone === 'function'
-      ? structuredClone(MOCK_ANTENNAS)
-      : (JSON.parse(JSON.stringify(MOCK_ANTENNAS)) as AntennaApiDto[])
-  );
-
   constructor(private http: HttpClient, private auth: AuthService) {}
 
   private getSession(): string {
@@ -115,104 +69,6 @@ export class AntennaService {
   }
 
   
-  private uploadAntennaMock(draft: AntennaUpsertDraft): Observable<void> {
-    return this._mockDb$.pipe(
-      take(1),
-      map(list => {
-        const maxId = list.reduce((acc, item) => Math.max(acc, item.antennaID), 0);
-        const newId = draft.antennaID ?? maxId + 1;
-        const band: [number, number] = [draft.freqStartMHz, draft.freqEndMHz];
-
-        const nextItem: AntennaApiDto = {
-          antennaID: newId,
-          antennaName: draft.antennaName,
-          antennaType: draft.antennaType,
-          manufacturer: draft.manufacturer,
-          model: draft.model,
-          band,
-          protocol: draft.protocol,
-          availableFrequencies: [],
-          user: 'mock',
-        };
-
-        return [...list, nextItem];
-      }),
-      tap(nextList => this._mockDb$.next(nextList)),
-      map(() => undefined)
-    );
-  }
-
-  public updateAntennaMock(draft: AntennaUpsertDraft): Observable<void> {
-    return this._mockDb$.pipe(
-      take(1),
-      map(list => {
-        if (draft.antennaID == null) {
-          throw new Error('updateAntennaMock requires antennaID');
-        }
-
-        const band: [number, number] = [draft.freqStartMHz, draft.freqEndMHz];
-
-        return list.map(item => {
-          if (item.antennaID !== draft.antennaID) {
-            return item;
-          }
-
-          return {
-            ...item,
-            antennaName: draft.antennaName,
-            antennaType: draft.antennaType,
-            manufacturer: draft.manufacturer,
-            model: draft.model,
-            band,
-            protocol: draft.protocol,
-            availableFrequencies: item.availableFrequencies,
-            user: item.user,
-          };
-        });
-      }),
-      tap(nextList => this._mockDb$.next(nextList)),
-      map(() => undefined)
-    );
-  }
-
-  public deleteAntennaMock(antennaID: number): Observable<void> {
-    return this._mockDb$.pipe(
-      take(1),
-      map(list => list.filter(item => item.antennaID !== antennaID)),
-      tap(nextList => this._mockDb$.next(nextList)),
-      map(() => undefined)
-    );
-  }
-
-  /**
-   * 將舊系統 JSON 格式轉換為 AntennaApiDto（normalize 成 camelCase）
-   */
-  private mapLegacyToModel(raw: any): AntennaApiDto {
-    return {
-      antennaID: Number(raw.antennaID),
-      antennaName: String(raw.antennaName ?? ''),
-      antennaType: String(raw.antennaType ?? ''),
-      model: String(raw.model ?? ''),
-      manufacturer: String(raw.manufacturer ?? ''),
-      band: Array.isArray(raw.band) ? raw.band : [],
-      protocol: String(raw.protocol ?? ''),
-      user: String(raw.user ?? ''),
-      availableFrequencies: Array.isArray(raw.availableFrequency)
-        ? raw.availableFrequency.map((af: any) => ({
-            frequency: af.frequency ?? null,
-            frequencyId: af.frequencyId ?? af.frequencyID ?? null,
-            ports: Array.isArray(af.ports)
-              ? af.ports.map((p: any) => ({
-                  portId: Number(p.portID),
-                  portName: String(p.portName ?? ''),
-                  portGain: Number(p.portGain ?? 0),
-                }))
-              : [],
-          }))
-        : [],
-    };
-  }
-
   /** 允許後端回傳多種包裝格式：[] / {data:[]} / {result:[]} */
   private extractArray(res: any): any[] {
     if (Array.isArray(res)) return res;
@@ -326,13 +182,7 @@ export class AntennaService {
   }
 
   private mapDtoToRow(dto: AntennaApiDto): AntennaRow {
-    let typeLabel = dto.antennaType || '未知';
-
-    if (dto.antennaType === 'Omnidirectional') {
-      typeLabel = '全向';
-    } else if (dto.antennaType === 'Directional') {
-      typeLabel = '指向';
-    }
+    const typeLabel = resolveAntennaTypeLabel(dto.antennaType) || '未知';
 
     return {
       id: dto.antennaID,
@@ -382,10 +232,7 @@ export class AntennaService {
     freqStartMHz: number;
     freqEndMHz: number;
   }> {
-    const XLSX = await import('xlsx');
-    const buffer = await file.arrayBuffer();
-    const wb = XLSX.read(buffer, { type: 'array' });
-    const parsed = parseAntennaWorkbookMetadata(wb);
+    const parsed = await parseAntennaFileMetadata(file);
 
     if (parsed.ok === false) {
       throw new Error(`[AntennaService] invalid antenna Excel: ${parsed.reason}`);

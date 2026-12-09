@@ -1,0 +1,6 @@
+@use 'sass:meta';
+
+// Keep each dialog's own field and width selectors more specific than the shared defaults.
+:where(.planner-object-settings) {
+  @include meta.load-css('../../../../components/modals/settings-modal-base');
+}

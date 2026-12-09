@@ -1,21 +1,21 @@
 <div class="modal-overlay" *ngIf="visible" (click)="onBackdropClick()" [style.zIndex]="zIndexBase">
   <div class="modal-card modal-card--pattern" (click)="$event.stopPropagation()" [style.zIndex]="zIndexBase + 1">
     <div class="modal-header">
-      <div class="modal-title">[{{ configName }}] 場型圖</div>
+      <div class="modal-title">{{ 'ui.risPattern' | translate: { name: configName } }}</div>
 
       <div class="header-actions">
-        <button class="view-btn" type="button" (click)="onExport()">匯出</button>
+        <button class="view-btn" type="button" (click)="onExport()">{{ '匯出' | translate }}</button>
         <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
       </div>
     </div>
 
     <div class="modal-body">
       <div class="pattern-3d">
-        <div class="ph-title">3D 半邊場型圖（水平角 0~359°，垂直角 0~180°）</div>
+        <div class="ph-title">{{ '3D 半邊場型圖（水平角 0~359°，垂直角 0~180°）' | translate }}</div>
         <div class="ph-box">
           <canvas #patternCanvas class="pattern-canvas"></canvas>
-          <div class="pattern-loading" *ngIf="isLoading">讀取中...</div>
-          <div class="pattern-error" *ngIf="errorMsg">{{ errorMsg }}</div>
+          <div class="pattern-loading" *ngIf="isLoading">{{ '讀取中...' | translate }}</div>
+          <div class="pattern-error" *ngIf="errorMsg">{{ errorMsg | translate }}</div>
         </div>
       </div>
     </div>

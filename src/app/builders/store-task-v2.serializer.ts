@@ -32,6 +32,10 @@ export type { SimulationRequestOptions, StoreTaskAction, StoreTaskRequestOptions
 /** yaml `field.threshold.opt` 預設（TaskInput 範例） */
 export const DEFAULT_FIELD_THRESHOLD_OPT = { sinr: 0, rsrp: -105 };
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
 function ensureFieldThresholdOpt(
   threshold: NonNullable<TaskInputPayload['field']>['threshold']
 ): NonNullable<TaskInputPayload['field']>['threshold'] {
@@ -325,15 +329,13 @@ function buildMapSection(
   taskName: string,
   ctx: ApiCoordinateContext = resolveApiCoordinateContext(payload)
 ): Record<string, unknown> {
-  const mapSrc =
-    payload['map'] && typeof payload['map'] === 'object'
-      ? (payload['map'] as Record<string, unknown>)
-      : {};
+  const mapSrc = asRecord(payload['map']);
+  const savedFloor = asRecord(asRecord(mapSrc['floorInfo'])[0]);
 
   const floorHeightRaw = Number(
     payload['sceneFloorHeight'] ??
       payload['altitude'] ??
-      mapSrc['floorInfo']?.[0]?.['floorHeight']
+      savedFloor['floorHeight']
   );
   const floorHeight = Number.isFinite(floorHeightRaw) && floorHeightRaw > 0 ? floorHeightRaw : 0;
   const zValues = parseZValue(payload['zValue'] ?? mapSrc['height']);
@@ -564,20 +566,19 @@ export function buildStoreTaskV2Payload(
     );
   }
 
-  const src =
-    payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-
+  const src = asRecord(payload);
+  const legacyMeta = asRecord(src['task_meta']);
   const taskId =
     options?.taskId !== undefined
       ? String(options.taskId)
-      : String(src['taskId'] ?? src['taskid'] ?? src['task_meta']?.['taskid'] ?? '');
+      : String(src['taskId'] ?? src['taskid'] ?? legacyMeta['taskid'] ?? '');
   const sessionId = String(
-    src['sessionId'] ?? src['sessionid'] ?? src['task_meta']?.['sessionid'] ?? ''
+    src['sessionId'] ?? src['sessionid'] ?? legacyMeta['sessionid'] ?? ''
   );
   const taskName =
     options?.taskName !== undefined
       ? String(options.taskName)
-      : String(src['taskName'] ?? src['task_meta']?.['taskName'] ?? '');
+      : String(src['taskName'] ?? legacyMeta['taskName'] ?? '');
   const action: StoreTaskAction = options?.action ?? (taskId ? 'update' : 'create');
   const ctx = resolveApiCoordinateContext(src);
 
@@ -612,25 +613,23 @@ export function buildSimulationV2Payload(
   payload: unknown,
   options?: SimulationRequestOptions
 ): Record<string, unknown> {
-  const src =
-    payload && typeof payload === 'object'
-      ? { ...(payload as Record<string, unknown>), isSimulation: true }
-      : { isSimulation: true };
+  const src: Record<string, unknown> = { ...asRecord(payload), isSimulation: true };
+  const legacyMeta = asRecord(src['task_meta']);
 
   const taskId =
     options?.taskId !== undefined
       ? String(options.taskId)
-      : String(src['taskId'] ?? src['taskid'] ?? src['task_meta']?.['taskid'] ?? '');
+      : String(src['taskId'] ?? src['taskid'] ?? legacyMeta['taskid'] ?? '');
   const sessionId =
     options?.sessionId !== undefined
       ? String(options.sessionId)
       : String(
-          src['sessionId'] ?? src['sessionid'] ?? src['task_meta']?.['sessionid'] ?? ''
+          src['sessionId'] ?? src['sessionid'] ?? legacyMeta['sessionid'] ?? ''
         );
   const taskName =
     options?.taskName !== undefined
       ? String(options.taskName)
-      : String(src['taskName'] ?? src['task_meta']?.['taskName'] ?? '');
+      : String(src['taskName'] ?? legacyMeta['taskName'] ?? '');
 
   const ctx = resolveApiCoordinateContext(src);
   const body: Record<string, unknown> = {

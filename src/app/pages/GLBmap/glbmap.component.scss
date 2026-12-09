@@ -42,7 +42,7 @@
 
 app-top-bar {
   position: relative;
-  z-index: 11;
+  z-index: 14; // 管理選單顯示在物件選單和場景工具列上方。
   display: block;
   flex-shrink: 0;
   pointer-events: auto;
@@ -244,17 +244,6 @@ app-banner,
   pointer-events: auto;
 }
 
-.toolbar-project-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-align: center;
-}
-
 .toolbar-btn {
   min-width: 86px;
   height: 32px;
@@ -322,28 +311,12 @@ app-banner,
   overflow: auto;
 }
 
-.panel-header {
-  margin-bottom: 8px;
-}
-
 .panel-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
   opacity: 0.94;
-}
-
-.panel-body {
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.leftsidepatal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
 }
 
 .leftsidepatal-btn {
@@ -432,9 +405,17 @@ app-banner,
 }
 
 .floating-menu {
-  position: absolute;
-  z-index: 10000;
-  min-width: 180px;
+  --menu-width: min(15rem, calc(100vw - 24px));
+  --menu-top: clamp(56px, var(--menu-y), max(56px, calc(100dvh - 22rem)));
+  position: fixed;
+  top: var(--menu-top);
+  left: clamp(12px, var(--menu-x), calc(100vw - var(--menu-width) - 12px));
+  box-sizing: border-box;
+  width: var(--menu-width);
+  max-height: calc(100dvh - var(--menu-top) - 12px);
+  display: flex;
+  flex-direction: column;
+  z-index: 13;
   overflow: hidden;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -442,6 +423,11 @@ app-banner,
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(8px);
   pointer-events: auto;
+
+  &:has(.properties-panel) { --menu-width: min(20rem, calc(100vw - 24px)); }
+
+  .menu-header { flex-shrink: 0; }
+  .menu-actions { overflow-y: auto; }
 }
 
 .menu-header {
@@ -510,8 +496,7 @@ app-banner,
 }
 
 .properties-panel {
-  min-width: 292px;
-  max-height: 520px;
+  min-height: 0;
   overflow: auto;
   background: rgba(20, 24, 36, 0.98);
 }
@@ -553,6 +538,7 @@ app-banner,
 }
 
 .property-input {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -642,13 +628,21 @@ app-banner,
     width: calc(100% - 16px);
   }
 
-  .toolbar-file-btn,
-  .toolbar-btn:not(.toolbar-btn--back):not(.toolbar-btn--primary) {
-    display: none;
+  .stage-b-project-toolbar:not(:lang(en)) {
+    .toolbar-file-btn,
+    .toolbar-btn:not(.toolbar-btn--back):not(.toolbar-btn--primary) {
+      display: none;
+    }
   }
 
   .left-panel,
   .right-panel {
     width: min(100%, 92vw);
+  }
+}
+
+@media (min-width: 801px) and (max-width: 1100px) {
+  .stage-b-project-toolbar:lang(en) {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
   }
 }

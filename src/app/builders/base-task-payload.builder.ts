@@ -7,28 +7,16 @@
 import {
   BaseTaskPayloadBuilderInput,
   BaseTaskPayload,
-  BuilderEvaluationFunc,
 } from '../models/task-payload.model';
 import type { IntelligentPanelFieldRow } from '../models/field-domain.model';
-import {
-  TASK_PAYLOAD_MOCK_DEFAULTS,
-  STORETASK_SUCCESS_TEMPLATE,
-} from '../mocks/task-payload.mock';
+import { TASK_REQUEST_DEFAULTS } from '../features/planner/project/task-payload-defaults';
 import { RisSerializerBuilder } from './ris-serializer.builder';
 import { ObstacleSerializerBuilder, type BuildingObstacleSkipRecord } from './obstacle-serializer.builder';
-import {
-  buildDefaultPathLossModelForNetwork,
-  normalizeDefaultPathLossModel,
-  normalizeProjectNetworkType,
-  primaryPathLossModelId,
-} from '../utils/default-path-loss-model.util';
+import { normalizeProjectNetworkType } from '../utils/default-path-loss-model.util';
 import { normalizePublicSolverConfig } from '../utils/solver-config.util';
-import { serializeRegionalDivisionPayloadRows } from './regional-division-payload.serializer';
-import { serializeSubfieldPayloadRows } from './subfield-payload.serializer';
 import { normalizeEvaluationFuncForApi } from './evaluation-func.serializer';
 
 export class BaseTaskPayloadBuilder {
-  private readonly DEBUG_PAYLOAD = false;
   private readonly risSerializer = new RisSerializerBuilder();
   private readonly obstacleSerializer = new ObstacleSerializerBuilder();
 
@@ -169,7 +157,7 @@ export class BaseTaskPayloadBuilder {
       rsrpRatio: applyField ? this.safeRatio(fieldSource?.rsrp?.ratio) : 0,
       rsrpThreshold: applyField
         ? Number(fieldSource?.rsrp?.threshold ?? -90)
-        : Number((input.planning as any)?.rsrpThreshold ?? (input.mockDefaults as any)?.rsrpThreshold ?? -90),
+        : Number((input.planning as any)?.rsrpThreshold ?? (input.payloadDefaults as any)?.rsrpThreshold ?? -90),
 
       isAvgThroughput: applyField ? !!fieldSource?.throughput?.enabled : false,
       throughputRatio: applyField ? this.safeRatio(fieldSource?.throughput?.ratio) : 0,
@@ -191,9 +179,8 @@ export class BaseTaskPayloadBuilder {
   build(input: BaseTaskPayloadBuilderInput): BaseTaskPayload {
     this.lastObstacleBuildingSkips = [];
     const templateBase = {
-      ...STORETASK_SUCCESS_TEMPLATE,
-      ...(TASK_PAYLOAD_MOCK_DEFAULTS || {}),
-      ...(input.mockDefaults || {}),
+      ...TASK_REQUEST_DEFAULTS,
+      ...input.payloadDefaults,
     } as any;
 
         const taskMeta = this.buildTaskMeta(input, templateBase);
@@ -208,13 +195,13 @@ export class BaseTaskPayloadBuilder {
     
         const legacyPlanningFlags = this.buildLegacyPlanningFlags(input);
     
-    const ueMeta = this.buildUeSection(input, templateBase);
+    const ueMeta = this.buildUeSection(input);
   
     const payload = this.cloneTemplate(templateBase) as BaseTaskPayload;
 
-    payload.taskid = this.asString(taskMeta.taskid, this.asString(STORETASK_SUCCESS_TEMPLATE.taskid, ''));
-    payload.sessionid = this.asString(taskMeta.sessionid, this.asString(STORETASK_SUCCESS_TEMPLATE.sessionid, ''));
-    payload.taskName = this.asString(taskMeta.taskName, this.asString(STORETASK_SUCCESS_TEMPLATE.taskName, ''));
+    payload.taskid = this.asString(taskMeta.taskid, this.asString(TASK_REQUEST_DEFAULTS.taskid, ''));
+    payload.sessionid = this.asString(taskMeta.sessionid, this.asString(TASK_REQUEST_DEFAULTS.sessionid, ''));
+    payload.taskName = this.asString(taskMeta.taskName, this.asString(TASK_REQUEST_DEFAULTS.taskName, ''));
     payload.createTime = this.asString(taskMeta.createTime, this.formatCreateTime(new Date()));
     payload.width = this.asNumber(mapMeta.width, 0);
     payload.height = this.asNumber(mapMeta.height, 0);
@@ -322,58 +309,13 @@ export class BaseTaskPayloadBuilder {
       width: this.asNumber(input.basicField.length, 0),
       height: this.asNumber(input.basicField.width, 0),
       altitude: this.asNumber(input.basicField.height, 0),
-      mapName: this.asString(defaults.mapName, this.asString(STORETASK_SUCCESS_TEMPLATE.mapName, 'test_999')),
-      mapImage: this.asString(defaults.mapImage || defaults.mapImageBase64, this.asString(STORETASK_SUCCESS_TEMPLATE.mapImage, '')),
+      mapName: this.asString(defaults.mapName, this.asString(TASK_REQUEST_DEFAULTS.mapName, 'test_999')),
       mapProtocol: this.asString(input.basicField.networkType || defaults.mapProtocol, '5G'),
       lteBand,
       wifiBand,
       geographicalNorth: this.asNumber(defaults.geographicalNorth, 0),
       resolution,
       zValue,
-    };
-  }
-
-  /**
-   * Build base station section
-   */
-  private buildBsSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
-    const existingBs = input.basicField.existingBs.map(row => ({
-      id: row.id,
-      x: row.x,
-      y: row.y,
-      z: row.z,
-      rxGain: row.rxGain || 0,
-    }));
-    const candidateBs = input.basicField.candidateBs.map(row => ({
-      id: row.id,
-      x: row.x,
-      y: row.y,
-      z: row.z
-    }));
-
-    const safeDefaultBs = existingBs.length > 0
-      ? existingBs
-      : [{ id: 'bs_1', x: 0, y: 0, z: 10, rxGain: 0 }];
-
-    const defaultBsAnt = safeDefaultBs
-      .map((bs: any) => `[${this.asNumber(bs.x, 0)},${this.asNumber(bs.y, 0)},${this.asNumber(bs.z, 10)}]`)
-      .join('|');
-
-    const fallbackBsList = this.asArray(defaults.bsList?.defaultBs, this.asArray(STORETASK_SUCCESS_TEMPLATE.bsList?.defaultBs, []));
-    return {
-      defaultBs: this.asString(defaults.defaultBs, ''),
-      candidateBs: this.asString(defaults.candidateBs, ''),
-      defaultBsAnt: defaultBsAnt || this.asString(defaults.defaultBsAnt, '[0,0,10]|'),
-      candidateBsAnt: this.asString(defaults.candidateBsAnt, ''),
-      // ===== [SIM_API_PHASE3][TEMP_BACKEND_SHAPE_MOCK] =====
-      // TODO: replace with real existingBs -> bsList mapping after API flow is stable.
-      bsList: {
-        defaultBs: fallbackBsList,
-        candidateBs,
-      },
-      bsSetting: defaults.bsSetting || STORETASK_SUCCESS_TEMPLATE.bsSetting,
-      addFixedBsNumber: this.asNumber(defaults.addFixedBsNumber, 0),
-      availableNewBsNumber: this.asNumber(defaults.availableNewBsNumber, 4),
     };
   }
 
@@ -433,7 +375,7 @@ export class BaseTaskPayloadBuilder {
   /**
    * Build UE section
    */
-  private buildUeSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
+  private buildUeSection(input: BaseTaskPayloadBuilderInput): Partial<BaseTaskPayload> {
     // Single source of truth: basicField.ueList (already normalised by EditScene before passing in)
     const rawList: any[] = Array.isArray(input.basicField.ueList) ? input.basicField.ueList : [];
 
@@ -470,110 +412,17 @@ export class BaseTaskPayloadBuilder {
    * Build obstacle section
    */
   private buildObstacleSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
-    const sourceRows = input.basicField.obstacles ?? [];
-        
     const obstacleInfo = this.obstacleSerializer.serializeObstacleInfo({
       basicRows: input.basicField.obstacles,
       // Add map-generated / OSM buildings into the same legacy obstacleInfo tuple flow.
       // Missing critical geometry fields are handled by serializer as warn + skip.
       buildingRows: (input.basicField as any).buildingRows ?? [],
-      buildingMeshes: (input.basicField as any).buildingMeshes ?? [],
+      buildingMeshes: input.basicField.buildingMeshes ?? [],
     });
-        this.lastObstacleBuildingSkips = [...this.obstacleSerializer.getLastBuildingSkips()];
-
-        return {
-      obstacleInfo: obstacleInfo || this.asString(defaults.obstacleInfo, ''),
-    };
-  }
-
-  /**
-   * Build radio planning section
-   */
-  private buildRadioPlanningSection(input: BaseTaskPayloadBuilderInput, defaults: any): Partial<BaseTaskPayload> {
-    const dynamicEvaluationFunc = this.buildEvaluationFuncFromPlanning(input, defaults);
-    const legacyPlanningFlags = this.buildLegacyPlanningFlags(input);
-    const frequencyMHzList = this.asArray(defaults.frequencyMHzList, [4850, 4850]);
-    const bandwidthMHzList = this.asArray(defaults.bandwidthMHzList, [100, 100]);
-    const scsKHzList = this.asArray(defaults.scsKHzList, [30, 30]);
-    const txPowerDbmList = this.asArray(defaults.txPowerDbmList, [24, 24]);
-    const bsNoiseFigureList = this.asArray(defaults.bsNoiseFigureList, [0, 0]);
-    const ulMcsTableList = this.asArray(defaults.ulMcsTableList, ['64QAM-table', '64QAM-table']);
-    const dlMcsTableList = this.asArray(defaults.dlMcsTableList, ['256QAM-table', '256QAM-table']);
-    const ulMimoLayerList = this.asArray(defaults.ulMimoLayerList, [1, 1]);
-    const dlMimoLayerList = this.asArray(defaults.dlMimoLayerList, [1, 1]);
-
-    if (defaults.pathLossModelId == null) {
-      console.warn('[BaseTaskPayloadBuilder][pathLossModelId][fallback]', {
-        fallbackPathLossModelId: 12,
-        reason: 'defaults.pathLossModelId is missing',
-      });
-    }
+    this.lastObstacleBuildingSkips = [...this.obstacleSerializer.getLastBuildingSkips()];
 
     return {
-      duplex: this.asString(defaults.duplex, 'tdd'),
-      frequency: this.asString(defaults.frequency, this.asString(input.radio.frequency_ghz, '4850')),
-      frequencyList: this.encodeNumberArray(frequencyMHzList),
-      bandwidth: this.asString(defaults.bandwidth, this.asString(input.radio.bandwidth_mhz, '100')),
-      bandwidthList: this.encodeNumberArray(bandwidthMHzList),
-      scs: this.asString(defaults.scs, this.asString(scsKHzList[0], '30')),
-      txPower: this.asString(defaults.txPower, this.asString(input.radio.tx_power_dbm, '24')),
-      ulMcsTable: JSON.stringify(ulMcsTableList),
-      dlMcsTable: JSON.stringify(dlMcsTableList),
-      ulMimoLayer: this.encodeNumberArray(ulMimoLayerList),
-      dlMimoLayer: this.encodeNumberArray(dlMimoLayerList),
-      bsNoiseFigure: this.encodeNumberArray(bsNoiseFigureList),
-      tddFrameRatio: this.asNumber(defaults.tddFrameRatio, 70),
-      beamId: this.asString(defaults.beamId, '[0,0,0,0]'),
-      beamMinId: this.asNumber(defaults.beamMinId, 0),
-      beamMaxId: this.asNumber(defaults.beamMaxId, 0),
-      evaluationFunc: dynamicEvaluationFunc,
-      ...legacyPlanningFlags,
-      field: this.buildFieldSection(input, defaults),
-      pathLossModelId: this.resolvePathLossModelId(input, defaults),
-      subfieldList: this.asArray(defaults.subfieldList, this.asArray(STORETASK_SUCCESS_TEMPLATE.subfieldList, [])),
-      optInfo: this.asRecord(defaults.optInfo, {}),
-      mimoNumber: this.asString(defaults.mimoNumber, '[]'),
-      guardInterval: this.asString(defaults.guardInterval, ''),
-      wifiBand: this.asString(defaults.wifiBand, ''),
-      wifiMimo: this.asString(defaults.wifiMimo, ''),
-      wifiProtocol: this.asString(defaults.wifiProtocol, ''),
-      powerMinRange: this.asNumber(defaults.powerMinRange, 10),
-      powerMaxRange: this.asNumber(defaults.powerMaxRange, 24),
-      rsrpThreshold: this.asNumber(defaults.rsrpThreshold, -95),
-      sinrThreshold: this.asNumber(defaults.sinrThreshold, 15),
-      rssiThreshold: this.asNumber(defaults.rssiThreshold, -70),
-      snrThreshold: this.asNumber(defaults.snrThreshold, 20),
-      objectiveIndex: this.asNumber(defaults.objectiveIndex, 1),
-      coverageRatio: this.asNumber(defaults.coverageRatio, 0.95),
-      sinrRatio: this.asNumber(defaults.sinrRatio, 5),
-      throughputRatio: this.asNumber(defaults.throughputRatio, 5),
-      maxConnectionNum: this.asNumber(defaults.maxConnectionNum, 75),
-      isCoverage: this.asBoolean(defaults.isCoverage, false),
-      isAverageSinr: this.asBoolean(defaults.isAverageSinr, false),
-      isAvgThroughput: this.asBoolean(defaults.isAvgThroughput, false),
-      isUeCoverage: this.asBoolean(defaults.isUeCoverage, false),
-      isUeAvgSinr: this.asBoolean(defaults.isUeAvgSinr, false),
-      isUeAvgThroughput: this.asBoolean(defaults.isUeAvgThroughput, false),
-      isUeTpByDistance: this.asBoolean(defaults.isUeTpByDistance, false),
-      isUeTpByRsrp: this.asBoolean(defaults.isUeTpByRsrp, false),
-      ueCoverageRatio: this.asNumber(defaults.ueCoverageRatio, 0.95),
-      ueAvgSinrRatio: this.asNumber(defaults.ueAvgSinrRatio, 16),
-      ueAvgThroughputRatio: this.asNumber(defaults.ueAvgThroughputRatio, 100),
-      ueTpByDistanceRatio: this.asNumber(defaults.ueTpByDistanceRatio, 100),
-      ueTpByRsrpRatio: this.asNumber(defaults.ueTpByRsrpRatio, 100),
-      ulFrequency: this.asString(defaults.ulFrequency, String(this.asNumber(frequencyMHzList[0], 4850))),
-      dlFrequency: this.asString(defaults.dlFrequency, String(this.asNumber(frequencyMHzList[1], 4850))),
-      ulBandwidth: this.asString(defaults.ulBandwidth, String(this.asNumber(bandwidthMHzList[0], 100))),
-      dlBandwidth: this.asString(defaults.dlBandwidth, String(this.asNumber(bandwidthMHzList[1], 100))),
-      ulScs: this.asString(defaults.ulScs, String(this.asNumber(scsKHzList[0], 30))),
-      dlScs: this.asString(defaults.dlScs, String(this.asNumber(scsKHzList[1], 30))),
-      mctsC: this.asNumber(defaults.mctsC, 1.2),
-      mctsMimo: this.asNumber(defaults.mctsMimo, 2),
-      mctsTemperature: this.asNumber(defaults.mctsTemperature, 300),
-      mctsTestTime: this.asNumber(defaults.mctsTestTime, 300),
-      mctsTime: this.asNumber(defaults.mctsTime, 30),
-      mctsTotalTime: this.asNumber(defaults.mctsTotalTime, 500),
-      scalingFactor: this.asNumber(defaults.scalingFactor, 1),
+      obstacleInfo: obstacleInfo || this.asString(defaults.obstacleInfo, ''),
     };
   }
 
@@ -586,49 +435,11 @@ export class BaseTaskPayloadBuilder {
   }
 
   /**
-   * Encode string array to comma-separated string
-   */
-  private encodeStringArray(values: string[]): string {
-    return values.join(',');
-  }
-
-  /**
    * Encode Vector3 points to pipe-delimited string
    * Format: "[x1,y1,z1]|[x2,y2,z2]|..."
    */
   private encodeVector3PipeList(points: Array<[number, number, number]>): string {
     return points.map(([x, y, z]) => `[${x},${y},${z}]`).join('|');
-  }
-
-  /**
-   * Encode obstacle record (placeholder for future implementation)
-   */
-  private encodeObstacleRecord(obstacles: any[]): string {
-    return '';
-  }
-
-  /**
-   * Encode obstacle pipe format
-   * Format: "[x,y,startHeight,length,width,height,angle,materialId,0,color]|..."
-   * Note: current implementation reads geometry fields from obstacle rows,
-   * but still uses fixed materialId/shape/color placeholders.
-   */
-  private encodeObstaclePipe(obstacles: any[]): string {
-        return obstacles.map(row => {
-      const record = [
-        row.x,
-        row.y,
-        row.startHeight,
-        row.length,
-        row.width,
-        row.height,
-        row.angle,
-        2201,
-        0,
-        '"#73805c"'
-      ];
-      return `[${record.join(',')}]`;
-    }).join('|');
   }
 
   /**
@@ -661,20 +472,6 @@ export class BaseTaskPayloadBuilder {
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
   }
 
-  /**
-   * Convert UL/DL ratio string to frame ratio number
-   */
-  private ulDlRatioToFrameRatio(value?: string): number {
-    if (!value) return 0.5;
-
-    const match = value.match(/(\d+):(\d+)/);
-    if (!match) return 0.5;
-
-    const ul = parseInt(match[1], 10);
-    const dl = parseInt(match[2], 10);
-    return ul / (ul + dl);
-  }
-
   private asNumber(value: unknown, fallback: number): number {
     const parsed = typeof value === 'number' ? value : Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
@@ -686,132 +483,11 @@ export class BaseTaskPayloadBuilder {
     return String(value);
   }
 
-  private asBoolean(value: unknown, fallback: boolean): boolean {
-    return typeof value === 'boolean' ? value : fallback;
-  }
-
   private asArray<T = any>(value: unknown, fallback: T[]): T[] {
     return Array.isArray(value) ? value as T[] : fallback;
   }
 
-  private asArrayOrNull<T = any>(value: unknown, fallback: T[]): T[] | null {
-    if (value === null) return null;
-    return this.asArray(value, fallback);
-  }
-
-  private asRecord(value: unknown, fallback: Record<string, any>): Record<string, any> {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      return value as Record<string, any>;
-    }
-    return fallback;
-  }
-
   private cloneTemplate<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
-  }
-
-  private buildFieldSection(input: BaseTaskPayloadBuilderInput, defaults: any): Record<string, unknown> {
-    const network = normalizeProjectNetworkType(input.basicField.networkType ?? defaults.mapProtocol);
-    const defaultPathLossModel = normalizeDefaultPathLossModel(
-      input.basicField.defaultPathLossModel ??
-        defaults?.field?.defaultPathLossModel ??
-        defaults?.defaultPathLossModel,
-      network
-    );
-
-    const baseField =
-      defaults?.field && typeof defaults.field === 'object'
-        ? { ...defaults.field }
-        : { ...(STORETASK_SUCCESS_TEMPLATE.field || {}) };
-
-    const pathLossModelId = this.resolvePathLossModelId(input, defaults);
-    const regionalRows = input.basicField.regionalDivisions ?? [];
-    const regionalDivision =
-      regionalRows.length > 0
-        ? serializeRegionalDivisionPayloadRows(regionalRows, { fallbackPathLossModelId: pathLossModelId })
-        : Array.isArray(baseField.regionalDivision)
-          ? baseField.regionalDivision
-          : [];
-
-    const subfieldRows = input.basicField.subfields ?? [];
-    const subfieldList =
-      subfieldRows.length > 0
-        ? serializeSubfieldPayloadRows(subfieldRows)
-        : Array.isArray(baseField.subfieldList)
-          ? baseField.subfieldList
-          : [];
-
-    return {
-      ...baseField,
-      defaultPathLossModel,
-      regionalDivision,
-      subfieldList,
-    };
-  }
-
-  private resolvePathLossModelId(input: BaseTaskPayloadBuilderInput, defaults: any): number {
-    const network = normalizeProjectNetworkType(input.basicField.networkType ?? defaults.mapProtocol);
-    const model = normalizeDefaultPathLossModel(
-      input.basicField.defaultPathLossModel ??
-        defaults?.field?.defaultPathLossModel ??
-        defaults?.defaultPathLossModel,
-      network
-    );
-    const primary = primaryPathLossModelId(model);
-    if (Number.isFinite(primary) && primary > 0) {
-      return primary;
-    }
-    if (defaults.pathLossModelId != null) {
-      return this.asNumber(defaults.pathLossModelId, 1);
-    }
-    return 1;
-  }
-
-  private normalizeEvaluationFunc(value: BuilderEvaluationFunc | undefined, fallbackSubfield: any[]): BuilderEvaluationFunc {
-    const source = (value || {}) as any;
-    return {
-      subfield: this.asArray(source.subfield, fallbackSubfield),
-      field: {
-        coverage: {
-          activate: this.asBoolean(source.field?.coverage?.activate, false),
-          ratio: this.asNumber(source.field?.coverage?.ratio, 0.95),
-        },
-        rsrp: {
-          activate: this.asBoolean(source.field?.rsrp?.activate, false),
-          ratio: this.asArray(source.field?.rsrp?.ratio, []),
-        },
-        sinr: {
-          activate: this.asBoolean(source.field?.sinr?.activate, false),
-          ratio: this.asArray(source.field?.sinr?.ratio, []),
-        },
-        throughput: {
-          activate: this.asBoolean(source.field?.throughput?.activate, false),
-          ratio: this.asArray(source.field?.throughput?.ratio, []),
-        },
-        subfield: this.asArray(source.field?.subfield, []),
-      },
-      ue: {
-        coverage: {
-          activate: this.asBoolean(source.ue?.coverage?.activate, false),
-          ratio: this.asNumber(source.ue?.coverage?.ratio, 0.95),
-        },
-        sinr: {
-          activate: this.asBoolean(source.ue?.sinr?.activate, false),
-          ratio: this.asArray(source.ue?.sinr?.ratio, []),
-        },
-        throughput: {
-          activate: this.asBoolean(source.ue?.throughput?.activate, false),
-          ratio: this.asArray(source.ue?.throughput?.ratio, []),
-        },
-        throughputByDistance: {
-          activate: this.asBoolean(source.ue?.throughputByDistance?.activate, false),
-          ratio: this.asArray(source.ue?.throughputByDistance?.ratio, []),
-        },
-        throughputByRsrp: {
-          activate: this.asBoolean(source.ue?.throughputByRsrp?.activate, false),
-          ratio: this.asArray(source.ue?.throughputByRsrp?.ratio, []),
-        },
-      },
-    };
   }
 }

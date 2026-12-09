@@ -10,7 +10,7 @@
     (click)="$event.stopPropagation()"
   >
     <div class="modal-header">
-      <div class="modal-title">{{ title }}</div>
+      <div class="modal-title">{{ title | translate }}</div>
       <button
         class="close-btn"
         type="button"
@@ -24,7 +24,7 @@
     <div class="modal-body">
       <form class="form-grid" [formGroup]="form">
         <div class="form-row">
-          <div class="label-cell">安裝方式</div>
+          <div class="label-cell">{{ '安裝方式' | translate }}</div>
           <div class="field-cell">
             <select
               class="select-input"
@@ -34,28 +34,28 @@
                 *ngFor="let opt of installationOptions"
                 [ngValue]="opt.value"
               >
-                {{ opt.label }}
+                {{ opt.label | translate }}
               </option>
             </select>
           </div>
         </div>
 
         <div class="form-row" *ngIf="variant === 'full'">
-          <div class="label-cell">天線角度</div>
+          <div class="label-cell">{{ '天線角度' | translate }}</div>
           <div class="field-cell">
             <label class="radio-inline">
               <input type="radio" formControlName="angleMode" value="system" />
-              系統規劃
+              {{ '系統規劃' | translate }}
             </label>
             <label class="radio-inline">
               <input type="radio" formControlName="angleMode" value="custom" />
-              自訂
+              {{ '自訂' | translate }}
             </label>
           </div>
         </div>
 
         <div class="form-row" *ngIf="variant === 'full'">
-          <div class="label-cell">發射增益</div>
+          <div class="label-cell">{{ '發射增益' | translate }}</div>
           <div class="field-cell field-cell--range">
             <input
               class="text-input text-input--sm"
@@ -69,9 +69,9 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">取消</button>
+      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
       <button class="primary-btn" type="button" (click)="onConfirm()">
-        確定
+        {{ '確定' | translate }}
       </button>
     </div>
   </div>

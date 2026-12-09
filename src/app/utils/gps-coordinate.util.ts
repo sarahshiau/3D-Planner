@@ -25,6 +25,20 @@ export type GpsPosition = {
   alt: number;
 };
 
+export function gpsAnchorFromSettings(settings: {
+  gpsOriginLat: number | null;
+  gpsOriginLon: number | null;
+  gpsOriginAlt: number | null;
+}): GpsAnchor | null {
+  const { gpsOriginLat, gpsOriginLon, gpsOriginAlt } = settings;
+  if (gpsOriginLat == null || gpsOriginLon == null) return null;
+  const originLat = Number(gpsOriginLat);
+  const originLon = Number(gpsOriginLon);
+  const originAlt = Number(gpsOriginAlt);
+  if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) return null;
+  return { originLat, originLon, originAlt: Number.isFinite(originAlt) ? originAlt : 0 };
+}
+
 function lonToMercX(lonDeg: number): number {
   return EARTH_RADIUS_M * ((lonDeg * Math.PI) / 180);
 }
@@ -42,6 +56,16 @@ function latToMercY(latDeg: number): number {
 function mercYToLat(mercY: number): number {
   const latRad = 2 * Math.atan(Math.exp(mercY / EARTH_RADIUS_M)) - Math.PI / 2;
   return (latRad * 180) / Math.PI;
+}
+
+export function measureGpsBounds(bounds: { south: number; west: number; north: number; east: number }): {
+  widthM: number;
+  heightM: number;
+} {
+  return {
+    widthM: Math.abs(lonToMercX(bounds.east) - lonToMercX(bounds.west)),
+    heightM: Math.abs(latToMercY(bounds.north) - latToMercY(bounds.south)),
+  };
 }
 
 /** 由場域中心與東西／南北尺寸反推相對座標原點（西南角）。 */

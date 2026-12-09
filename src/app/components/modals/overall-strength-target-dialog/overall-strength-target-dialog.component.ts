@@ -27,7 +27,7 @@ export class OverallStrengthTargetDialogComponent {
   title = '整體場域訊號強度目標函數設定';
   opOptions: Op[] = ['>=', '<='];
 
-  rows = new FormArray<FormGroup>([]);
+  rows = new FormArray<ReturnType<OverallStrengthTargetDialogComponent['createRow']>>([]);
 
   constructor() {
     if (this.data?.title) {
@@ -42,7 +42,7 @@ export class OverallStrengthTargetDialogComponent {
     initRows.forEach(r => this.rows.push(this.createRow(r)));
   }
 
-  private createRow(r?: Partial<OverallStrengthRow>): FormGroup {
+  private createRow(r?: Partial<OverallStrengthRow>) {
     return new FormGroup({
       areaPct: new FormControl<number>(r?.areaPct ?? 95, { nonNullable: true }),
       op: new FormControl<Op>(r?.op === '<=' ? '<=' : '>=', { nonNullable: true }),

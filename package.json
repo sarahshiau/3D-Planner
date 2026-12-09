@@ -5,7 +5,14 @@
   "scripts": {
     "start": "ng serve --port 4200 --proxy-config proxy.conf.json",
     "build": "ng build",
-    "watch": "ng build --watch --configuration development"
+    "watch": "ng build --watch --configuration development",
+    "typecheck": "node scripts/check-quality.cjs typecheck",
+    "lint": "node scripts/check-quality.cjs lint",
+    "format": "node scripts/check-quality.cjs format",
+    "format:check": "node scripts/check-quality.cjs format:check",
+    "test": "node scripts/check-quality.cjs test",
+    "test:browser": "node scripts/check-quality.cjs test:browser",
+    "check": "node scripts/check-quality.cjs"
   },
   "dependencies": {
     "@angular/animations": "^17.3.10",
@@ -35,8 +42,7 @@
     "leaflet-draw": "^1.0.4",
     "ngx-echarts": "^17.2.0",
     "osmbuildings": "^0.2.0-b",
-    "osmtogeojson": "^3.0.0-beta.5",
-    "plotly.js-dist-min": "^3.3.1",
+    "plotly.js": "3.7.0",
     "primeflex": "^3.3.1",
     "rxjs": "~7.8.0",
     "tslib": "^2.6.2",
@@ -52,7 +58,12 @@
     "@types/earcut": "^3.0.0",
     "@types/leaflet": "^1.9.21",
     "@types/leaflet-draw": "^1.0.13",
-    "@types/plotly.js-dist-min": "^2.3.4",
+    "@types/plotly.js": "^3.0.13",
+    "@typescript-eslint/parser": "8.74.0",
+    "esbuild": "0.20.1",
+    "eslint": "10.16.0",
+    "playwright": "1.58.2",
+    "prettier": "3.7.4",
     "typescript": "5.3.3"
   }
 }

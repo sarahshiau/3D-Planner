@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import * as XLSX from 'xlsx';
+import type { WorkSheet } from 'xlsx';
 import { PatternSheet, PatternMeta, HorizontalPattern, VerticalPattern } from './antenna-pattern.types';
 
 /**
@@ -28,10 +28,6 @@ export class AntennaPatternXlsxService {
    * @throws Error if file cannot be loaded or data is invalid
    */
   async loadDefaultTemplate(): Promise<PatternSheet> {
-    const arrayBuffer = await firstValueFrom(
-        this.http.get(this.TEMPLATE_URL, { responseType: 'arraybuffer' })
-    );
-
     try {
       // Load XLSX file as ArrayBuffer
       const arrayBuffer = await firstValueFrom(
@@ -39,6 +35,7 @@ export class AntennaPatternXlsxService {
       );
 
       // Parse workbook
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(arrayBuffer, { type: 'array' });
 
       // Get first sheet (MVP: assume single sheet)
@@ -53,7 +50,8 @@ export class AntennaPatternXlsxService {
       }
 
       // Parse the sheet
-      return this.parsePatternSheet(sheet, sheetName);
+      const rows = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, blankrows: false });
+      return this.parsePatternSheet(sheet, sheetName, rows);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to load antenna pattern template: ${message}`);
@@ -77,10 +75,7 @@ export class AntennaPatternXlsxService {
    * @returns PatternSheet Parsed pattern data
    * @throws Error if data is invalid or insufficient
    */
-  private parsePatternSheet(sheet: XLSX.WorkSheet, sheetName: string): PatternSheet {
-    // Convert sheet to 2D array for easier searching
-    const rows: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false });
-
+  private parsePatternSheet(sheet: WorkSheet, sheetName: string, rows: any[][]): PatternSheet {
     // Parse metadata from A1, A2, A3
     const meta = this.parseMetadata(sheet, sheetName);
 
@@ -164,7 +159,7 @@ export class AntennaPatternXlsxService {
    * - A2: Frequency (MHz)
    * - A3: Main gain (dBi)
    */
-  private parseMetadata(sheet: XLSX.WorkSheet, sheetName: string): PatternMeta {
+  private parseMetadata(sheet: WorkSheet, sheetName: string): PatternMeta {
     const meta: PatternMeta = { sheetName };
 
     try {

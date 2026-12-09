@@ -8,7 +8,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 import type { TaskOutputPayload } from '../models/store-task-v2.model';
 
@@ -30,10 +29,7 @@ export class ResultApiService {
    */
   getProgress(taskId: string, sessionId: string): Observable<SimulationProgressResponse> {
     const url = this.buildProgressUrl(taskId, sessionId);
-        return this.http.get<SimulationProgressResponse>(url).pipe(
-      tap((resp) => {
-              })
-    );
+    return this.http.get<SimulationProgressResponse>(url);
   }
 
   /**
@@ -42,11 +38,7 @@ export class ResultApiService {
   getCompleteCalcResult(taskId: string, sessionId: string): Observable<TaskOutputPayload> {
     const url = this.buildCompleteCalcResultUrl(taskId, sessionId);
 
-    
-    return this.http.get<TaskOutputPayload>(url).pipe(
-      tap((resp: TaskOutputPayload) => {
-              })
-    );
+    return this.http.get<TaskOutputPayload>(url);
   }
 
   /**
@@ -55,11 +47,7 @@ export class ResultApiService {
   getHeatmap(taskId: string, sessionId: string): Observable<any> {
     const url = this.buildHeatmapUrl(taskId, sessionId);
 
-    
-    return this.http.get<any>(url).pipe(
-      tap((resp: any) => {
-              })
-    );
+    return this.http.get<any>(url);
   }
 
   private buildProgressUrl(taskId: string, sessionId: string): string {

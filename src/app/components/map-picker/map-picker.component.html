@@ -1,31 +1,32 @@
+<app-leaflet-styles />
 <div class="picker-root">
   <div class="picker-header">
-    <button class="secondary" (click)="onCancel()">上一步</button>
-    <div class="picker-title">{{ stepTitle }}</div>
-    <button class="secondary" (click)="onCancel()">關閉</button>
+    <button class="secondary" (click)="onCancel()">{{ '上一步' | translate }}</button>
+    <div class="picker-title">{{ stepTitle | translate }}</div>
+    <button class="secondary" (click)="onCancel()">{{ '關閉' | translate }}</button>
   </div>
   
   <div class="picker-body">
     <div class="picker-grid">
       <!-- 左：2D / BBox -->
       <div class="picker-pane">
-        <div class="pane-title">地圖範圍選取</div>
+        <div class="pane-title">{{ '地圖範圍選取' | translate }}</div>
 
         <!-- Top tools -->
         <div class="map-tools" (click)="$event.stopPropagation()">
           <!-- 1) Nominatim search -->
-          <span class="bbox-label">地點關鍵字</span>
+          <span class="bbox-label">{{ '地點關鍵字' | translate }}</span>
           <form class="tool-row" (submit)="onSearchSubmit($event)">
             <input
             class="tool-input"
             type="text"
             [(ngModel)]="searchQuery"
             name="searchQuery"
-            placeholder="搜尋地址/地標（Nominatim）例如：工業技術研究院、Kaohsiung..."
+            [placeholder]="'搜尋地址/地標（Nominatim）例如：工業技術研究院、Kaohsiung...' | translate"
             autocomplete="off"
             />
-            <button class="tool-btn" type="submit" [disabled]="isSearching || !searchQuery?.trim()">
-              搜尋
+            <button class="tool-btn" type="submit" [disabled]="isSearching || !searchQuery.trim()">
+              {{ '搜尋' | translate }}
             </button>
           </form>
           
@@ -42,10 +43,10 @@
             </button>
           </div>
 
-          <div class="tool-hint" *ngIf="searchError">{{ searchError }}</div>
+          <div class="tool-hint" *ngIf="searchError">{{ searchError | translate }}</div>
 
           <!-- 2) Lat/Lng -->
-          <span class="bbox-label">地點經緯度</span>
+          <span class="bbox-label">{{ '地點經緯度' | translate }}</span>
           <div class="tool-row tool-row-bbox">
             <div class="bbox-field">
               <span class="bbox-label">South</span>
@@ -97,7 +98,7 @@
               
               
             <button class="tool-btn" type="button" (click)="goToBBox()">
-              定位並框選
+              {{ '定位並框選' | translate }}
             </button>
           </div>
           <!-- <div class="tool-row tool-row-bbox-size">
@@ -127,7 +128,7 @@
               套用尺寸
             </button>
           </div> -->
-          <div class="search-hint">預設定位為「工業技術研究院」</div>
+          <div class="search-hint">{{ '預設定位為「工業技術研究院」' | translate }}</div>
         </div>
 
         <!-- Leaflet map -->
@@ -143,7 +144,7 @@
             (click)="onCancelPreview()"
             [disabled]="!canCancelPreview"
           >
-            取消預覽
+            {{ '取消預覽' | translate }}
           </button>
           <!-- [PreviewFlow v1 disable] -->
           <button
@@ -152,34 +153,34 @@
             (click)="onConfirmPreview()"
             [disabled]="!canConfirmPreview"
           >
-            預覽確認
+            {{ '預覽確認' | translate }}
           </button>
         </div>
 
         <div class="pane-hint">
-          操作：點左側地圖工具列的「矩形」按鈕後，在地圖上拖曳框選範圍，確認範圍後再進入下一步預覽。
+          {{ '操作：點左側地圖工具列的「矩形」按鈕後，在地圖上拖曳框選範圍，確認範圍後再進入下一步預覽。' | translate }}
         </div>
       </div>
 
       <!-- 右：3D 預覽 -->
       <div class="picker-pane right-pane">
-        <div class="pane-title">3D 預覽</div>
+        <div class="pane-title">{{ '3D 預覽' | translate }}</div>
 
         <div class="preview-stage-container">
           <canvas #previewCanvas class="preview-canvas" [class.is-hidden]="previewStatus !== 'success'"></canvas>
 
           <div class="preview-overlay" *ngIf="previewStatus === 'idle'">
-            <div class="overlay-text">等待建立預覽...</div>
+            <div class="overlay-text">{{ '等待建立預覽...' | translate }}</div>
           </div>
 
           <div class="preview-overlay" *ngIf="previewStatus === 'generating'">
             <div class="spinner" aria-hidden="true"></div>
-            <div class="overlay-text">地圖載入中...</div>
+            <div class="overlay-text">{{ '地圖載入中...' | translate }}</div>
           </div>
 
           <div class="preview-overlay error" *ngIf="previewStatus === 'error'">
-            <div class="overlay-text">{{ previewError }}</div>
-            <button class="secondary" type="button" (click)="onRetry()">再試一次</button>
+            <div class="overlay-text">{{ previewError | translate }}</div>
+            <button class="secondary" type="button" (click)="onRetry()">{{ '再試一次' | translate }}</button>
           </div>
         </div>
       </div>
@@ -188,8 +189,8 @@
 
   <div class="picker-footer">
     <div class="footer-actions">
-      <button type="button" class="secondary" (click)="onCancel()">上一步</button>
-      <button type="button" class="primary" [disabled]="!canConfirmMap" (click)="onConfirm()">確認並建立</button>
+      <button type="button" class="secondary" (click)="onCancel()">{{ '上一步' | translate }}</button>
+      <button type="button" class="primary" [disabled]="!canConfirmMap" (click)="onConfirm()">{{ '確認並建立' | translate }}</button>
     </div>
   </div>
 </div>

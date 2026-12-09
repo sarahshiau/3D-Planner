@@ -1,0 +1,323 @@
+@use '../../../../../styles/form-controls' as fc;
+
+.cdk-overlay-pane.dt-mat-dialog-panel {
+  max-width: calc(100vw - 32px) !important;
+}
+
+.dt-mat-dialog-panel .mat-mdc-dialog-container,
+.dt-mat-dialog-panel .mat-mdc-dialog-surface,
+.dt-mat-dialog-panel .mdc-dialog__surface {
+  --mdc-dialog-container-color: transparent;
+  --mdc-dialog-container-shadow: none;
+
+  padding: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.dt-mat-dialog-panel .mdc-dialog__container {
+  height: auto !important;
+}
+
+.dt-mat-dialog-panel .mat-mdc-dialog-surface,
+.dt-mat-dialog-panel .mdc-dialog__surface {
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+  max-height: calc(100vh - 48px) !important;
+  overflow: hidden !important;
+}
+
+// Projected fields keep their own column layouts regardless of the order dialogs open.
+:where(.dt-mat-dialog-panel) {
+  .mat-mdc-dialog-component-host {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    max-height: calc(100vh - 48px);
+
+    --dlg-accent: #5ee6c8;
+    --dlg-accent-soft: rgba(94, 230, 200, 0.14);
+    --dlg-accent-ring: rgba(94, 230, 200, 0.32);
+    --dlg-divider: rgba(255, 255, 255, 0.07);
+    --dlg-field-bg: rgba(0, 0, 0, 0.3);
+    --dlg-field-border: rgba(255, 255, 255, 0.14);
+    --dlg-field-border-hover: rgba(255, 255, 255, 0.26);
+    --dlg-text: rgba(255, 255, 255, 0.94);
+    --dlg-text-muted: rgba(255, 255, 255, 0.6);
+    --dlg-danger: #ff8a8a;
+    --dlg-field-h: 36px;
+  }
+
+  /* ------------- Card ------------- */
+  /* 底色與框線由 theme-shared.scss 的全站彈窗玻璃樣式提供 */
+  .dt-modal-card {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    max-height: calc(100vh - 48px);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+
+    color: var(--dlg-text);
+    font-size: 13px;
+  }
+
+  /* ------------- Header ------------- */
+  .dt-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px 14px 20px;
+    border-bottom: 1px solid var(--dlg-divider);
+  }
+
+  .dt-modal-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+
+    &::before {
+      content: '';
+      flex: 0 0 auto;
+      width: 4px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--dlg-accent);
+    }
+  }
+
+  .dt-close-btn {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--dlg-text-muted);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+  }
+
+  /* ------------- Body ------------- */
+  .dt-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 20px 12px;
+  }
+
+  /* ------------- Footer ------------- */
+  .dt-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--dlg-divider);
+  }
+
+  /* ------------- Toolbar ------------- */
+  .dt-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 0 12px;
+  }
+
+  /* ------------- Buttons（與管理彈窗一致） ------------- */
+  .dt-btn {
+    @include fc.btn-outline;
+    min-width: 72px;
+  }
+
+  .dt-btn-primary {
+    @include fc.btn-primary($with-base: false);
+  }
+
+  .dt-btn-danger {
+    @include fc.btn-danger($with-base: false);
+  }
+
+  .dt-modal-footer .dt-btn {
+    min-width: 80px;
+  }
+
+  /* ------------- Inputs / Selects ------------- */
+  .dt-input {
+    @include fc.field;
+    @include fc.no-spin;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .dt-select {
+    @include fc.select;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* ------------- Grid layout for "rows" dialogs ------------- */
+  .dt-grid-head,
+  .dt-grid-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(88px, 0.7fr) minmax(0, 1fr) 76px;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* theme-shared.scss 以 [class*='row'] !important 強制底色，這裡需同樣用 !important 才蓋得過 */
+  .dt-grid-head {
+    padding: 0 12px 8px;
+    margin-bottom: 8px;
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--dlg-divider) !important;
+    color: var(--dlg-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .dt-grid-head > div {
+    min-width: 0;
+    line-height: 1.35;
+  }
+
+  .dt-grid-row {
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03) !important;
+    border: 1px solid var(--dlg-divider) !important;
+    transition: border-color 0.15s ease;
+
+    &:hover {
+      border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+  }
+
+  .dt-grid-row > :last-child {
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .dt-grid-field {
+    display: grid;
+    min-width: 0;
+  }
+
+  .dt-field-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .dt-empty {
+    padding: 28px 12px;
+    text-align: center;
+    color: var(--dlg-text-muted);
+  }
+
+  /* ------------- Single field line ------------- */
+  .dt-field-line {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 4px 0 8px;
+  }
+
+  .dt-field-label {
+    min-width: 130px;
+    color: var(--dlg-text-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .dt-field-line .dt-input {
+    flex: 1 1 180px;
+    width: auto;
+    max-width: 220px;
+  }
+
+  /* ------------- Unit beside input ------------- */
+  .value-with-unit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+
+    .dt-input {
+      flex: 1 1 auto;
+      width: auto;
+    }
+  }
+
+  .unit {
+    flex: 0 0 auto;
+    min-width: 28px;
+    color: var(--dlg-text-muted);
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 600px) {
+  .dt-mat-dialog-panel:lang(en) {
+    .dt-grid-head:not(.area-list-head) { display: none; }
+
+    .dt-grid-row:has(.dt-grid-field) {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+      align-items: end;
+
+      > .dt-btn { width: auto; justify-self: end; }
+    }
+
+    .dt-grid-field { gap: 4px; }
+
+    .dt-field-caption {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--dlg-text-muted);
+    }
+
+    .area-list-head, .area-list-row {
+      grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 4.5rem));
+      gap: 6px;
+
+      > * { min-width: 0; overflow-wrap: anywhere; }
+    }
+
+    .dt-field-line { flex-wrap: wrap; }
+  }
+}
