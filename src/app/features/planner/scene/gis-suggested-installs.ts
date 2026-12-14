@@ -11,6 +11,7 @@ import {
 import type { FieldDomainState, SuggestedInstallPick } from '../../../models/field-domain.model';
 import type { ResultHeatmapData } from '../result/result-heatmap-data';
 import type { GpsAnchor } from '../../../utils/gps-coordinate.util';
+import { readRisInstallationAngles } from '../../../utils/api-coordinate.util';
 import type { ResultProtocolKey } from '../../../utils/result-payload.util';
 import { readCandidatePoolRows } from '../project/gis-project-history';
 import { readGisResultPoint } from '../result/gis-result-point';
@@ -26,6 +27,14 @@ interface SuggestedInstallSelection {
   gpsAnchor: GpsAnchor | null;
   showBs: boolean;
   showRis: boolean;
+}
+
+function stationAntennas(stations: { txPower?: number; antenna?: { candidateId?: number }[] }[]) {
+  return stations.flatMap((station) =>
+    Array.isArray(station?.antenna)
+      ? station.antenna.map((antenna) => ({ ...antenna, txPower: station.txPower }))
+      : [],
+  );
 }
 
 export class GisSuggestedInstalls {
@@ -54,8 +63,19 @@ export class GisSuggestedInstalls {
     const out = selection.output;
     const isWifi = selection.protocol === 'Wi-Fi';
     const bs = isWifi ? (out?.chosenApList ?? out?.chosenBsList) : out?.chosenBsList;
-    const chosenBs = readCandidatePoolRows(isWifi ? (bs?.candidateAp ?? bs?.candidateBs) : bs?.candidateBs);
-    const chosenRis = readCandidatePoolRows(out?.chosenRisList?.candidateRis);
+    const plannedBs = isWifi ? bs?.plannedAp : bs?.plannedBs;
+    const plannedAntennas = Array.isArray(plannedBs)
+      ? stationAntennas(plannedBs)
+      : readCandidatePoolRows(isWifi ? (bs?.candidateAp ?? bs?.candidateBs) : bs?.candidateBs);
+    const chosenBs =
+      !isWifi && Array.isArray(bs?.defaultBs)
+        ? plannedAntennas.concat(
+            stationAntennas(bs.defaultBs).filter((antenna) => antenna.candidateId != null),
+          )
+        : plannedAntennas;
+    const chosenRis = readCandidatePoolRows(
+      out?.chosenRisList?.plannedRis ?? out?.chosenRisList?.candidateRis,
+    );
     const picks: SuggestedInstallPick[] = [];
 
     for (const category of ['candidateBs', 'candidateRis'] as const) {
@@ -70,10 +90,12 @@ export class GisSuggestedInstalls {
         const row = rows.find(
           (candidate) =>
             !used.has(candidate.id) &&
-            (item?.fieldRowId === candidate.id ||
-              (point &&
-                Math.hypot(candidate.x - point.x, candidate.y - point.y, candidate.z - (point.z ?? 0)) <
-                  0.1)),
+            (item?.candidateId != null
+              ? item.candidateId === (candidate.candidateId ?? candidate.seq)
+              : item?.fieldRowId === candidate.id ||
+                (point &&
+                  Math.hypot(candidate.x - point.x, candidate.y - point.y, candidate.z - (point.z ?? 0)) <
+                    0.1)),
         );
         const entry = row && entries.find((candidate) => candidate.rowId === row.id);
         if (!entry) continue;
@@ -86,10 +108,9 @@ export class GisSuggestedInstalls {
           txPowerDbm: category === 'candidateBs' && Number.isFinite(power) ? power : null,
           ...(category === 'candidateRis'
             ? {
-                risName: String(item?.risName ?? item?.risId ?? item?.risID ?? ''),
+                risName: String(item?.risName ?? item?.modelId ?? item?.risId ?? item?.risID ?? ''),
                 profileName: String(item?.profileName ?? item?.profileId ?? item?.profileID ?? ''),
-                insHorizontal: Number(item?.insHorizontal ?? item?.installHorizontalAngle ?? 0),
-                insVertical: Number(item?.insVertical ?? item?.installVerticalAngle ?? 0),
+                ...readRisInstallationAngles(item),
               }
             : {}),
         };

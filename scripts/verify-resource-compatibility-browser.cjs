@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const X = require('xlsx');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const dist = path.resolve(__dirname, '../dist/digital-twin-ui');
+const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const assets = path.resolve(__dirname, '../src/assets');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jpX8AAAAASUVORK5CYII=', 'base64');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -48,7 +48,6 @@ async function verifyTopbar(page) {
   assert.equal(await bar.count(), 1, 'the route should have exactly one top bar');
   await bar.getByText(/fixture-user/).waitFor();
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--mat-ripple-color').trim());
-  await bar.locator('button.mat-mdc-icon-button mat-icon.mat-icon').first().waitFor();
   await bar.getByRole('button', { name: 'menu', exact: true }).click();
   const panel = bar.locator('app-topbar-panel');
   for (const [label, selector, endpoint] of [

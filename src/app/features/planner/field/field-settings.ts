@@ -1,5 +1,7 @@
 import type { DefaultPathLossModel, ProjectNetworkType } from '../../../utils/default-path-loss-model.util';
 import type { PublicSolverConfig } from '../../../utils/solver-config.util';
+import type { ApiCoordinateSystem } from '../../../utils/api-coordinate.util';
+import type { TaskSlices } from '../../../utils/task-input-compatibility';
 
 export interface FieldSettings {
   projectName: string;
@@ -8,6 +10,9 @@ export interface FieldSettings {
   band: string;
   wifiBand: string;
   fieldMapSource: 'gis' | 'glb';
+  coordinateSystem?: ApiCoordinateSystem;
+  floorInfo?: Record<string, unknown>[];
+  slice?: TaskSlices;
   length: number;
   width: number;
   height: number;

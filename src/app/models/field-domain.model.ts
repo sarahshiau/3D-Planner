@@ -171,6 +171,7 @@ export interface ExistingBsFieldRow extends FieldRowBase {
 
   /** 歷史 AP 在編輯前保留完整天線及安裝設定，供專案儲存。 */
   restoredAp?: Record<string, unknown>;
+  restoredAntennas?: Record<string, unknown>[];
   /** Wi-Fi AP 專用參數 */
   wifiProtocol?: string;
   wifiBandwidth?: number;
@@ -201,6 +202,7 @@ export interface ExistingBsFieldRow extends FieldRowBase {
 }
 
 export interface IntelligentPanelFieldRow extends FieldRowBase {
+  entityId?: number;
   category: 'intelligentPanel';
   x: number;
   y: number;
@@ -222,6 +224,7 @@ export interface IntelligentPanelFieldRow extends FieldRowBase {
 }
 
 export interface CandidateBsFieldRow extends FieldRowBase {
+  candidateId?: number;
   category: 'candidateBs';
   x: number;
   y: number;
@@ -232,7 +235,8 @@ export interface CandidateBsFieldRow extends FieldRowBase {
   installation?: string;
 }
 
-export interface CandidateRisFieldRow extends FieldRowBase {
+export interface CandidateRisFieldRow extends Omit<IntelligentPanelFieldRow, 'category'> {
+  candidateId?: number;
   category: 'candidateRis';
   x: number;
   y: number;
@@ -248,6 +252,7 @@ export interface CandidateRisFieldRow extends FieldRowBase {
 }
 
 export interface UeFieldRow extends FieldRowBase {
+  entityId?: number;
   category: 'ue';
   x: number;
   y: number;
@@ -292,7 +297,8 @@ export interface RegionalDivisionFieldRow {
   regionID: number;
   name?: string;
   color: string;
-  shapeType: FieldPlanarShapeType;
+  shapeType: FieldPlanarShapeType | 'triangle' | 'circle' | 'trapezoid';
+  floorId?: number;
   vertices: FieldPlanarVertex[];
   rotateAngle: number;
   rotateCenter: FieldPlanarVertex;

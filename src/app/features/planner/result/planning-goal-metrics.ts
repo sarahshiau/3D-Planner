@@ -46,6 +46,9 @@ export function fromSubmittedMetric(scope: Scope, metric: Metric, value: unknown
   const node = record(value);
   if (node['activate'] !== true) return [];
   if (metric === 'coverage') return [{ metric, target: ratioMetric(node) ?? ratio(rows(node['ratio'])[0]) }];
+  if (metric === 'latency' && node['expectedDelay'] != null) {
+    return [{ metric, target: ratio(node['ratio']), threshold: threshold(node['expectedDelay'], '<=') }];
+  }
   const list = Array.isArray(node['ratio']) ? node['ratio'] : [node['ratio']];
   return list.flatMap((entry) => {
     const row = record(entry);
@@ -98,7 +101,8 @@ function readRatioAt(node: unknown, index: number, direction?: Direction): numbe
       ? (raw ?? (typeof node === 'object' ? node : undefined))
       : undefined;
   if (!direction) return ratioMetric(row);
-  return ratioMetric(record(row)[direction + 'Value']);
+  const data = record(row);
+  return ratioMetric(data[direction === 'DL' ? 'dlThroughput' : 'ulThroughput'] ?? data[direction + 'Value']);
 }
 
 function readEvaluatedGoal(
@@ -109,6 +113,7 @@ function readEvaluatedGoal(
 ): number | null {
   const actual = record(value);
   const actualRows = rows(actual['ratio']);
+  if (goal.metric === 'latency' && typeof actual['ratio'] === 'number') return ratio(actual['ratio']);
   const direction = goal.threshold?.direction;
   if (!goal.threshold) return ratioMetric(value);
   const returnedIndex = actualRows.findIndex((entry) => {
@@ -155,6 +160,7 @@ export function wholeActual(
   const metric = goal.metric;
   const evaluated = record(record(output['evaluationResult'])[scope]);
   const legacy = scope === 'field' ? output : record(output['ue']);
+  if (Object.prototype.hasOwnProperty.call(evaluated, metric) && evaluated[metric] === null) return null;
   const value = evaluated[metric] ?? legacy[metric];
   const actual = readEvaluatedGoal(goal, value, submitted[metric], index);
   if (actual !== null) return actual;
@@ -185,14 +191,27 @@ export function areaActual(goal: AreaGoal, row: unknown): number | null {
       return ratioMetric(record(stat['coverage'])['ratio'] ?? avg['coverage'] ?? avg['coverageRatio']);
     case 'sinr':
       return asFiniteNumber(
-        avg['signalQualityAvg'] ?? avg['averageSinr'] ?? avg['avgSinr'] ?? avg['averageSnr'],
+        record(stat['signalQuality'])['avg'] ??
+          avg['signalQualityAvg'] ??
+          avg['averageSinr'] ??
+          avg['avgSinr'] ??
+          avg['averageSnr'],
       );
     case 'rsrp':
       return asFiniteNumber(
-        avg['signalStrengthAvg'] ?? avg['averageRsrp'] ?? avg['rsrpAvg'] ?? avg['averageRssi'],
+        record(stat['signalStrength'])['avg'] ??
+          avg['signalStrengthAvg'] ??
+          avg['averageRsrp'] ??
+          avg['rsrpAvg'] ??
+          avg['averageRssi'],
       );
     case 'throughput':
-      return asFiniteNumber(avg['averageThroughput'] ?? avg['throughputAvg'] ?? avg['avgThroughput']);
+      return asFiniteNumber(
+        record(record(stat['throughput'])['avg'])['dlThroughput'] ??
+          avg['averageThroughput'] ??
+          avg['throughputAvg'] ??
+          avg['avgThroughput'],
+      );
     default:
       return null;
   }

@@ -11,6 +11,8 @@ import {
   toStoreTaskMapProtocol,
 } from '../utils/default-path-loss-model.util';
 import { normalizePublicSolverConfig } from '../utils/solver-config.util';
+import { validateComputeRegionShapes } from '../utils/regional-division-shape.util';
+import { prepareComputeMap, readTaskSlices, validateTaskEntityIds } from '../utils/task-input-compatibility';
 import type {
   SimulationRequestOptions,
   StoreTaskAction,
@@ -25,6 +27,9 @@ import {
   ApiCoordinateContext,
   buildPublicMapRecord,
   resolveApiCoordinateContext,
+  readRelativePoint2D,
+  readRelativeMeters,
+  readRisInstallationAngles,
 } from '../utils/api-coordinate.util';
 
 export type { SimulationRequestOptions, StoreTaskAction, StoreTaskRequestOptions, TaskInputPayload };
@@ -125,18 +130,17 @@ type LegacyShape = {
   rotateCenter: [number, number];
 };
 
-function normalizeShape(raw: unknown): LegacyShape {
+function normalizeShape(raw: unknown, ctx?: ApiCoordinateContext): LegacyShape {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const idRaw = source['id'] ?? source['ID'];
   const id = Number(idRaw);
   const verticesRaw = Array.isArray(source['vertices']) ? source['vertices'] : [];
-  const vertices = verticesRaw
-    .filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2)
-    .map((p) => [Number(p[0] ?? 0), Number(p[1] ?? 0)] as [number, number]);
-  const rotateCenterRaw = source['rotateCenter'];
-  const rotateCenter: [number, number] = Array.isArray(rotateCenterRaw) && rotateCenterRaw.length >= 2
-    ? [Number(rotateCenterRaw[0] ?? 0), Number(rotateCenterRaw[1] ?? 0)]
-    : [0, 0];
+  const point = (value: unknown): [number, number] | null => {
+    const p = readRelativePoint2D(value, ctx?.anchor ?? null);
+    return p ? [p.x, p.y] : null;
+  };
+  const vertices = verticesRaw.map(point).filter((p): p is [number, number] => p !== null);
+  const rotateCenter: [number, number] = point(source['rotateCenter']) ?? [0, 0];
 
   return {
     id: Number.isFinite(id) ? id : 0,
@@ -147,7 +151,7 @@ function normalizeShape(raw: unknown): LegacyShape {
   };
 }
 
-export function normalizeRegionalDivisionItem(raw: unknown): TaskInputRegionalDivision | null {
+export function normalizeRegionalDivisionItem(raw: unknown, ctx?: ApiCoordinateContext): TaskInputRegionalDivision | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
   const regionId = Number(item['regionId'] ?? item['regionID']);
@@ -167,7 +171,7 @@ export function normalizeRegionalDivisionItem(raw: unknown): TaskInputRegionalDi
     floorId: Number.isFinite(floorId) ? floorId : 1,
     color: String(item['color'] ?? ''),
     pathLossModel: { id: modelId },
-    shape: normalizeShape(item['shape']),
+    shape: normalizeShape(item['shape'], ctx),
   };
 }
 
@@ -184,33 +188,34 @@ export function normalizeSubfieldItem(raw: unknown): TaskInputSubfield | null {
   };
 }
 
-export function normalizeRisItem(raw: unknown): TaskInputRisItem | null {
+export function normalizeRisItem(raw: unknown, ctx?: ApiCoordinateContext): TaskInputRisItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
-  const risId = Number(item['risId'] ?? item['risID']);
+  const risId = Number(item['modelId'] ?? item['risId'] ?? item['risID']);
   const profileId = Number(item['profileId'] ?? item['profileID']);
   if (!Number.isFinite(risId) || risId <= 0 || !Number.isFinite(profileId) || profileId <= 0) {
     return null;
   }
 
   const loc = item['location'];
-  const [x, y, z] = readLegacyPosition(loc ?? item['position']);
+  const point = readRelativeMeters(loc ?? item['position'], ctx?.anchor ?? null);
+  const [x, y, z] = point ? [point.x, point.y, point.z] : readLegacyPosition(loc ?? item['position']);
 
   const floorId = Number(item['floorId'] ?? 1);
   return {
     risId,
+    ...(item['id'] != null && { id: Number(item['id']) }),
     floorId: Number.isFinite(floorId) ? floorId : 1,
     position: [x, y, z],
     profileId,
-    insHorizontal: Number(item['insHorizontal'] ?? 0),
-    insVertical: Number(item['insVertical'] ?? 0),
+    ...readRisInstallationAngles(item),
   };
 }
 
-function normalizeRegionalDivisionList(raw: unknown): TaskInputRegionalDivision[] {
+function normalizeRegionalDivisionList(raw: unknown, ctx: ApiCoordinateContext): TaskInputRegionalDivision[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((item) => normalizeRegionalDivisionItem(item))
+    .map((item) => normalizeRegionalDivisionItem(item, ctx))
     .filter((x): x is TaskInputRegionalDivision => x != null);
 }
 
@@ -221,30 +226,15 @@ function normalizeSubfieldList(raw: unknown): TaskInputSubfield[] {
     .filter((x): x is TaskInputSubfield => x != null);
 }
 
-function normalizeRisList(raw: unknown): { defaultRis: TaskInputRisItem[]; candidateRis: TaskInputRisItem[] } {
+function normalizeRisList(raw: unknown, ctx: ApiCoordinateContext, includeCandidates = true): { defaultRis: TaskInputRisItem[]; candidateRis: TaskInputRisItem[] } {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const defaultRis = (Array.isArray(source['defaultRis']) ? source['defaultRis'] : [])
-    .map((item) => normalizeRisItem(item))
+    .map((item) => normalizeRisItem(item, ctx))
     .filter((x): x is TaskInputRisItem => x != null);
-  const candidateRis = (Array.isArray(source['candidateRis']) ? source['candidateRis'] : [])
-    .map((item) => normalizeRisItem(item))
+  const candidateRis = (includeCandidates && Array.isArray(source['candidateRis']) ? source['candidateRis'] : [])
+    .map((item) => normalizeRisItem(item, ctx))
     .filter((x): x is TaskInputRisItem => x != null);
   return { defaultRis, candidateRis };
-}
-
-/** TaskInput `slice`：空場景為 `{ list: [], bsMap: {}, ueMap: {} }`（與 yaml 範例一致）。 */
-function normalizeStoreTaskSlice(raw: unknown): TaskInputPayload['slice'] {
-  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const list = Array.isArray(source['list']) ? source['list'] : [];
-  const bsMap =
-    source['bsMap'] && typeof source['bsMap'] === 'object'
-      ? (source['bsMap'] as Record<string, unknown>)
-      : {};
-  const ueMap =
-    source['ueMap'] && typeof source['ueMap'] === 'object'
-      ? (source['ueMap'] as Record<string, unknown>)
-      : {};
-  return { list, bsMap, ueMap };
 }
 
 function resolveDefaultPathLossModel(payload: Record<string, unknown>): DefaultPathLossModel {
@@ -275,14 +265,14 @@ function resolveDefaultPathLossModel(payload: Record<string, unknown>): DefaultP
   return buildDefaultPathLossModelForNetwork(network);
 }
 
-function buildFieldSection(payload: Record<string, unknown>): TaskInputPayload['field'] {
+function buildFieldSection(payload: Record<string, unknown>, ctx: ApiCoordinateContext): TaskInputPayload['field'] {
   const fieldSrc =
     payload['field'] && typeof payload['field'] === 'object'
       ? (payload['field'] as Record<string, unknown>)
       : {};
 
   const regionalDivision = normalizeRegionalDivisionList(
-    fieldSrc['regionalDivision'] ?? payload['regionalDivision']
+    fieldSrc['regionalDivision'] ?? payload['regionalDivision'], ctx
   );
 
   const subfieldList = normalizeSubfieldList(
@@ -291,6 +281,7 @@ function buildFieldSection(payload: Record<string, unknown>): TaskInputPayload['
 
   const field: NonNullable<TaskInputPayload['field']> = {
     defaultPathLossModel: resolveDefaultPathLossModel(payload),
+    ...(fieldSrc['ueScalingFactor'] != null && { ueScalingFactor: Number(fieldSrc['ueScalingFactor']) }),
     regionalDivision,
     subfieldList,
   };
@@ -330,29 +321,15 @@ function buildMapSection(
   ctx: ApiCoordinateContext = resolveApiCoordinateContext(payload)
 ): Record<string, unknown> {
   const mapSrc = asRecord(payload['map']);
-  const savedFloor = asRecord(asRecord(mapSrc['floorInfo'])[0]);
-
-  const floorHeightRaw = Number(
-    payload['sceneFloorHeight'] ??
-      payload['altitude'] ??
-      savedFloor['floorHeight']
-  );
-  const floorHeight = Number.isFinite(floorHeightRaw) && floorHeightRaw > 0 ? floorHeightRaw : 0;
-  const zValues = parseZValue(payload['zValue'] ?? mapSrc['height']);
-
-  const floorInfo =
-    floorHeight > 0
-      ? [
-          {
-            floorId: 1,
-            floorName: 'F1',
-            floorHeight,
-            ceilingMaterialId: 2,
-            floorMaterialId: 2,
-          },
-        ]
-      : [];
-  const height = zValues.length > 0 ? [{ floorId: 1, sliceHeight: zValues }] : [];
+  const floorHeight = Number(payload['sceneFloorHeight'] ?? payload['altitude']);
+  const zValues = parseZValue(payload['zValue']);
+  // Legacy editor controls describe floor 1. Public floor arrays can be in any order.
+  const floorInfo = Array.isArray(mapSrc['floorInfo'])
+    ? mapSrc['floorInfo'].map(f => f?.floorId === 1 && f.floorHeight == null && floorHeight > 0 ? { ...f, floorHeight } : f)
+    : floorHeight > 0 ? [{ floorId: 1, floorName: 'F1', floorHeight, ceilingMaterialId: 2, floorMaterialId: 2 }] : [];
+  const height = Array.isArray(mapSrc['height'])
+    ? mapSrc['height'].map(h => h?.floorId === 1 && zValues.length ? { ...h, sliceHeight: zValues } : h)
+    : zValues.length ? [{ floorId: 1, sliceHeight: zValues }] : [];
 
   return buildPublicMapRecord(payload, taskName, ctx, {
     floorInfo,
@@ -362,7 +339,15 @@ function buildMapSection(
   });
 }
 
-function parseUeList(payload: Record<string, unknown>): TaskInputPayload['ueList'] {
+export function validateTaskComputeInput(payload: unknown, planning: boolean): void {
+  const src = asRecord(payload);
+  validateTaskEntityIds(src, planning);
+  validateComputeRegionShapes(src);
+  prepareComputeMap(buildMapSection(src, ''));
+  readTaskSlices(src['slice'], true);
+}
+
+function parseUeList(payload: Record<string, unknown>, ctx: ApiCoordinateContext): TaskInputPayload['ueList'] {
   const existing = payload['ueList'];
   if (Array.isArray(existing) && existing.length > 0) {
     return existing
@@ -370,10 +355,11 @@ function parseUeList(payload: Record<string, unknown>): TaskInputPayload['ueList
         if (!row || typeof row !== 'object') return null;
         const r = row as Record<string, unknown>;
         const id = Number(r['id'] ?? idx + 1);
+        const point = readRelativeMeters(r['position'], ctx.anchor);
         return {
           id: Number.isFinite(id) ? id : idx + 1,
           floorId: Number(r['floorId'] ?? 1),
-          position: readLegacyPosition(r['position']),
+          position: point ? [point.x, point.y, point.z] as [number, number, number] : readLegacyPosition(r['position']),
           rxGain: Number(r['rxGain'] ?? 0),
         };
       })
@@ -429,7 +415,7 @@ function parseObstacleList(payload: Record<string, unknown>): unknown[] {
           obstWidth: Number(tuple[4] ?? 0),
           obstHeight: Number(tuple[5] ?? 0),
           angle: Number(tuple[6] ?? 0),
-          materialId: Number(tuple[7] ?? 0),
+          ...(tuple[7] != null && { materialId: Number(tuple[7]) }),
           shape: Number(tuple[8] ?? 0),
           color: colorRaw || '#73805c',
         };
@@ -459,72 +445,15 @@ function normalizeObstacleList(list: unknown): unknown[] {
     .filter((item): item is Record<string, unknown> => !!item);
 }
 
-/**
- * POST /api/storeTask TaskInput 範例格式：僅保留 isSimulation、maxConnectionNum、bs、ris。
- * 不帶 evaluationFunc、optInfo、bs.setting（規劃設定仍存於 builder 內部，送出前剝離）。
- */
-function normalizeStoreTaskAlgorithm(
-  raw: unknown,
-  payload: Record<string, unknown>
-): Record<string, unknown> {
-  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-
-  const algorithm: Record<string, unknown> = {
-    isSimulation: !!(source['isSimulation'] ?? payload['isSimulation']),
-  };
-
-  const maxConn = source['maxConnectionNum'] ?? payload['maxConnectionNum'];
-  if (maxConn != null) {
-    algorithm['maxConnectionNum'] = Number(maxConn);
-  }
-
-  const bsSrc =
-    source['bs'] && typeof source['bs'] === 'object'
-      ? (source['bs'] as Record<string, unknown>)
-      : {};
-  const bs: Record<string, unknown> = {};
-  const availableNew =
-    bsSrc['availableNewNumber'] ?? payload['availableNewBsNumber'];
-  if (availableNew != null) {
-    bs['availableNewNumber'] = Number(availableNew);
-  }
-  const addFixed = bsSrc['addFixedNumber'] ?? payload['addFixedBsNumber'];
-  if (addFixed != null) {
-    bs['addFixedNumber'] = Number(addFixed);
-  }
-  const bsOpt = bsSrc['isNumberOptimization'] ?? payload['isBsNumberOptimization'];
-  if (bsOpt != null) {
-    bs['isNumberOptimization'] = !!bsOpt;
-  }
-  if (Object.keys(bs).length > 0) {
-    algorithm['bs'] = bs;
-  }
-
-  const risSrc =
-    source['ris'] && typeof source['ris'] === 'object'
-      ? (source['ris'] as Record<string, unknown>)
-      : {};
-  const ris: Record<string, unknown> = {};
-  const risNew = risSrc['availableNewNumber'] ?? payload['availableNewRisNumber'];
-  if (risNew != null) {
-    ris['availableNewNumber'] = Number(risNew);
-  }
-  const risOpt = risSrc['isNumberOptimization'] ?? payload['isRisNumberOptimization'];
-  if (risOpt != null) {
-    ris['isNumberOptimization'] = !!risOpt;
-  }
-  if (Object.keys(ris).length > 0) {
-    algorithm['ris'] = ris;
-  }
-
-  return algorithm;
-}
-
+/** The request endpoint selects the mode. December drafts carry the same algorithm as a run. */
 function buildAlgorithmSection(payload: Record<string, unknown>): Record<string, unknown> {
-  if (payload['algorithm'] && typeof payload['algorithm'] === 'object') {
-    return normalizeStoreTaskAlgorithm(payload['algorithm'], payload);
-  }
-  return normalizeStoreTaskAlgorithm(null, payload);
+  const algorithm = asRecord(payload['algorithm']);
+  if (algorithm['enabled']) return algorithm;
+  return {
+    enabled: { das: false, bsCountOptimization: false, risCountOptimization: false },
+    bs: { plannedCount: 0 },
+    ris: { plannedCount: 0 },
+  };
 }
 
 function resolveSolverConfig(payload: Record<string, unknown>): ReturnType<typeof normalizePublicSolverConfig> {
@@ -538,6 +467,7 @@ export function buildStoreTaskV2Payload(
   payload: unknown,
   options?: StoreTaskRequestOptions
 ): TaskInputPayload {
+  validateTaskEntityIds(payload);
   if (isTaskInputPayload(payload) && !options) {
     const p = payload as TaskInputPayload;
     const src = p as unknown as Record<string, unknown>;
@@ -547,19 +477,20 @@ export function buildStoreTaskV2Payload(
       {
         ...p,
         map,
+        ...(p.slice && { slice: readTaskSlices(p.slice) }),
         field: p.field
           ? {
               ...p.field,
-              regionalDivision: normalizeRegionalDivisionList(p.field.regionalDivision),
+              regionalDivision: normalizeRegionalDivisionList(p.field.regionalDivision, ctx),
               subfieldList: normalizeSubfieldList(p.field.subfieldList),
               threshold: ensureFieldThresholdOpt(p.field.threshold),
             }
           : p.field,
-        risList: p.risList ? normalizeRisList(p.risList) : p.risList,
+        risList: p.risList ? normalizeRisList(p.risList, ctx) : p.risList,
         bsList: p.bsList ? normalizeStoreTaskBsList(p.bsList, { planningMode: true }) : p.bsList,
         apList: p.apList ? normalizeStoreTaskApList(p.apList, { planningMode: true }) : p.apList,
         obstacleList: normalizeObstacleList(p.obstacleList),
-        algorithm: normalizeStoreTaskAlgorithm(p.algorithm, src),
+        algorithm: buildAlgorithmSection(src),
         solverConfig: normalizePublicSolverConfig(p.solverConfig),
       },
       ctx
@@ -589,17 +520,13 @@ export function buildStoreTaskV2Payload(
     taskName,
     createTime: String(src['createTime'] ?? ''),
     map: buildMapSection(src, taskName, ctx),
-    field: buildFieldSection(src),
-    bsList: normalizeStoreTaskBsList(src['bsList'], {
-      planningMode: !src['isSimulation'],
-    }),
-    apList: normalizeStoreTaskApList(src['apList'], {
-      planningMode: !src['isSimulation'],
-    }),
-    risList: normalizeRisList(src['risList']),
-    ueList: parseUeList(src),
+    field: buildFieldSection(src, ctx),
+    bsList: normalizeStoreTaskBsList(src['bsList'], { planningMode: true }),
+    apList: normalizeStoreTaskApList(src['apList'], { planningMode: true }),
+    risList: normalizeRisList(src['risList'], ctx),
+    ueList: parseUeList(src, ctx),
     obstacleList: normalizeObstacleList(parseObstacleList(src)),
-    slice: normalizeStoreTaskSlice(src['slice']),
+    slice: readTaskSlices(src['slice']),
     algorithm: buildAlgorithmSection(src),
     solverConfig: resolveSolverConfig(src),
   }, ctx);
@@ -614,6 +541,8 @@ export function buildSimulationV2Payload(
   options?: SimulationRequestOptions
 ): Record<string, unknown> {
   const src: Record<string, unknown> = { ...asRecord(payload), isSimulation: true };
+  validateComputeRegionShapes(src);
+  validateTaskEntityIds(src, false);
   const legacyMeta = asRecord(src['task_meta']);
 
   const taskId =
@@ -637,17 +566,14 @@ export function buildSimulationV2Payload(
     taskName,
     createTime: String(src['createTime'] ?? ''),
     map: buildMapSection(src, taskName, ctx),
-    field: buildFieldSection(src),
+    field: buildFieldSection(src, ctx),
     bsList: normalizeStoreTaskBsList(src['bsList'], { planningMode: false }),
     apList: normalizeStoreTaskApList(src['apList'], { planningMode: false }),
-    risList: normalizeRisList(src['risList']),
-    ueList: parseUeList(src),
+    risList: normalizeRisList(src['risList'], ctx, false),
+    ueList: parseUeList(src, ctx),
     obstacleList: normalizeObstacleList(parseObstacleList(src)),
-    slice: normalizeStoreTaskSlice(src['slice']),
-    algorithm: {
-      ...normalizeStoreTaskAlgorithm(src['algorithm'], src),
-      isSimulation: true,
-    },
+    slice: readTaskSlices(src['slice'], true),
+    algorithm: buildAlgorithmSection(src),
     solverConfig: resolveSolverConfig(src),
   };
 
@@ -655,5 +581,6 @@ export function buildSimulationV2Payload(
     body['taskId'] = taskId;
   }
 
+  body['map'] = prepareComputeMap(body['map']);
   return applyPublicCoordinates(body, ctx);
 }

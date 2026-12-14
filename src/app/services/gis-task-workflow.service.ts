@@ -6,6 +6,8 @@ import {
   mergeHeatmapIntoCompleteCalcResult, normalizeCompleteCalcResultResponse, resolveTaskOutputMetadata,
 } from '../utils/result-payload.util';
 import { isDuplicateTaskName } from '../utils/task-name.util';
+import { TaskInputError } from '../utils/task-input-compatibility';
+import { validateTaskComputeInput } from '../builders/store-task-v2.serializer';
 import { ResultApiService } from './result-api.service';
 import { SimulationApiService } from './simulation-api.service';
 import { TaskApiService } from './task-api.service';
@@ -38,6 +40,7 @@ type StorePayloadBuilder = (signal: AbortSignal) => Promise<BaseTaskPayload>;
 interface SimulationPayloads {
   store: BaseTaskPayload;
   buildSimulation(): Pick<BaseTaskPayload, 'sessionid'>;
+  validatePlanning?(): void;
 }
 
 function readTaskId(raw: unknown): string {
@@ -64,22 +67,37 @@ function progressNumber(raw: unknown): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function readProgress(response: unknown): { value: number | null; complete: boolean } {
+type EngineProgress = {
+  progress?: unknown;
+  error?: { code?: string; msg?: string; detail?: { terminationReason?: string } } | null;
+};
+
+function readProgress(response: unknown, planning: boolean, rayTracingSeen: boolean): { value: number | null; complete: boolean } {
   const data = response as {
-    pathLoss?: { progress?: unknown };
-    rayTracing?: { progress?: unknown } | null;
+    pathLoss?: EngineProgress;
+    rayTracing?: EngineProgress | null;
     progress?: unknown;
     data?: { progress?: unknown };
     result?: { progress?: unknown };
   } | null;
-  const modern = data?.pathLoss != null || data?.rayTracing != null;
-  if (modern) {
+  if (planning || data?.pathLoss != null || rayTracingSeen) {
     const pathLoss = progressNumber(data?.pathLoss?.progress);
     const rayTracing = progressNumber(data?.rayTracing?.progress);
-    if (pathLoss === -1 || rayTracing === -1) throw new Error('Simulation progress reported error (progress: -1)');
+    if (pathLoss === -1 || rayTracing === -1) {
+      if (!planning) throw new Error('Simulation progress reported error (progress: -1)');
+      const reason = pathLoss === -1 ? data?.pathLoss?.error : data?.rayTracing?.error;
+      const label = pathLoss === -1 ? '規劃失敗' : '規劃失敗（射線追蹤）';
+      const message = reason?.code === 'PLAN_NO_ANSWER' ? '找不到符合目標的部署方案' : reason?.msg;
+      const info = [reason?.code, reason?.detail?.terminationReason].filter(Boolean).join(' / ');
+      throw new Error(label + (message ? '：' + message : '') + (info ? '（' + info + '）' : ''));
+    }
+    if (planning && (pathLoss == null || pathLoss < 0 || pathLoss > 100)) {
+      throw new Error('規劃進度回應缺少有效的 pathLoss.progress');
+    }
+    const rayTracingDisabled = data?.rayTracing === null && !rayTracingSeen;
     return {
-      value: rayTracing === null ? pathLoss : Math.min(pathLoss ?? 0, rayTracing),
-      complete: pathLoss === 100 && (data?.rayTracing == null || rayTracing === 100),
+      value: planning || rayTracing === null ? pathLoss : Math.min(pathLoss ?? 0, rayTracing),
+      complete: pathLoss === 100 && (rayTracingDisabled || rayTracing === 100),
     };
   }
 
@@ -139,7 +157,8 @@ export class GisTaskWorkflow {
     return 'ready';
   }
 
-  classifyComputeFailure(error: unknown): ComputeFailure {
+  classifyComputeFailure(error: unknown, planning = false): ComputeFailure {
+    if (error instanceof TaskInputError) return { kind: 'failure', message: error.message };
     const detail = error as { status?: unknown; name?: unknown; message?: unknown } | null | undefined;
     if (Number(detail?.status) === 504 || error instanceof TimeoutError || detail?.name === 'TimeoutError') {
       return { kind: 'timeout' };
@@ -148,7 +167,15 @@ export class GisTaskWorkflow {
     const message = String(detail?.message ?? '').trim();
     if (message.includes('timeout') || message.includes('Timeout')) return { kind: 'timeout' };
 
-    if (/^(找不到已儲存|儲存回應|儲存缺少|模擬回應|運算期間|結果回應)/.test(message)) {
+    if (planning && Number(detail?.status) === 409) return { kind: 'failure', message: '規劃任務忙碌中，請稍後再試' };
+    if (planning && Number(detail?.status) === 422) {
+      let body = (error as { error: unknown }).error;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+      const issues = (body as { errors?: unknown })?.errors;
+      const explanation = Array.isArray(issues) ? issues.filter(item => typeof item === 'string').join('；') : '';
+      return { kind: 'failure', message: '規劃資料未通過驗證' + (explanation ? '：' + explanation : '') };
+    }
+    if (/^(規劃|RIS |找不到已儲存|儲存回應|儲存缺少|模擬回應|運算期間|結果回應)/.test(message)) {
       return { kind: 'failure', message };
     }
     return { kind: 'failure' };
@@ -287,40 +314,45 @@ export class GisTaskWorkflow {
     return pending;
   }
 
-  async simulate(
+  async compute(
     taskName: string,
     prepare: (signal: AbortSignal) => Promise<SimulationPayloads>,
     currentSessionId: () => string,
     signal: AbortSignal,
     onProgress: (percent: number) => void,
+    mode: 'planning' | 'simulation' = 'simulation',
   ): Promise<{ task: SimulationTask; result: ReturnType<typeof normalizeCompleteCalcResultResponse> }> {
     let prepared!: SimulationPayloads;
+    const planning = mode === 'planning';
     const copy = await this.save('storeAsCopy', taskName, async runSignal => {
       prepared = await prepare(runSignal);
+      validateTaskComputeInput(prepared.store, planning);
+      if (planning) prepared.validatePlanning?.();
       return prepared.store;
     }, signal);
     const checkProject = () => {
       this.checkActive(signal);
       if (this.savedId !== copy.projectId) throw new Error('運算期間專案已變更');
+      if (currentSessionId().trim() !== copy.sessionId) throw new Error('運算期間登入狀態已變更');
     };
 
     checkProject();
     const { sessionId } = copy;
-    if (currentSessionId().trim() !== sessionId) throw new Error('運算期間登入狀態已變更');
-    const payload = prepared.buildSimulation();
+    const payload = planning ? prepared.store : prepared.buildSimulation();
     if (payload.sessionid?.trim() !== sessionId) throw new Error('運算期間登入狀態已變更');
-    const response = await this.request(this.simulationApi.postSimulation(payload, {
-      taskId: copy.taskId, sessionId, taskName,
-    }), signal);
+    const options = { taskId: copy.taskId, sessionId, taskName };
+    const response = await this.request(planning ? this.simulationApi.postCalculation(payload, options)
+      : this.simulationApi.postSimulation(payload, options), signal);
     checkProject();
     const taskId = responseTaskId(response);
-    if (!taskId) throw new Error('模擬回應缺少任務 ID');
-    if (taskId === copy.projectId) throw new Error('模擬回應使用了編輯專案 ID');
+    const label = planning ? '規劃' : '模擬';
+    if (!taskId) throw new Error(label + '回應缺少任務 ID');
+    if (taskId === copy.projectId) throw new Error(label + '回應使用了編輯專案 ID');
 
     await this.poll(taskId, sessionId, signal, (percent) => {
       checkProject();
       onProgress(percent);
-    });
+    }, planning);
     checkProject();
     const [complete, heatmap] = await this.request(forkJoin([
       this.resultApi.getCompleteCalcResult(taskId, sessionId),
@@ -329,8 +361,8 @@ export class GisTaskWorkflow {
     checkProject();
     const resultTaskId = readTaskId(complete);
     const resultSessionId = resolveTaskOutputMetadata(complete).sessionId;
-    if (resultTaskId && resultTaskId !== taskId) throw new Error('結果回應的任務 ID 與模擬任務不符');
-    if (resultSessionId && resultSessionId !== sessionId) throw new Error('結果回應的 sessionId 與模擬任務不符');
+    if (resultTaskId && resultTaskId !== taskId) throw new Error('結果回應的任務 ID 與' + label + '任務不符');
+    if (resultSessionId && resultSessionId !== sessionId) throw new Error('結果回應的 sessionId 與' + label + '任務不符');
 
     return {
       task: { taskId, sessionId, taskName },
@@ -347,13 +379,16 @@ export class GisTaskWorkflow {
     sessionId: string,
     signal: AbortSignal,
     onProgress: (percent: number) => void,
+    planning: boolean,
   ): Promise<void> {
+    let rayTracingSeen = false;
     for (let attempt = 1; attempt <= PROGRESS_POLL_MAX_ATTEMPTS; attempt++) {
       try {
         const response = await this.request(
           this.resultApi.getProgress(taskId, sessionId), signal, PROGRESS_POLL_REQUEST_TIMEOUT_MS,
         );
-        const progress = readProgress(response);
+        rayTracingSeen ||= response?.rayTracing != null;
+        const progress = readProgress(response, planning, rayTracingSeen);
         if (progress.complete) {
           onProgress(100);
           return;
@@ -361,8 +396,8 @@ export class GisTaskWorkflow {
         if (progress.value != null) onProgress(Math.min(95, Math.max(0, Math.round(progress.value))));
       } catch (error) {
         this.checkActive(signal);
-        if (isLegacyMalformedProgress(error)) return;
-        if (!(error instanceof TimeoutError)) throw error;
+        const retryable = error instanceof TimeoutError || (!planning && isLegacyMalformedProgress(error));
+        if (!retryable) throw error;
       }
       if (attempt < PROGRESS_POLL_MAX_ATTEMPTS) await this.request(timer(PROGRESS_POLL_INTERVAL_MS), signal);
     }

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
+const { browserFixture, placeBaseStation, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 const { gisHistory, openGis } = require('./planner-style-browser.cjs');
 
 async function aimAt(page, target) {
@@ -79,6 +79,249 @@ async function verify(page, settings, requests, origin) {
   assert.equal(stores().length, 1, 'a clean result view never sends another project update');
 }
 
+async function checkRegionMeshes(page, regions, capturePath) {
+  const errors = await page.evaluate(async ({ regions, capture }) => {
+    const editor = window.__editScene;
+    const { scene } = editor;
+    const point = window.__gisTestCoordinates.worldPoint;
+    const V = editor.floorMesh.position.constructor;
+    const field = editor.fieldDomainStore.snapshot;
+    const worldPoints = [];
+    const errors = regions.map(region => {
+      const row = field.regionalDivisions.find(item => item.regionID === region.regionId);
+      const zone = field.zones.find(item => String(item.meshId) === row.sceneObjectId);
+      const mesh = editor.sceneObjectRegistry.get(zone.id).ownerNode;
+      const matrix = mesh.computeWorldMatrix(true);
+      const positions = mesh.getVerticesData('position');
+      const outline = region.shape.vertices.map(point);
+      worldPoints.push(...outline);
+      const rim = [];
+      for (let i = 0; i < positions.length; i += 3) {
+        rim.push(V.TransformCoordinates(V.FromArray(positions, i), matrix));
+      }
+      const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+      if (region.shape.id === 2) {
+        const radii = rim.map(p => distance(p, outline[0]));
+        return Math.max(Math.abs(Math.max(...radii) - region.shape.radius),
+          ...radii.map(r => Math.min(r, Math.abs(r - region.shape.radius))));
+      }
+      const miss = (from, to) => Math.max(...from.map(p => Math.min(...to.map(q => distance(p, q)))));
+      return Math.max(miss(outline, rim), miss(rim, outline));
+    });
+    if (capture) {
+      const target = worldPoints[0].clone();
+      target.x = (Math.min(...worldPoints.map(p => p.x)) + Math.max(...worldPoints.map(p => p.x))) / 2;
+      target.z = (Math.min(...worldPoints.map(p => p.z)) + Math.max(...worldPoints.map(p => p.z))) / 2;
+      target.y = 5;
+      scene.activeCamera.position.copyFrom(target.add(new V(0, 85, -28)));
+      scene.activeCamera.setTarget(target);
+      await new Promise(resolve => scene.onAfterRenderObservable.addOnce(resolve));
+    }
+    return errors;
+  }, { regions, capture: !!capturePath });
+  for (const [i, error] of errors.entries()) assert.ok(error < 0.02, `region ${regions[i].regionId} outline error ${error} m`);
+  if (capturePath) await page.screenshot({ path: capturePath });
+}
+
+async function reopenAndSaveRegions(browser, origin, input, { capturePath, compute } = {}) {
+  const { page, settings, requests, errors } = await browserFixture(browser, origin);
+  settings.deviceCatalog = true;
+  gisHistory(settings, input);
+  await page.goto(origin + '/project/new');
+  await openGis(page);
+  const regions = input.field.regionalDivision;
+  await checkRegionMeshes(page, regions, capturePath);
+  assert.equal(requests.filter(r => r.endpoint === '/api/storeTask').length, 0);
+  await page.locator('app-right-sidebar button[title="檔案"]').click();
+  await page.getByRole('button', { name: '儲存專案', exact: true }).click();
+  const stored = page.waitForRequest(r => r.url().endsWith('/api/storeTask') && r.method() === 'POST');
+  await page.locator('app-save-project-dialog').getByRole('button', { name: '儲存', exact: true }).click();
+  const body = (await stored).postDataJSON();
+  await page.getByText('儲存成功！', { exact: true }).waitFor();
+  assert.equal(body.action, 'update');
+  assert.equal(body.taskId, 'style-project');
+  assert.deepEqual(body.field.regionalDivision, regions);
+  if (input.map?.coordinateSystem) assert.equal(body.map.coordinateSystem, input.map.coordinateSystem);
+  if (compute) {
+    await page.locator('.planner-modal-card.type-success').getByRole('button', { name: '確定' }).click();
+    await page.locator('app-right-sidebar button[title="檔案"]').click();
+    if (!(await page.evaluate(() => window.__editScene.fieldDomainStore.snapshot.existingBs.length))) await placeBaseStation(page);
+    for (const [button, endpoint] of [['開始運算', '/api/simulation'], ['開始規劃', '/api/calculate']]) {
+      if (endpoint === '/api/calculate') {
+        await page.getByTitle('規劃目標', { exact: true }).click();
+        await page.getByText('以整體場域為主進行規劃', { exact: true }).click();
+        await page.locator('app-right-sidebar .rs-icon-btn.active').click();
+      }
+      const submitted = page.waitForRequest(r => r.url().endsWith(endpoint) && r.method() === 'POST', { timeout: 10000 });
+      const [request] = await Promise.all([submitted, page.getByRole('button', { name: button, exact: true }).click()]);
+      assert.deepEqual(request.postDataJSON().field.regionalDivision, regions, endpoint);
+      await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
+      await page.evaluate(() => window.__editScene.onBackToEditMode());
+    }
+    const writes = () => requests.filter(r => r.endpoint === '/api/storeTask' || r.endpoint === '/api/calculate').length;
+    const before = writes();
+    await page.evaluate(() => {
+      const field = window.__editScene.fieldDomainStore;
+      const row = field.snapshot.regionalDivisions[0];
+      field.updateRegionalDivision(row.id, { vertices: [0, 2, 1, 3].map(i => row.vertices[i]) });
+    });
+    await page.getByRole('button', { name: '開始規劃', exact: true }).click();
+    await page.locator('.loading-error').filter({ hasText: '邊線不能交叉或向內凹' }).waitFor();
+    assert.equal(writes(), before, 'invalid region stops planning before the task copy');
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+  return body;
+}
+
+async function verifyCompatibility(browser, origin, historical) {
+  const input = structuredClone(historical);
+  const station = input.bsList.defaultBs[0];
+  station.id = 17;
+  station.antenna = [7, 2147483647].map(id => ({ ...station.antenna[0], id, modelId: 8 }));
+  input.ueList[0].id = 23;
+  input.slice.bsMap = { 17: input.slice.bsMap['1'] };
+  input.slice.ueMap = { 23: input.slice.ueMap['1'], 2: input.slice.ueMap['2'] };
+  const slice = input.slice.list.find(entry => entry.type === 'uRLLC');
+  delete slice.useState;
+  delete slice.bandwidth;
+  for (const [msg, change] of [
+    [/樓層編號 1/, bad => { bad.map.floorInfo.push({ floorId: 2, floorHeight: 9 }); bad.map.height.push({ floorId: 2, sliceHeight: [5] }); }],
+    [/antenna\[0\].id.*2147483647/, bad => { bad.bsList.defaultBs[0].antenna[0].id = 2147483648; }],
+  ]) {
+    const { page, settings, requests } = await browserFixture(browser, origin);
+    const bad = structuredClone(input);
+    change(bad);
+    gisHistory(settings, bad);
+    await page.clock.install();
+    await page.goto(origin + '/project/new');
+    await page.getByTitle('編輯', { exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: msg }).waitFor();
+    await page.evaluate(() => window.__editScene.openSaveConfirm('banner'));
+    await page.clock.fastForward(300000);
+    assert.equal(requests.some(item => item.endpoint === '/api/storeTask'), false);
+    await page.close();
+  }
+
+  const { page, settings, requests, errors } = await browserFixture(browser, origin);
+  settings.deviceCatalog = true;
+  gisHistory(settings, input);
+  await page.goto(origin + '/project/new');
+  await openGis(page);
+  await page.evaluate(() => window.__editScene.executeStoreTask('update'));
+  const draft = requests.findLast(call => call.body?.action === 'update').body;
+  assert.deepEqual(draft.slice, input.slice);
+  assert.deepEqual(draft.map.floorInfo, input.map.floorInfo);
+  assert.deepEqual(draft.bsList.defaultBs[0].antenna.map(a => [a.id, a.modelId]), [[7, 8], [2147483647, 8]]);
+  assert.deepEqual(draft.ueList.map(ue => ue.id), [23, 2]);
+  const ok = page.locator('.planner-modal-card.type-success').getByRole('button', { name: '確定' });
+  if (await ok.isVisible()) await ok.click();
+  await page.getByTitle('規劃目標', { exact: true }).click();
+  await page.getByText('以整體場域為主進行規劃', { exact: true }).click();
+  await page.locator('app-right-sidebar .rs-icon-btn.active').click();
+  const start = page.getByRole('button', { name: '開始規劃', exact: true });
+  const rejected = async text => {
+    await start.click();
+    const warning = page.locator('.loading-overlay').filter({ hasText: text });
+    await warning.waitFor();
+    assert.equal(requests.some(r => r.body?.action === 'storeAsCopy' || r.endpoint === '/api/calculate'), false);
+    await warning.getByRole('button', { name: '取消' }).click();
+  };
+  await rejected('選擇「啟用」或「停用」');
+  const settingsButton = page.getByTitle('場域設定', { exact: true });
+  await settingsButton.click();
+  const row = page.locator('app-edit-field-panel .field-line').filter({ hasText: 'uRLLC' });
+  assert.equal(await row.locator('option:checked').innerText(), '選擇啟用狀態');
+  await row.getByRole('combobox').selectOption({ label: '啟用' });
+  await settingsButton.click();
+  await rejected('頻寬');
+  await settingsButton.click();
+  await row.getByRole('spinbutton').fill('15');
+  await settingsButton.click();
+  const stats = { slice: [{ id: slice.id, type: 'uRLLC' }] };
+  settings.output = { pathLoss: { '5G': { slicePerformanceAnalysis: stats } } };
+  await start.click();
+  await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
+  const run = requests.findLast(r => r.endpoint === '/api/calculate').body;
+  const expected = { ...slice, useState: true, bandwidth: 15 };
+  assert.deepEqual(run.slice.list.find(s => s.id === slice.id), expected);
+  assert.deepEqual(run.slice.bsMap, input.slice.bsMap);
+  assert.deepEqual(run.slice.ueMap, input.slice.ueMap);
+  const resultSlice = () => page.evaluate(() => window.__editScene.resultView.result['5GOutput'].slicePerformanceAnalysis.slice);
+  assert.deepEqual(await resultSlice(), stats.slice);
+  await page.evaluate(() => window.__editScene.storeCurrentResult());
+  assert.equal(requests.findLast(call => call.endpoint === '/api/storeResult').body.taskId, 'job-D');
+  settings.storedResult = { metadata: { taskId: 'job-D', sessionId: 'fixture', result: 1 }, input: run, output: settings.output };
+  await page.evaluate(async () => { const e = window.__editScene; e.onBackToEditMode(); await e.onOpenStoredResult(); });
+  assert.deepEqual(await resultSlice(), stats.slice);
+  assert.deepEqual(await page.evaluate(() => window.__editScene.resultView.result.input.slice.list), run.slice.list);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function verifyRegionHistory(browser, origin, file) {
+  const fs = require('node:fs');
+  const capture = name => process.env.PLANNER_REGION_CAPTURES && require('node:path').join(process.env.PLANNER_REGION_CAPTURES, name + '.png');
+  const p = (x, y) => ({ latitude: +(24.774 + y / 100000).toFixed(7), longitude: +(121.045 + x / 100000).toFixed(7) });
+  const rectangle = { regionId: 1, floorId: 1, color: '#509650', pathLossModel: { id: 1 },
+    shape: { id: 0, vertices: [p(2, 2), p(10, 2), p(10, 8), p(2, 8)], radius: 0, rotateAngle: 0, rotateCenter: p(6, 5) } };
+  const examples = file && require('js-yaml').load(fs.readFileSync(file, 'utf8')).components.examples;
+  if (examples) await reopenAndSaveRegions(browser, origin, examples.TaskPlanOutput5GCartesian.value.input);
+  const archived = examples ? examples.TaskPlanOutput5GGps.value.input
+    : {
+      map: { protocol: '5G', coordinateSystem: 'gps', mapSource: { type: 'gis', provider: 'openstreetmap' },
+        gpsBounds: { latitudeMin: 24.774, latitudeMax: 24.7744, longitudeMin: 121.045, longitudeMax: 121.0455 },
+        floorInfo: [{ floorId: 1, floorName: '1F', floorHeight: 5, ceilingMaterialId: 1, floorMaterialId: 1 }],
+        height: [{ floorId: 1, sliceHeight: [1] }], resolution: 2 },
+      field: { regionalDivision: [rectangle] },
+      bsList: { defaultBs: [{ id: 1, protocol: '5G', position: { ...p(8, 8), heightM: 3 },
+        antenna: [{ id: 1, modelId: 1, position: { ...p(8, 8), heightM: 4 } }] }] },
+      ueList: [1, 2].map(id => ({ id, floorId: 1, position: { ...p(id * 3, 6), heightM: 1.5 }, rxGain: 0 })),
+      slice: { list: [{ id: 2, type: 'uRLLC', bandwidth: 20, useState: true }],
+        bsMap: { 1: [{ sliceId: 2 }] }, ueMap: { 1: [{ sliceId: 2 }], 2: [{ sliceId: 2 }] } },
+    };
+  await verifyCompatibility(browser, origin, archived);
+  const savedOriginal = await reopenAndSaveRegions(browser, origin, archived);
+
+  const base = archived.field.regionalDivision[0];
+  const offset = (x, y) => ({ latitude: +(base.shape.vertices[0].latitude + y / 100000).toFixed(7),
+    longitude: +(base.shape.vertices[0].longitude + x / 100000).toFixed(7) });
+  const region = (regionId, id, color, points, radius, angle, center) => ({ ...base, regionId, color,
+    shape: { id, vertices: points.map(([x, y]) => offset(x, y)), radius, rotateAngle: angle, rotateCenter: offset(...center) } });
+  const regions = [base,
+    region(11, 1, '#338cda', [[16, 1], [28, 1], [19, 10]], 0, 18, [15, 3]),
+    region(12, 2, '#8c50b6', [[6, 22]], 5.5, 30, [4, 21]),
+    region(13, 3, '#c88426', [[17, 18], [32, 18], [28, 28], [20, 28]], 0, 24, [26, 25]),
+  ];
+  const mixed = { ...savedOriginal, field: { ...savedOriginal.field, regionalDivision: regions } };
+  const saved = await reopenAndSaveRegions(browser, origin, mixed, { capturePath: capture('planning-region-shapes') });
+  await reopenAndSaveRegions(browser, origin, saved, { compute: true });
+
+  for (const [bad, message] of [
+    [{ ...base.shape, id: 9 }, '形狀編號 9 無法辨識'],
+    [{ ...base.shape, vertices: [0, 2, 1, 3].map(i => base.shape.vertices[i]) }, '邊線不能交叉或向內凹'],
+  ]) {
+    const { page, settings, requests, errors } = await browserFixture(browser, origin);
+    gisHistory(settings, { ...mixed, field: { ...mixed.field, regionalDivision: [...regions, { ...base, regionId: 77, shape: bad }] } });
+    await page.clock.install();
+    await page.goto(origin + '/project/new');
+    await page.getByTitle('編輯', { exact: true }).click();
+    const alert = page.getByRole('alert').filter({ hasText: message });
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /自訂分區 77/);
+    if (bad.id === 9 && capture('planning-region-warning')) {
+      await page.locator('.loading-card').screenshot({ path: capture('planning-region-warning') });
+    }
+    await page.evaluate(() => window.__editScene.openSaveConfirm('banner'));
+    await page.clock.fastForward(300000);
+    assert.equal(requests.some(r => ['/api/storeTask', '/api/calculate', '/api/simulation'].includes(r.endpoint)), false);
+    await page.getByRole('button', { name: '返回專案列表', exact: true }).click();
+    await page.getByTitle('編輯', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+}
+
 (async () => {
   const origin = await startEditorServer();
   try {
@@ -88,7 +331,9 @@ async function verify(page, settings, requests, origin) {
       const { page, settings, requests, errors } = await browserFixture(browser, origin);
       await verify(page, settings, requests, origin);
       assert.deepEqual(errors, []);
-      console.log('PASS reopened GIS project, radio hover over a populated heatmap and a five-minute update containing the added station and UE');
+      await page.close();
+      await verifyRegionHistory(browser, origin, process.argv[2]);
+      console.log('PASS reopened GIS project, radio hover and autosave, regional shapes, floor and ID warnings, and slice settings through calculation and result reopening');
     } finally { await browser.close(); }
   } finally { stopEditorServer(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

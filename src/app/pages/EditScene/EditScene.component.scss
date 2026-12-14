@@ -305,6 +305,19 @@ app-right-sidebar,
   min-height: 0;
 }
 
+.initial-save-warning {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--war-panel, #152631);
+  color: var(--war-text, #fff);
+  pointer-events: auto;
+
+  button { flex-shrink: 0; }
+}
+
 /* UI 內容：Stage A/B 在這裡撐滿剩餘高度 */
 .ui-content {
   flex: 1;

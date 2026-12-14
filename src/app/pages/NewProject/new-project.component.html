@@ -24,12 +24,12 @@
           <input
             *ngIf="hasChildren(p)"
             class="expand-btn"
-            [class.expanded]="isExpanded(p.groupId)"
+            [class.expanded]="p.expanded"
             type="image"
             src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E"
-            (click)="toggleGroup(p.groupId)"
-            [attr.aria-label]="(isExpanded(p.groupId) ? '收合群組' : '展開群組') | translate"
-            [attr.title]="(isExpanded(p.groupId) ? '收合群組' : '展開群組') | translate"
+            (click)="p.expanded = !p.expanded"
+            [attr.aria-label]="(p.expanded ? '收合群組' : '展開群組') | translate"
+            [attr.title]="(p.expanded ? '收合群組' : '展開群組') | translate"
           />
           <span>{{ p.taskName }}</span>
         </div>
@@ -42,14 +42,14 @@
           <button
             class="icon-btn delete-btn"
             [title]="'刪除專案群組' | translate"
-            [disabled]="deleting"
+            [disabled]="deleting || p.groupId === null"
             (click)="onDeleteGroupClick(p)">
             🗑
           </button>
         </div>
       </div>
 
-      <div class="child-list" *ngIf="hasChildren(p) && isExpanded(p.groupId)">
+      <div class="child-list" *ngIf="hasChildren(p) && p.expanded">
         <div class="list-row child-row" *ngFor="let child of p.groupTask">
           <div class="col name child-name">{{ child.taskName }}</div>
           <div class="col type" [attr.data-label]="'網路種類' | translate">{{ child.protocol }}</div>
@@ -163,17 +163,17 @@
             <div class="size-grid">
               <div class="size-item">
                 <span class="tag">{{ '長' | translate }}</span>
-                <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.length" />
+                <input class="mini" type="number" [disabled]="glbFieldSizeLoading" [(ngModel)]="draftForm.fieldSize.length" />
                 <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-item">
                 <span class="tag">{{ '寬' | translate }}</span>
-                <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.width" />
+                <input class="mini" type="number" [disabled]="glbFieldSizeLoading" [(ngModel)]="draftForm.fieldSize.width" />
                 <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-item">
                 <span class="tag">{{ '高' | translate }}</span>
-                <input class="mini" type="number" [(ngModel)]="draftForm.fieldSize.height" />
+                <input class="mini" type="number" [disabled]="glbFieldSizeLoading" [(ngModel)]="draftForm.fieldSize.height" />
                 <span class="unit">{{ '公尺' | translate }}</span>
               </div>
               <div class="size-actions">
@@ -210,10 +210,12 @@
           (committed)="onCommittedFromPicker($event)">
         </app-map-picker>
       } @loading {
-        <p role="status">{{ '載入 GIS 地圖中…' | translate }}</p>
+        <p class="gis-picker-status" role="status">{{ '載入 GIS 地圖中…' | translate }}</p>
       } @error {
-        <p role="alert">{{ '無法載入 GIS 地圖，請重新整理後再試。' | translate }}</p>
-        <button type="button" (click)="onCancelGisPicker()">{{ '返回' | translate }}</button>
+        <div class="gis-picker-status">
+          <p role="alert">{{ '無法載入 GIS 地圖，請重新整理後再試。' | translate }}</p>
+          <button class="secondary" type="button" (click)="onCancelGisPicker()">{{ '返回' | translate }}</button>
+        </div>
       }
     </div>
   </div>

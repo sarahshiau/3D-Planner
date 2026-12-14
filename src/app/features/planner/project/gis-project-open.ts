@@ -1,6 +1,5 @@
 import type { Mesh } from '@babylonjs/core';
 import type { CommittedMapData } from '../../../models/committed-map-data.model';
-import type { StoreTaskAction } from '../../../models/store-task-v2.model';
 import type { FieldDomainStoreService } from '../../../services/field-domain-store.service';
 import type { GisTaskWorkflow } from '../../../services/gis-task-workflow.service';
 import type { MapCoordinateService } from '../../../services/map-coordinate.service';
@@ -18,6 +17,7 @@ import { readGisSceneFieldOrigin } from '../scene/gis-scene-geometry';
 import type { GisSceneRuntime } from '../scene/gis-scene-runtime';
 import { readGisHistoryEntities, readGisHistoryFallback } from './gis-project-history';
 import type { GisProjectSettings } from './gis-project-settings';
+import { readTaskSlices, validateGisHistoryInput } from '../../../utils/task-input-compatibility';
 import type { GisProjectTasks } from './gis-project-task-snapshot';
 
 export interface GisLaunchDraft {
@@ -49,8 +49,8 @@ interface GisEditorOpenServices {
   settings: GisProjectSettings;
   field: FieldDomainStoreService;
   sync: GisFieldSceneSync;
-  workflow: Pick<GisTaskWorkflow, 'restoreProject' | 'restoreStoredResult' | 'projectTaskId'>;
-  tasks: Pick<GisProjectTasks, 'save' | 'taskName'>;
+  workflow: Pick<GisTaskWorkflow, 'restoreProject' | 'restoreStoredResult'>;
+  tasks: Pick<GisProjectTasks, 'taskName'>;
   history: Omit<
     GisHistoryScene,
     | 'location'
@@ -70,7 +70,6 @@ interface GisEditorOpenView {
   resetEditor(): void;
   configure(launch: GisLaunchData): void;
   mountEditor(ground: Mesh, signal: AbortSignal): Promise<void>;
-  saved(action: StoreTaskAction, name: string): void;
   loading(): void;
   ready(): void;
   failed(error: unknown): void;
@@ -80,7 +79,6 @@ export class GisProjectOpen {
   private launch: GisLaunchData | null = null;
   private attempt: AbortController | null = null;
   private owned: { assets: GeneratedSceneAssets; release: GisOpenPipeline['release'] } | null = null;
-  private initialSaveStarted = false;
 
   get assets(): GeneratedSceneAssets | null {
     return this.owned?.assets ?? null;
@@ -129,12 +127,16 @@ export class GisProjectOpen {
         view.resetEditor();
         sync.setPaused(false);
         field.reset();
-        settings.initialize(launch.meta, bbox);
+        settings.initialize(launch.meta, bbox, history?.input?.map?.coordinateSystem);
         view.configure(launch);
         workflow.restoreProject(launch.taskId, tasks.taskName);
         workflow.restoreStoredResult(launch.taskId, launch.sessionId, launch.historyResultAvailable);
         includeBuildings = !history?.input || String(settings.field.fieldMapSource).toLowerCase() === 'gis';
         view.loading();
+        validateGisHistoryInput(history?.input);
+        settings.field.slice = history?.input?.slice ? readTaskSlices(history.input.slice) : undefined;
+        const floor = history?.input?.map?.floorInfo?.[0];
+        settings.field.floorInfo = floor ? [{ ...floor, floorId: floor.floorId ?? 1 }] : undefined;
       },
       load: (signal) => map.generateCommitted(scene, committed, { includeBuildings, signal }),
       release: (assets) => map.disposeAssets(assets),
@@ -186,19 +188,6 @@ export class GisProjectOpen {
           if (!signal.aborted && runtime.scene === scene) sync.projectCurrent();
         });
         view.ready();
-        if (this.initialSaveStarted) return;
-        this.initialSaveStarted = true;
-        if (!workflow.projectTaskId) {
-          const taskName = tasks.taskName;
-          void tasks
-            .save('create', taskName, signal)
-            .then((saved) => {
-              if (!signal.aborted && runtime.scene === scene) view.saved(saved.action, taskName);
-            })
-            .catch((error) => {
-              if (!signal.aborted) console.error('[GIS project open] initial save failed', error);
-            });
-        }
       },
       failed: (error) => {
         view.resetEditor();

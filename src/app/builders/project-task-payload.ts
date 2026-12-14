@@ -3,13 +3,12 @@ import {
   buildStoreTaskApListV2,
   buildStoreTaskBsListV2,
   buildStoreTaskCandidateBsFromFieldRows,
-  hasStoreTaskCandidateBsData,
   normalizeStoreTaskApList,
   normalizeStoreTaskBsList,
-  normalizeStoreTaskCandidateBs,
   partitionExistingBsRowsByProtocol,
 } from './bs-legacy-serializer';
 import { buildStoreTaskRisListV2 } from './ris-serializer.builder';
+import { buildPlanningAlgorithm, validatePlanning, type PlanningSettings } from './planning-algorithm';
 import { GIS_SIMULATION_DEFAULTS, LEGACY_SIMULATION_REQUEST_DEFAULTS } from '../features/planner/project/task-payload-defaults';
 import type {
   BaseTaskPayload, BaseTaskPayloadBuilderInput, TaskPayloadRegionalDivisionItem, TaskPayloadSubfieldItem,
@@ -18,6 +17,8 @@ import {
   normalizeDefaultPathLossModel, normalizeProjectNetworkType, primaryPathLossModelId, toStoreTaskMapProtocol,
 } from '../utils/default-path-loss-model.util';
 import type { GpsAnchor } from '../utils/gps-coordinate.util';
+import type { ApiCoordinateSystem } from '../utils/api-coordinate.util';
+import type { TaskSlices } from '../utils/task-input-compatibility';
 
 export interface ProjectTaskSnapshot {
   readonly input: BaseTaskPayloadBuilderInput;
@@ -27,9 +28,12 @@ export interface ProjectTaskSnapshot {
   readonly obstacleList: Record<string, unknown>[];
   readonly planningMode: boolean;
   readonly onlyRealBsPosition: boolean;
+  readonly slice?: TaskSlices;
   readonly mapContext: {
+    map?: { floorInfo: Record<string, unknown>[] };
     mapSource?: Record<string, unknown>;
     fieldMapSource: 'gis' | 'glb';
+    coordinateSystem?: ApiCoordinateSystem;
     gpsAnchor?: GpsAnchor;
     gpsBounds?: { latitudeMin: number; latitudeMax: number; longitudeMin: number; longitudeMax: number };
   };
@@ -37,35 +41,37 @@ export interface ProjectTaskSnapshot {
 
 export function prepareProjectTaskPayloads(snapshot: ProjectTaskSnapshot, builder: BaseTaskPayloadBuilder) {
   const base = builder.build(snapshot.input);
+  const settings = snapshot.input.planning as unknown as PlanningSettings;
+  const field = snapshot.input.basicField;
+  const terminals = field.ueList?.map((ue, i) => ({
+    id: ue.id ?? i + 1, floorId: 1, position: [ue.x, ue.y, ue.z], rxGain: ue.rxGain ?? 0,
+  }));
+  const members = {
+    ...(snapshot.slice && { slice: snapshot.slice }),
+    ...(terminals?.length && { ueList: terminals }),
+  };
+  const algorithm = snapshot.planningMode && settings.tddConfig ? buildPlanningAlgorithm(settings, field) : undefined;
   return {
-    store: buildProjectStorePayload(snapshot, base),
-    buildSimulation: () => buildProjectSimulationPayload(snapshot, base),
+    store: { ...buildProjectStorePayload(snapshot, base, settings, algorithm), ...members },
+    validatePlanning: () => validatePlanning(settings, field, algorithm),
+    buildSimulation: () => ({ ...buildProjectSimulationPayload(snapshot, base), ...members }),
   };
 }
 
-function buildProjectStorePayload(snapshot: ProjectTaskSnapshot, payload: BaseTaskPayload): BaseTaskPayload {
+function buildProjectStorePayload(snapshot: ProjectTaskSnapshot, payload: BaseTaskPayload, settings: PlanningSettings, algorithm?: ReturnType<typeof buildPlanningAlgorithm>): BaseTaskPayload {
   const { input, floorHeight, planningMode } = snapshot;
   const field = input.basicField;
   const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(field.existingBs);
-  let candidateBs: ReturnType<typeof buildStoreTaskCandidateBsFromFieldRows> | null = null;
-  if (planningMode) {
-    const fromPayload = normalizeStoreTaskCandidateBs(payload.bsList?.candidateBs);
-    if (hasStoreTaskCandidateBsData(fromPayload)) {
-      candidateBs = fromPayload;
-    } else if (field.candidateBs.length > 0) {
-      const firstCellular = cellularRows[0];
-      candidateBs = buildStoreTaskCandidateBsFromFieldRows(field.candidateBs, {
-        id: firstCellular?.antenna?.antennaID,
-        frequency: firstCellular?.antennaRuntime?.selectedFrequency ?? undefined,
-      });
-    }
-  }
+  const candidateBs = planningMode ? buildStoreTaskCandidateBsFromFieldRows(field.candidateBs, {
+    id: Number(settings.tddConfig?.antenna), frequency: Number(settings.duplexMode === 'FDD'
+      ? settings.fddConfig?.dlCenterFreqMHz : settings.tddConfig?.centerFreqMHz),
+  }) : null;
   const listOptions = { planningMode, candidateBs, wifiBand: field.wifiBand, fiveGBand: field.band };
   const defaultPathLossModel = normalizeDefaultPathLossModel(
     field.defaultPathLossModel,
     normalizeProjectNetworkType(field.networkType),
   );
-  const risList = buildStoreTaskRisListV2(field.intelligentPanels);
+  const risList = buildStoreTaskRisListV2(field.intelligentPanels, planningMode ? field.candidateRis : []);
   return Object.assign({}, payload, snapshot.mapContext, {
     altitude: floorHeight,
     sceneFloorHeight: floorHeight,
@@ -81,9 +87,11 @@ function buildProjectStorePayload(snapshot: ProjectTaskSnapshot, payload: BaseTa
     obstacleList: snapshot.obstacleList,
     ...(!snapshot.obstacleList.length && !field.buildingMeshes?.length ? { obstacleInfo: '' } : {}),
     isSimulation: !planningMode,
+    ...(algorithm && { algorithm }),
     mapProtocol: toStoreTaskMapProtocol(field.networkType),
     field: {
       ...payload.field,
+      ...(algorithm && { ueScalingFactor: Number(settings.tddConfig.spreadFactor) }),
       defaultPathLossModel,
       regionalDivision: snapshot.regionalDivision,
       subfieldList: snapshot.subfieldList,
@@ -108,7 +116,7 @@ function buildProjectSimulationPayload(
   const field = input.basicField;
   const defaults = LEGACY_SIMULATION_REQUEST_DEFAULTS;
   const sessionId = base.sessionid || base.task_meta?.sessionid || input.taskMeta.sessionId || defaults.sessionid;
-  const cutHeights = (field.cutHeights ?? []).filter(height => Number.isFinite(height) && height !== 0);
+  const cutHeights = (field.cutHeights ?? []).filter(height => Number.isFinite(height));
   const listOptions = { planningMode: false, wifiBand: field.wifiBand, fiveGBand: field.band };
   const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(field.existingBs);
 

@@ -109,19 +109,26 @@ export class BannerComponent implements OnInit, OnChanges {
       }
     }
 
-    if (changes['externalDynamicRange'] && this.externalDynamicRange) {
-      const r = this.externalDynamicRange;
-      if (Number.isFinite(r.min) && Number.isFinite(r.max) && r.min < r.max) {
-        this.applyExternalDynamicRange(r);
-      }
-    }
-
     if (changes['heatmapMode'] && this.heatmapMode) {
       this.activeHeatmapMode = this.clampHeatmapMode(this.heatmapMode);
     }
 
     if (changes['computeEngineMode']) {
       this.activeHeatmapMode = this.clampHeatmapMode(this.activeHeatmapMode);
+    }
+
+    const selectionChanged =
+      changes['heatmapMode'] || changes['resultProtocol'] || changes['computeEngineMode'];
+    const range = this.externalDynamicRange;
+    if (
+      (selectionChanged || changes['externalDynamicRange']) &&
+      range &&
+      Number.isFinite(range.min) &&
+      Number.isFinite(range.max) &&
+      range.min < range.max
+    ) {
+      if (selectionChanged || !this.isDynamicRangeDirty) this.draftDynamicRange = { ...range };
+      this.dynamicRange = { ...range };
     }
   }
 
@@ -180,19 +187,12 @@ export class BannerComponent implements OnInit, OnChanges {
     return mode;
   }
 
-  applyExternalDynamicRange(range: DynamicRange): void {
-    if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return;
-    this.dynamicRange = { min: range.min, max: range.max };
-    this.draftDynamicRange = { min: range.min, max: range.max };
-  }
-
   get isDynamicRangeDraftValid(): boolean {
     if (this.activeHeatmapMode === 'coverage') {
       return false;
     }
 
-    const minValue = Number(this.draftDynamicRange.min);
-    const maxValue = Number(this.draftDynamicRange.max);
+    const { min: minValue, max: maxValue } = this.draftDynamicRange;
 
     if (!Number.isFinite(minValue) || !Number.isFinite(maxValue)) {
       return false;

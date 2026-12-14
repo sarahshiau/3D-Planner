@@ -91,7 +91,7 @@ export function readPanelResult(
   const observationOutput =
     raw === null ? null : { subfieldStatisticsAnalysis: Array.isArray(subfields) ? subfields : [] };
   return {
-    evaluationFunc: input?.['evaluationFunc'] as unknown,
+    evaluationFunc: resultRecord(input?.['algorithm'])?.['evaluationFunc'] ?? input?.['evaluationFunc'],
     protocolOutput,
     output: selectedOutput,
     observationOutput,

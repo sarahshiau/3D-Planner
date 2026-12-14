@@ -189,6 +189,60 @@ function areaGroups(
   });
 }
 
+function submittedAreaGroups(
+  areas: unknown[],
+  output: RecordValue,
+  subfields: readonly SubfieldRow[],
+  localize: UiText,
+): ResultGroupVm[] {
+  const results = rows(record(output['evaluationResult'])['subfield']);
+  return areas.flatMap((entry) => {
+    const area = record(entry);
+    const id = Number(area['id']);
+    const result = record(resolveSubfieldStatRow(results, id));
+    const name = subfields.find((item) => item.subfieldID === id)?.name || localize('觀測區域{{id}}', { id });
+    const indices = new Map<string, number>();
+    return rows(area['func']).flatMap((raw, i) => {
+      const goal = record(raw);
+      const type = String(goal['type']);
+      const speed = type === 'ulThroughput' || type === 'dlThroughput';
+      const metric = speed ? 'throughput' : type;
+      const actual = record(result[metric]);
+      const target = ratio(goal['areaRatio']);
+      if (target === null) return [];
+      const index = indices.get(metric) ?? 0;
+      indices.set(metric, index + 1);
+      const returned = rows(actual['ratio'])[index];
+      const share = ratio(type === 'coverage' ? actual['ratio'] : speed ? record(returned)[type] : returned);
+      const key = 'subfield-' + id + '-' + i;
+      const title =
+        type === 'coverage'
+          ? '訊號覆蓋'
+          : type === 'signalQuality'
+            ? '訊號品質'
+            : type === 'signalStrength'
+              ? '訊號強度'
+              : '傳輸速率';
+      const unit = speed ? 'Mbps' : type === 'signalQuality' ? 'dB' : 'dBm';
+      const suffix =
+        type === 'coverage'
+          ? ''
+          : [
+              speed ? (type === 'ulThroughput' ? 'UL' : 'DL') : '',
+              compare(goal['compliance']),
+              display(asFiniteNumber(goal['value']), unit),
+            ]
+              .filter(Boolean)
+              .join(' ');
+      return [
+        summarizeGroup(key, localize('強化{{name}}{{metric}}', { name, metric: localize(title) }), [
+          makeCard(key, 1, localize('場域內面積'), '>=', '%', target, share, suffix),
+        ]),
+      ];
+    });
+  });
+}
+
 export function buildResultPanelVm(
   input: {
     evaluationFunc: unknown;
@@ -204,7 +258,14 @@ export function buildResultPanelVm(
   const output = record(input.output);
   const mode = snapshot['selectedPlanningMode'];
   let groups: ResultGroupVm[];
-  if (mode === 'area') {
+  if (
+    Array.isArray(submitted['subfield']) &&
+    submitted['subfield'].length &&
+    !submitted['field'] &&
+    !submitted['ue']
+  ) {
+    groups = submittedAreaGroups(submitted['subfield'], output, input.subfields, localize);
+  } else if (mode === 'area') {
     groups = areaGroups(snapshot['observeAreaPlans'], output, input.observations, input.subfields, localize);
   } else if (
     mode === 'ue' ||

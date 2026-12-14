@@ -12,6 +12,7 @@
 
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
+import { buildStoreTaskAntennaInBsFromRow } from '../builders/bs-legacy-serializer';
 
 import {
   FieldCategory,
@@ -56,7 +57,8 @@ import {
 
 type ZoneInput = Omit<ZoneFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string };
 type GisZoneInput = ZoneInput & { meshId: number };
-type SavedRegionShape = Pick<RegionalDivisionRowInput, 'vertices' | 'rotateAngle' | 'rotateCenter' | 'radius' | 'color'>;
+type SavedRegionShape = Pick<RegionalDivisionRowInput, 'vertices' | 'rotateAngle' | 'rotateCenter' | 'radius' | 'color'> &
+  Partial<Pick<RegionalDivisionRowInput, 'shapeType' | 'floorId'>>;
 
 type ObservationAreaPosition = Pick<ObserveFieldRow, 'x' | 'y' | 'z'> & { meshId: number };
 
@@ -168,6 +170,13 @@ export class FieldDomainStoreService {
 
   /* ================== Add Methods ================== */
 
+  private availableEntityId(rows: { seq: number; candidateId?: number; entityId?: number }[], seq: number) {
+    const used = new Set(rows.map(row => row.candidateId ?? row.entityId ?? row.seq));
+    let id = seq;
+    while (used.has(id)) id++;
+    return id;
+  }
+
   addObstacle(
     data: Omit<ObstacleFieldRow, 'id' | 'seq' | 'category'> & { objectName?: string }
   ): ObstacleFieldRow {
@@ -235,7 +244,7 @@ export class FieldDomainStoreService {
     source: ExistingBsFieldRow,
     placement: Pick<ExistingBsFieldRow, 'x' | 'y' | 'z' | 'meshId'> & { ownerMeshId: number; objectName?: string },
   ): ExistingBsFieldRow {
-    const { restoredAp, ...settings } = this.copyFieldRowSettings(source);
+    const { restoredAp, restoredAntennas, ...settings } = this.copyFieldRowSettings(source);
     return this.addExistingBs({ ...settings, ...placement });
   }
 
@@ -251,6 +260,7 @@ export class FieldDomainStoreService {
       seq,
       category: 'intelligentPanel',
       ...data,
+      entityId: this.availableEntityId(this.snapshot.intelligentPanels, seq),
     };
 
     const next = {
@@ -285,6 +295,7 @@ export class FieldDomainStoreService {
       seq,
       category: 'candidateBs',
       ...data,
+      candidateId: this.availableEntityId(this.snapshot.candidateBs, seq),
     };
 
     const next = {
@@ -316,6 +327,7 @@ export class FieldDomainStoreService {
       seq,
       category: 'candidateRis',
       ...data,
+      candidateId: this.availableEntityId(this.snapshot.candidateRis, seq),
     };
 
     const next = {
@@ -347,6 +359,7 @@ export class FieldDomainStoreService {
       seq,
       category: 'ue',
       ...data,
+      entityId: this.availableEntityId(this.snapshot.ueList, seq),
     };
 
     const next = {
@@ -398,14 +411,15 @@ export class FieldDomainStoreService {
       color: region.color,
       radius: region.radius,
       shapeType: region.shapeType,
+      floorId: region.floorId,
     });
   }
 
   restoreGisZone(data: GisZoneInput, shape: SavedRegionShape, savedId: number): ZoneFieldRow {
     const row = this.createZoneRow(data);
     const preferredId = Number.isFinite(savedId) && savedId > 0 ? savedId : row.seq;
-    const geometry = shape.vertices.length >= 3 ? shape : buildGisZoneRegionGeometry(row);
-    return this.insertGisZone(row, { ...shape, ...geometry }, preferredId);
+    const shapeType = shape.shapeType ?? (shape.vertices.length === 3 ? 'triangle' : 'rectangle');
+    return this.insertGisZone(row, { ...shape, shapeType }, preferredId);
   }
 
   private createZoneRow(data: ZoneInput): ZoneFieldRow {
@@ -796,9 +810,13 @@ export class FieldDomainStoreService {
     const zone = state.zones[index];
     if (!zone) return;
 
+    const region = this.findZoneRegion(state, zone);
+    if (region?.shapeType === 'circle' && (patch.length !== undefined || patch.width !== undefined)) {
+      const diameter = patch.length !== undefined && patch.length !== zone.length ? patch.length : patch.width ?? zone.length;
+      patch = { ...patch, length: diameter, width: diameter };
+    }
     const zones = this.changedRowsById(state.zones, id, patch);
     const next = zones[index];
-    const region = this.findZoneRegion(state, zone);
     let regionalDivisions = state.regionalDivisions;
     if (region) {
       const geometryChanged = next !== zone && (next.x !== zone.x || next.y !== zone.y ||
@@ -806,6 +824,7 @@ export class FieldDomainStoreService {
       const geometry = geometryChanged ? transformGisZoneRegionGeometry(region, zone, next) : {};
       regionalDivisions = this.changedRowsById(regionalDivisions, region.id, {
         ...geometry,
+        ...(region.shapeType === 'circle' && next.length !== zone.length ? { radius: next.length / 2 } : {}),
         pathLossModelId: patch.pathLossModelId === undefined ? region.pathLossModelId : patch.pathLossModelId,
       });
     }
@@ -867,6 +886,25 @@ export class FieldDomainStoreService {
     if (existingBs === state.existingBs) return;
     const row = existingBs.find(item => item.id === id)!;
     if (row.restoredAp && !patch.restoredAp) delete row.restoredAp;
+    if (row.restoredAntennas?.length && !patch.restoredAntennas) {
+      const previous = state.existingBs.find(item => item.id === id)!;
+      const axes = ['x', 'y', 'z'] as const;
+      const moved = axes.some(axis => previous[axis] !== row[axis]);
+      const edited = buildStoreTaskAntennaInBsFromRow(row);
+      row.restoredAntennas = row.restoredAntennas.map((antenna, i) => {
+        const pos = antenna['position'] as { coordinate: number[]; installation?: string };
+        const changes = i === 0 ? {
+          ...(patch.antennaId != null && { modelId: row.antennaId }),
+          ...(patch.placementConfig && { angle: edited['angle'], installation: row.placementConfig?.installation }),
+          ...(patch.antennaRuntime && { gain: edited['gain'] }),
+          ...((patch.antennaRuntime || patch.centerFrequency != null) &&
+            { ulFrequency: edited['ulFrequency'], dlFrequency: edited['dlFrequency'] }),
+        } : {};
+        return { ...antenna, ...changes, ...(moved && { position: {
+          ...pos, coordinate: axes.map((axis, n) => pos.coordinate[n] + row[axis] - previous[axis]),
+        } }) };
+      });
+    }
     this.setState({ ...state, existingBs });
   }
 

@@ -2,9 +2,9 @@ const { installGisEditorAccess } = require('./gis-editor-browser.cjs');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fullProtocolRequestBaselines = {
-  '5G': { count: 8, digest: '0a97c0ddf29fbd1ead94912dc08834365fb2fc58aebd401d276a4f451e18cd26' },
-  'WiFi': { count: 8, digest: '9e78a6f40b750f01a55678b97520469e84f52f3e4903f1bae91fcc036f14c206' },
-  '5G+WiFi': { count: 8, digest: '959cd4b5e2f6723dbf0a567a92a0dc57adbbf7ed35351b7b0bb3bda4eeeb94ab' },
+  '5G': { count: 8, digest: '9f01bf8e1882e93941a7ed1f4b6a86c0daa27852c5a02953ceaa07afa7cdfc44' },
+  'WiFi': { count: 8, digest: '1d76fd5b8aed2ad6fc9b18613179976ef48a2f641979caef230ecdcc1a95f93f' },
+  '5G+WiFi': { count: 8, digest: 'ab399d95a30fce186d6437a426003ea50b15d59f7743937d6af00909077ea345' },
 };
 const fs = require('node:fs');
 const http = require('node:http');
@@ -88,8 +88,12 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
         if (settings.holdUpdate) await settings.holdUpdate;
         status = settings.updateStatus ?? 200;
       }
-    } else if (endpoint === '/api/simulation') {
+    } else if (endpoint === '/api/simulation' || endpoint === '/api/calculate') {
       json = settings.jobId ? { taskid: settings.jobId } : {};
+      if (endpoint === '/api/calculate' && settings.calculateError) {
+        status = settings.calculateError.status;
+        json = settings.calculateError.body;
+      }
       requests.push({ endpoint, body });
     } else if (/^\/api\/(progress|completeCalcResult|getHeatmap)\//.test(endpoint)) {
       requests.push({ endpoint });
@@ -101,8 +105,8 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
       }
       if (endpoint.startsWith('/api/completeCalcResult/')) {
         const [, , , taskId, sessionId] = endpoint.split('/');
-        const input = requests.findLast(item => item.endpoint === '/api/simulation')?.body;
-        json = { metadata: { taskId, sessionId }, ...(input ? { input } : {}), output: {} };
+        const input = requests.findLast(item => ['/api/simulation', '/api/calculate'].includes(item.endpoint))?.body;
+        json = { metadata: { taskId, sessionId }, ...(input ? { input } : {}), output: settings.output ?? {} };
       }
     } else if (endpoint === '/api/storeResult') {
       requests.push({ endpoint, body });
@@ -483,7 +487,7 @@ async function verifyExistingRisProperties(browser, origin) {
       await editor.executeStoreTask('update');
     }, original);
     const originalRis = requests.findLast(item => item.body?.action === 'update').body.risList.defaultRis;
-    assert.deepEqual(originalRis.map(row => row.risId), [50, 60]);
+    assert.deepEqual(originalRis.map(row => row.modelId), [50, 60]);
 
     const menu = page.locator('.floating-menu');
     const properties = menu.locator('.properties-panel');
@@ -585,7 +589,7 @@ async function verifyExistingRisProperties(browser, origin) {
       if (!confirmed) {
         assert.deepEqual(savedRis, originalRis);
       } else {
-        assert.deepEqual(savedRis.map(row => row.risId), [50, 60]);
+        assert.deepEqual(savedRis.map(row => row.modelId), [50, 60]);
         assert.deepEqual(savedRis[1], originalRis[1]);
         const { position, ...unchanged } = savedRis[0];
         assert.deepEqual({ ...unchanged, position: originalRis[0].position }, originalRis[0]);
@@ -694,7 +698,7 @@ async function verifyDeviceSettings(browser, origin) {
       }
     }
     const saved = await save();
-    assert.deepEqual(saved.risList.defaultRis.map(row => [row.risId, row.profileId, row.insHorizontal, row.insVertical]), [[81, 82, 12, 8]]);
+    assert.deepEqual(saved.risList.defaultRis.map(row => [row.modelId, row.profileId, row.angle.phiDeg, row.angle.thetaDeg]), [[81, 82, 348, 98]]);
     assert.deepEqual(errors, []);
     console.log('GIS device dialogs preserve radio aliases, antenna draft scope and selected RIS models and profiles');
   } finally {
@@ -799,7 +803,7 @@ async function verifyConfirmedRequirements(browser, origin) {
     assert.deepEqual(saved.apList.defaultAp.map(row => row.id), [8, 7]);
     const retained = saved.apList.defaultAp[0];
     assert.deepEqual([retained.floorId, retained.color], [3, ap.color]);
-    assert.deepEqual(retained.antenna[0], { ...ap.antenna[0], angle: { theta: 0, phi: 0, fixed: false } });
+    assert.deepEqual(retained.antenna[0], { ...ap.antenna[0], angle: { thetaDeg: 0, phiDeg: 0, fixed: false } });
     assert.deepEqual(saved.apList.defaultAp.map(row => [row.params.channel, row.params.txPower ?? row.txPower]).sort(),
       [['36', 13], ['44', 17]]);
     await panelButton('場域設定').click();
@@ -1610,7 +1614,7 @@ async function run() {
   }
 }
 
-module.exports = { browserFixture, openEditor, startEditorServer, stopEditorServer: () => server.close(), tile };
+module.exports = { browserFixture, openEditor, placeBaseStation, startEditorServer, stopEditorServer: () => server.close(), tile };
 if (require.main === module) {
   run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
 }

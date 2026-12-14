@@ -11,6 +11,7 @@ import {
 } from '@babylonjs/core';
 import type { Subscription } from 'rxjs';
 import type { AntennaApiDto } from '../../../models/antenna/antenna.api.dto';
+import { isWifiAntennaName } from '../../../utils/radio-band-options.util';
 import type {
   CandidateBsFieldRow,
   CandidateRisFieldRow,
@@ -58,6 +59,7 @@ export const DEFAULT_ANTENNA_ROT = new Vector3(-Math.PI / 2, 0, 0);
 export class GisRadioScenePlacement {
   private __placeableSeq = 0;
   private antennas: AntennaApiDto[] = [];
+  planningAntennas: { value: string; label: string }[] = [];
   private antennaLoad: Subscription | null = null;
 
   constructor(
@@ -70,6 +72,9 @@ export class GisRadioScenePlacement {
     this.antennaLoad = catalog.getAntennasAsDto(session).subscribe({
       next: (ants) => {
         this.antennas = ants ?? [];
+        this.planningAntennas = this.antennas
+          .filter((a) => Number(a.antennaID) > 0 && !isWifiAntennaName(a.antennaName))
+          .map((a) => ({ value: String(a.antennaID), label: a.antennaName }));
       },
       error: () => {
         this.antennas = [];
@@ -89,6 +94,7 @@ export class GisRadioScenePlacement {
     this.antennaLoad?.unsubscribe();
     this.antennaLoad = null;
     this.antennas = [];
+    this.planningAntennas = [];
   }
 
   async defaultRis(catalog: Pick<ResourceCatalogService, 'defaultRis'>, signal?: AbortSignal) {

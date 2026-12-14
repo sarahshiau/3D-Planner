@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const dist = path.resolve(__dirname, '../dist/digital-twin-ui');
+const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jpX8AAAAASUVORK5CYII=', 'base64');
 const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg','.glb':'model/gltf-binary'};
 const server = http.createServer((req,res)=>{
@@ -1239,7 +1239,7 @@ async function verifyBuildingHistory(page, state, { edited, input }) {
     }));
     throw new Error(`Historical opening did not pause for retry: ${JSON.stringify({ status, queries: state.queries.length - queriesBeforeHistory, unusedFailures: state.fail })}`, { cause: error });
   });
-  await page.locator('app-edit-scene .loading-overlay .retry-btn').click();
+  await page.locator('app-edit-scene .loading-overlay').getByRole('button', { name: '再試一次', exact: true }).click();
   await page.waitForFunction(id => {
     const c = window.__editScene;
     return c?.floorMesh && !c.loading && c.sceneObjectRegistry.get(id)?.ownerNode;
@@ -1429,7 +1429,8 @@ async function verifyObstacleSettings(page, state, id, label) {
     assert.equal(saved.color, changes.color);
     near(saved.obstHeight, changes.obstacleHeight, .001);
     near(saved.position.heightM, changes.startHeight, .001);
-    near(saved.angle, changes.angle, .001);
+    // The GIS API measures counterclockwise from east. The editor displays clockwise degrees.
+    near(saved.angle, (360 - changes.angle % 360) % 360, .001);
     if (label === 'historical OSM') {
       assert.equal(saved.shape, 4);
       assert.equal(saved.obstLength, undefined);

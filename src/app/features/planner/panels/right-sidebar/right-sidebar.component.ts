@@ -237,9 +237,13 @@ export class RightSidebarComponent implements OnInit, OnChanges {
     { id: 'setting' as ResultNavId, icon: 'assets/icons/settingbtn.png', title: '場域設定' },
   ];
 
+  private readonly hasPlanningResult = computed(
+    () => this.executionModeSignal() === 'planning' && !!this.data.objectInput()?.algorithm?.evaluationFunc,
+  );
+
   readonly visibleResultButtons = computed(() => {
     return this.resultButtonsBase
-      .filter((btn) => btn.id !== 'result')
+      .filter((btn) => btn.id !== 'result' || this.hasPlanningResult())
       .map((btn) => {
         if (btn.id !== 'analysis') return btn;
         return {
@@ -286,11 +290,14 @@ export class RightSidebarComponent implements OnInit, OnChanges {
       }
     });
 
-    effect(() => {
-      if (this.activeResult() === 'result') {
-        this.activeResult.set(null);
-      }
-    });
+    effect(
+      () => {
+        if (this.activeResult() === 'result' && !this.hasPlanningResult()) {
+          this.activeResult.set(null);
+        }
+      },
+      { allowSignalWrites: true },
+    );
 
     // DEBUG: API_ONLY 資料血統驗證
     effect(() => {});
@@ -363,7 +370,7 @@ export class RightSidebarComponent implements OnInit, OnChanges {
   }
 
   selectResult(id: ResultNavId) {
-    if (id === 'result') {
+    if (id === 'result' && !this.hasPlanningResult()) {
       return;
     }
 

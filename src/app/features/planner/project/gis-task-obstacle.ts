@@ -1,4 +1,5 @@
 import type { ObstacleFieldRow } from '../../../models/field-domain.model';
+import { invertAzimuth } from '../../../utils/api-coordinate.util';
 import { normalizeObstacleColorHex, resolveObstacleMaterialId } from '../../../utils/obstacle-material.util';
 
 export const GIS_BUILDING_MATERIAL_ID = 2;
@@ -41,7 +42,7 @@ export function serializeGisTaskObstacle({ row, position, footprintPoints }: Gis
     obstLength: Number(row.width ?? 0),
     obstWidth: Number(row.length ?? 0),
     obstHeight: Number(row.height ?? 0),
-    angle: Number(row.angle ?? 0),
+    angle: invertAzimuth(Number(row.angle ?? 0)),
     materialId: resolveObstacleMaterialId(row, { fallbackId: GIS_BUILDING_MATERIAL_ID }),
     shape,
     color: normalizeObstacleColorHex(row.color),

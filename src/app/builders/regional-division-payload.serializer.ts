@@ -7,6 +7,7 @@ import type { FieldDomainState, RegionalDivisionFieldRow } from '../models/field
 import { createDefaultRegionalDivisionRow, DEFAULT_REGIONAL_DIVISION_COLOR } from '../models/field-domain.model';
 import { buildGisZoneRegionGeometry, GIS_ZONE_COLOR, gisZoneSceneObjectId } from '../utils/gis-zone.util';
 import type { TaskPayloadRegionalDivisionItem } from '../models/task-payload.model';
+import { regionShapeId, validateRegionShape } from '../utils/regional-division-shape.util';
 
 export interface SerializeRegionalDivisionContext {
   /** When row.pathLossModelId is null/undefined, use this numeric ID (field-level model). */
@@ -22,13 +23,6 @@ function isFinitePair(p: unknown): p is [number, number] {
     Number.isFinite(p[0]) &&
     Number.isFinite(p[1])
   );
-}
-
-function isValidVertices(v: unknown): v is [number, number][] {
-  if (!Array.isArray(v) || v.length < 3) {
-    return false;
-  }
-  return v.every(isFinitePair);
 }
 
 function centerFromVertices(vertices: [number, number][]): [number, number] {
@@ -52,14 +46,11 @@ export function serializeRegionalDivisionForPayload(
     return null;
   }
 
-  if (!isValidVertices(row.vertices)) {
-    console.warn('[RegionalDivisionPayloadSerializer] skip row: invalid vertices', row?.id);
-    return null;
-  }
-
-  const vertices = row.vertices.map(
-    (p) => [Number(p[0]), Number(p[1])] as [number, number]
-  );
+  const shapeId = regionShapeId(row);
+  validateRegionShape(row.regionID, {
+    id: shapeId, vertices: row.vertices, radius: row.radius, rotateAngle: row.rotateAngle, rotateCenter: row.rotateCenter,
+  });
+  const vertices = row.vertices.map(([x, y]): [number, number] => [x, y]);
 
   let modelId: number;
   if (row.pathLossModelId != null && Number.isFinite(Number(row.pathLossModelId))) {
@@ -84,11 +75,11 @@ export function serializeRegionalDivisionForPayload(
 
   return {
     regionId: row.regionID,
-    floorId: 1,
+    floorId: row.floorId ?? 1,
     color,
     pathLossModel: { id: modelId },
     shape: {
-      id: 0,
+      id: shapeId,
       vertices,
       radius: row.radius ?? 0,
       rotateAngle: row.rotateAngle ?? 0,

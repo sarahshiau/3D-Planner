@@ -269,7 +269,7 @@
               <span class="cfg-label">{{ '天線' | translate }}</span>
               <div class="cfg-control">
                   <select class="field-select antenna-select" [attr.title]="(selectedAntennaName || '') | translate" [(ngModel)]="tddConfig.antenna" (ngModelChange)="onPlanningFieldChanged()">
-                  <option *ngFor="let opt of antennaOptions" [value]="opt.value" [title]="opt.label | translate">{{ opt.label | translate }}</option>
+                  <option *ngFor="let opt of catalogAntennas ?? antennaOptions" [value]="opt.value" [title]="opt.label | translate">{{ opt.label | translate }}</option>
                 </select>
               </div>
             </div>
@@ -289,6 +289,10 @@
                 <div class="input-group input-group--short">
                   <input
                     type="number"
+                    step="any"
+                    [attr.aria-label]="'傳輸功率下限' | translate"
+                    [attr.aria-invalid]="powerRangeError ? 'true' : null"
+                    [attr.aria-describedby]="powerRangeError ? 'planning-power-error' : null"
                     [(ngModel)]="tddConfig.txPowerMin"
                     (ngModelChange)="onPlanningFieldChanged()" />
                   <span class="suffix">{{ tddConfig.txPowerUnit }}</span>
@@ -297,11 +301,18 @@
                 <div class="input-group input-group--short">
                   <input
                     type="number"
+                    step="any"
+                    [attr.aria-label]="'傳輸功率上限' | translate"
+                    [attr.aria-invalid]="powerRangeError ? 'true' : null"
+                    [attr.aria-describedby]="powerRangeError ? 'planning-power-error' : null"
                     [(ngModel)]="tddConfig.txPowerMax"
                     (ngModelChange)="onPlanningFieldChanged()" />
                   <span class="suffix">{{ tddConfig.txPowerUnit }}</span>
                 </div>
               </div>
+              <p *ngIf="powerRangeError as message" id="planning-power-error" class="power-range-error" role="alert">
+                {{ message | translate }}
+              </p>
             </div>
 
             <div class="cfg-item">
@@ -371,13 +382,14 @@
             </ng-container>
 
             <div class="cfg-item">
-              <span class="cfg-label">{{ '擴展係數' | translate }}</span>
+              <span class="cfg-label">{{ '終端速率係數' | translate }}</span>
               <div class="cfg-control">
                 <div class="input-group">
-                  <input
-                    type="number"
+                  <select class="field-select" [attr.aria-label]="'終端速率係數' | translate"
                     [(ngModel)]="tddConfig.spreadFactor"
-                    (ngModelChange)="onPlanningFieldChanged()" />
+                    (ngModelChange)="onPlanningFieldChanged()">
+                    <option *ngFor="let value of [1, 0.8, 0.75, 0.4]" [ngValue]="value">{{ value }}</option>
+                  </select>
                 </div>
               </div>
             </div>

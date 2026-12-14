@@ -17,6 +17,7 @@ const [bundle] = buildSync({
       export { FieldDomainStoreService } from './src/app/services/field-domain-store.service';
       export { prepareProjectTaskPayloads } from './src/app/builders/project-task-payload';
       export { buildStoreTaskV2Payload, buildSimulationV2Payload } from './src/app/builders/store-task-v2.serializer';
+      export { SimulationApiService } from './src/app/services/simulation-api.service';
     `,
     resolveDir: root,
   },
@@ -37,6 +38,89 @@ const {
 } = bundleModule.exports;
 
 const body = (value) => ({ body: JSON.stringify(value) });
+const calculation = input => {
+  let sent;
+  const http = { post: (url, data) => { assert.ok(url.endsWith('/calculate')); sent = JSON.parse(data); } };
+  new bundleModule.exports.SimulationApiService(http).postCalculation(input, { taskId: 'copy', taskName: 'GIS' });
+  return sent;
+};
+
+test('IDs remain JSON integers, with separate antenna identities and bounded slice map keys', () => {
+  const point = { xM: 2, yM: 5, heightM: 1 };
+  const antennas = [7, 2147483647].map(id => ({ id, modelId: 8, position: point }));
+  const input = { bsList: { defaultBs: [{ id: 17, position: point, antenna: antennas }] }, ueList: [{ id: 23, position: point }],
+    slice: { list: [{ id: 10, type: 'uRLLC', useState: false }], bsMap: { 17: [{ sliceId: 10 }] }, ueMap: { 23: [{ sliceId: 10 }] } } };
+  for (const make of [buildStoreTaskV2Payload, calculation, buildSimulationV2Payload]) {
+    const run = make(input);
+    assert.deepEqual(run.bsList.defaultBs[0].antenna.map(a => [a.id, a.modelId]), [[7, 8], [2147483647, 8]]);
+    assert.deepEqual(run.slice, input.slice);
+    for (const invalid of [null, 0, -1, '7', 1.5, 2147483648]) {
+      const old = structuredClone(input);
+      old.bsList.defaultBs[0].antenna[0].id = invalid;
+      assert.throws(() => make(old), /defaultBs\[0\].antenna\[0\].id.*2147483647/);
+    }
+    for (const key of ['01', '0', '-1', '2147483648']) {
+      assert.throws(() => make({ ...input, slice: { ...input.slice, bsMap: { [key]: [] } } }), /bsMap/);
+    }
+  }
+});
+
+test('two floors retain their own heatmap heights and draft gaps are rejected at computation', () => {
+  const floors = [{ floorId: 2, floorName: '二樓', floorHeight: 4 }, { floorId: 1, floorName: '大廳', floorHeight: 3 }];
+  const height = [{ floorId: 1, sliceHeight: [0, 1.5] }, { floorId: 2, sliceHeight: [4, 5] }];
+  const input = { action: 'update', taskName: 'Floors', taskId: 'old', sessionId: 'session', map: { floorInfo: floors, height } };
+  for (const make of [buildStoreTaskV2Payload, calculation, buildSimulationV2Payload]) {
+    assert.deepEqual(make(input).map.floorInfo, floors);
+    assert.deepEqual(make(input).map.height, height);
+    assert.deepEqual(make({ ...input, zValue: '[2]' }).map.height, [{ floorId: 1, sliceHeight: [2] }, height[1]]);
+  }
+  for (const bad of [[height[0]], [height[0], { floorId: 2, sliceHeight: [] }]]) {
+    const draft = { ...input, map: { floorInfo: floors, height: bad } };
+    assert.deepEqual(buildStoreTaskV2Payload(draft).map.height, bad);
+    for (const make of [calculation, buildSimulationV2Payload]) assert.throws(() => make(draft), /樓層/);
+  }
+  for (const make of [buildStoreTaskV2Payload, calculation, buildSimulationV2Payload]) {
+    assert.throws(() => make({ ...input, map: { floorInfo: floors, height: [height[0], height[0]] } }), /樓層編號重複/);
+  }
+  const nullable = { ...input, map: { height, floorInfo: [{ floorId: 2, floorName: null, floorMaterialId: null }, floors[1]] } };
+  assert.deepEqual(buildStoreTaskV2Payload(nullable).map.floorInfo[0], nullable.map.floorInfo[0]);
+  for (const make of [calculation, buildSimulationV2Payload]) assert.deepEqual(make(nullable).map.floorInfo[0], { floorId: 2 });
+});
+
+test('draft slice state stays undecided and simulation and calculate require a choice and enabled bandwidth', () => {
+  const run = item => ({ slice: { list: [item], bsMap: { '1': [{ sliceId: 8, priority: null }] }, ueMap: {} } });
+  const slice = { id: 8, sliceType: 'URLLC', bandwidth: null };
+  assert.deepEqual(buildStoreTaskV2Payload(run(slice)).slice.list, [{ id: 8, type: 'uRLLC', bandwidth: null }]);
+  for (const make of [calculation, buildSimulationV2Payload]) {
+    for (const state of [undefined, null, 'false']) assert.throws(() => make(run({ ...slice, useState: state })), /選擇/);
+    assert.throws(() => make(run({ ...slice, useState: true })), /切片 8 的頻寬/);
+    const disabled = make(run({ ...slice, useState: false })).slice;
+    assert.deepEqual(disabled.list, [{ id: 8, type: 'uRLLC', useState: false }]);
+    assert.deepEqual(disabled.bsMap['1'], [{ sliceId: 8 }]);
+    assert.equal(make(run({ ...slice, useState: true, bandwidth: 20 })).slice.list[0].bandwidth, 20);
+  }
+});
+
+test('simulation clears all three public candidate pools without changing storage or 5G planning input', () => {
+  const point = { xM: 12, yM: 28, heightM: 6 };
+  const pool = id => ({ position: [{ id, ...point, installation: 'Customized', floorId: 1 }], antenna: { modelId: 9, frequency: 3600 } });
+  const ris = { id: 33, floorId: 1, position: point, modelId: 8, profileId: 9, angle: { thetaDeg: 85, phiDeg: 15 } };
+  const draft = { isSimulation: true, bsList: { candidateBs: pool(21) }, apList: { candidateAp: pool(27) }, risList: { defaultRis: [{ ...ris, id: 3 }], candidateRis: [ris] } };
+  const original = structuredClone(draft);
+  const sim = buildSimulationV2Payload(draft);
+  assert.deepEqual([sim.bsList.candidateBs, sim.apList.candidateAp, sim.risList.candidateRis], [{ position: [] }, { position: [] }, []]);
+  assert.deepEqual(sim.risList.defaultRis, draft.risList.defaultRis);
+  const stored = buildStoreTaskV2Payload(draft);
+  assert.deepEqual([stored.bsList.candidateBs, stored.apList.candidateAp, stored.risList.candidateRis], [pool(21), pool(27), [ris]]);
+  const plan = calculation({ ...draft, apList: { candidateAp: { position: [] } } });
+  assert.deepEqual([plan.bsList.candidateBs, plan.risList.candidateRis], [pool(21), [ris]]);
+  const marker = { position: [], antenna: { modelId: [], frequency: [] } };
+  for (const make of [buildStoreTaskV2Payload, calculation, buildSimulationV2Payload]) {
+    const empty = make({ bsList: { candidateBs: marker }, apList: { candidateAp: marker } });
+    assert.deepEqual([empty.bsList.candidateBs, empty.apList.candidateAp], [{ position: [] }, { position: [] }]);
+  }
+  assert.deepEqual(draft, original);
+});
 const payload = { sessionid: 'session-a' };
 const buildSave = async () => payload;
 const until = async (condition) => {
@@ -60,14 +144,15 @@ function createWorkflow(overrides = {}) {
     postStoreResult: (request) => record('store-result', [request], {}),
   }, {
     postSimulation: (_, opts) => record('submit', [opts], body({ taskid: 'run-d' })),
+    postCalculation: (_, opts) => record('calculate', [opts], body({ taskid: 'run-d' })),
   }, {
     getProgress: (...args) => record('poll', args, { progress: 100 }),
     getCompleteCalcResult: (...args) => record('result', args, { metadata: { taskId: args[0], sessionId: args[1] }, output: {} }),
     getHeatmap: (...args) => record('heatmap', args, {}),
   });
-  const run = (controller = new AbortController(), updates = []) => flow.simulate(
+  const run = (controller = new AbortController(), updates = [], mode = 'simulation') => flow.compute(
     'Project B', async () => ({ store: payload, buildSimulation: () => payload }),
-    () => payload.sessionid, controller.signal, (value) => updates.push(value),
+    () => payload.sessionid, controller.signal, (value) => updates.push(value), mode,
   );
   return { flow, calls, run };
 }
@@ -305,14 +390,57 @@ test('missing and mismatched identifiers never advance to an unrelated operation
   assert.equal((await flow.save('update', 'Legacy', buildSave)).taskId, 'project-a');
 });
 
-test('progress waits for both engines, retries request timeouts, and terminates on a gateway timeout', async (t) => {
+for (const mode of ['planning', 'simulation']) {
+  test(`${mode} reads results and heatmap only after all enabled engines finish`, async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const done = { progress: 100 };
+    const bothDone = { pathLoss: done, rayTracing: done };
+    for (const replies of [
+      [{ pathLoss: done }, { pathLoss: done, rayTracing: { progress: 0 } },
+        { pathLoss: done, rayTracing: null }, { pathLoss: done, rayTracing: {} },
+        { pathLoss: done, rayTracing: { progress: 70 } }, bothDone],
+      [{ pathLoss: { progress: 40 }, rayTracing: done }, bothDone],
+      [{ pathLoss: done, rayTracing: null }],
+    ]) {
+      let polls = 0;
+      const { flow, calls, run } = createWorkflow({ poll: () => of(replies[polls++]) });
+      flow.restoreProject('project-a', 'Project A');
+      const reads = () => calls.filter(([name]) => name === 'result' || name === 'heatmap');
+      const updates = [];
+      const finished = run(new AbortController(), updates, mode);
+      for (const reply of replies.slice(0, -1)) {
+        await new Promise(setImmediate);
+        assert.deepEqual(reads(), [], 'premature result request after ' + JSON.stringify(reply));
+        assert.ok(!updates.includes(100));
+        t.mock.timers.tick(3000);
+      }
+      await finished;
+      assert.equal(polls, replies.length);
+      assert.equal(updates.at(-1), 100);
+      assert.deepEqual(reads(), [['result', 'run-d', 'session-a'], ['heatmap', 'run-d', 'session-a']]);
+    }
+  });
+}
+
+test('a ray tracing failure stops planning and simulation before either result request', async () => {
+  for (const mode of ['planning', 'simulation']) {
+    const failed = { progress: -1, error: { code: 'RT_ENGINE_ERROR' } };
+    const { flow, calls, run } = createWorkflow({ poll: () => of({ pathLoss: { progress: 100 }, rayTracing: failed }) });
+    flow.restoreProject('project-a', 'Project A');
+    await assert.rejects(run(new AbortController(), [], mode), mode === 'planning' ? /RT_ENGINE_ERROR/ : /progress: -1/);
+    assert.equal(calls.at(-1)[0], 'poll');
+  }
+});
+
+test('progress retries request timeouts and unreadable legacy progress, and terminates on a gateway timeout', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
   let polls = 0;
   const { flow, calls, run } = createWorkflow({
     poll: () => {
       polls++;
       if (polls === 1) return NEVER;
-      if (polls === 2) return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 40 } });
+      if (polls === 2) return throwError(() => ({ error: { text: '{"progress":,"index":-1}' } }));
+      if (polls === 3) return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 40 } });
       assert.deepEqual(updates, [40]);
       assert.equal(calls.some(c => c[0] === 'result'), false);
       return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 100 } });
@@ -323,7 +451,10 @@ test('progress waits for both engines, retries request timeouts, and terminates 
   const pending = run(new AbortController(), updates);
   await until(() => polls === 1);
   t.mock.timers.tick(10000);
-  t.mock.timers.reset();
+  for (let attempt = 1; attempt < 4; attempt++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(3000);
+  }
   await pending;
   assert.deepEqual(updates, [40, 100]);
   assert.ok(calls.filter(c => c[0] === 'poll').every(c => c[1] === 'run-d'));
@@ -406,7 +537,7 @@ test('simulation prepares the request pair once and checks the live session befo
   let activeSession = payload.sessionid;
   let preparations = 0;
   let builtSimulation = 0;
-  const run = flow.simulate('Project A', async () => {
+  const run = flow.compute('Project A', async () => {
     preparations++;
     return { store: payload, buildSimulation: () => { builtSimulation++; return payload; } };
   }, () => activeSession, new AbortController().signal, () => {});

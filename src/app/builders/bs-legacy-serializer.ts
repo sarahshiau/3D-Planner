@@ -414,7 +414,7 @@ function normalizeStoreTaskTddParam(tddParam: unknown): Record<string, unknown> 
 
   return {
     dl: normalizeStoreTaskDuplexParamSide(dlRaw, STORE_TASK_TDD_DL_DEFAULTS, frameRatio),
-    ul: normalizeStoreTaskDuplexParamSide(ulRaw, STORE_TASK_TDD_UL_DEFAULTS, frameRatio),
+    ul: { ...normalizeStoreTaskDuplexParamSide(ulRaw, STORE_TASK_TDD_UL_DEFAULTS, 100 - frameRatio), frameRatio: 100 - frameRatio },
   };
 }
 
@@ -538,7 +538,7 @@ export function normalizeStoreTaskAntennaInBs(item: unknown, index: number): Rec
     id: Number.isFinite(parsedId) && parsedId > 0 ? parsedId : index + 1,
     ...(raw['modelId'] != null ? { modelId: Number(raw['modelId']) } : {}),
     floorId: Number.isFinite(floorId) ? floorId : 1,
-    position: {
+    position: posRaw['xM'] != null || posRaw['latitude'] != null ? posRaw : {
       coordinate: [
         Number(coordinate[0] ?? 0),
         Number(coordinate[1] ?? 0),
@@ -546,12 +546,13 @@ export function normalizeStoreTaskAntennaInBs(item: unknown, index: number): Rec
       ],
       installation: posRaw['installation'] ?? raw['installation'] ?? STORE_TASK_INSTALLATION,
     },
+    ...(raw['installation'] != null && { installation: raw['installation'] }),
     gain: Number(raw['gain'] ?? 0),
     ulFrequency: Number(raw['ulFrequency'] ?? 0),
     dlFrequency: Number(raw['dlFrequency'] ?? 0),
     angle: {
-      theta: Number(angleRaw['theta'] ?? 0),
-      phi: Number(angleRaw['phi'] ?? 0),
+      theta: Number(angleRaw['thetaDeg'] ?? angleRaw['theta'] ?? 0),
+      phi: Number(angleRaw['phiDeg'] ?? angleRaw['phi'] ?? 0),
       fixed: !!angleRaw['fixed'],
     },
   };
@@ -627,7 +628,7 @@ export function buildStoreTaskDefaultBsItemFromRow(
         mimo: dlLayers,
       },
       ul: {
-        frameRatio,
+        frameRatio: 100 - frameRatio,
         frequency,
         bandwidth,
         scs,
@@ -670,7 +671,7 @@ export function buildStoreTaskDefaultBsItemFromRow(
       band,
       duplex,
     }),
-    antenna: [buildStoreTaskAntennaInBsFromRow(row)],
+    antenna: row.restoredAntennas ?? [buildStoreTaskAntennaInBsFromRow(row)],
   });
 }
 
@@ -789,27 +790,7 @@ function resolveStoreTaskCandidateAp(
     return { ...EMPTY_STORE_TASK_CANDIDATE_AP };
   }
 
-  const raw = opts.candidateAp;
-  if (raw && typeof raw === 'object') {
-    const positions = Array.isArray(raw.position) ? raw.position : [];
-    const ant = raw.antenna ?? { id: [], frequency: [] };
-    if (
-      positions.length > 0 ||
-      (Array.isArray(ant.id) && ant.id.length > 0) ||
-      (Array.isArray(ant.frequency) && ant.frequency.length > 0)
-    ) {
-      return {
-        position: positions,
-        antenna: {
-          id: (Array.isArray(ant.id) ? ant.id : []).map((v) => Number(v)).filter(Number.isFinite),
-          frequency: (Array.isArray(ant.frequency) ? ant.frequency : [])
-            .map((v) => Number(v))
-            .filter(Number.isFinite),
-        },
-      };
-    }
-  }
-  return { ...EMPTY_STORE_TASK_CANDIDATE_AP };
+  return normalizeStoreTaskCandidateBs(opts.candidateAp) ?? { ...EMPTY_STORE_TASK_CANDIDATE_AP };
 }
 
 /** 由場域 candidateBs 列組裝 storeTask `bsList.candidateBs`（規劃模式）。 */
@@ -817,12 +798,11 @@ export function buildStoreTaskCandidateBsFromFieldRows(
   rows: CandidateBsFieldRow[],
   antennaMeta?: { id?: number; frequency?: number }
 ): StoreTaskCandidateBsPayload {
-  const antId = Number.isFinite(Number(antennaMeta?.id)) ? Number(antennaMeta?.id) : 1;
-  const freq = Number.isFinite(Number(antennaMeta?.frequency))
-    ? Number(antennaMeta?.frequency)
-    : 4850;
+  const antId = Number(antennaMeta?.id);
+  const freq = Number(antennaMeta?.frequency);
 
   const position = (rows ?? []).map((row) => ({
+    id: row.candidateId ?? row.seq,
     coordinate: [Number(row?.x ?? 0), Number(row?.y ?? 0), Number(row?.z ?? 0)],
     installation: storeTaskInstallationValue(row?.installation),
     floorId: 1,
@@ -831,8 +811,8 @@ export function buildStoreTaskCandidateBsFromFieldRows(
   return {
     position,
     antenna: {
-      id: position.length > 0 ? [antId] : [],
-      frequency: position.length > 0 ? [freq] : [],
+      id: position.length && Number.isInteger(antId) && antId > 0 ? [antId] : [],
+      frequency: position.length && Number.isFinite(freq) && freq > 0 ? [freq] : [],
     },
   };
 }
@@ -865,14 +845,13 @@ export function normalizeStoreTaskApList(
     defaultAp: defaultApSource.map((item, index) => {
       const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
       const parsedId = Number(row['id']);
-      const pos = Array.isArray(row['position']) ? row['position'] : [0, 0, 0];
       const antennaSource = Array.isArray(row['antenna']) ? row['antenna'] : [];
       return {
         id: Number.isFinite(parsedId) ? parsedId : index + 1,
         floorId: Number(row['floorId'] ?? 1),
         protocol: DEFAULT_WIFI_PROTOCOL,
         color: Array.isArray(row['color']) ? row['color'] : [...DEFAULT_WIFI_DISPLAY_COLOR],
-        position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
+        position: row['position'] ?? [0, 0, 0],
         txPower: Number(row['txPower'] ?? (row['params'] as Record<string, unknown>)?.['txPower'] ?? 0),
         powerUnit: String(row['powerUnit'] ?? (row['params'] as Record<string, unknown>)?.['powerUnit'] ?? 'dbm'),
         params: sanitizeStoreTaskApParams(row['params']),
@@ -908,7 +887,6 @@ export function normalizeStoreTaskDefaultBsItem(item: unknown, index: number): R
   const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
   const parsedId = Number(raw['id'] ?? raw['ID']);
   const floorId = Number(raw['floorId'] ?? 1);
-  const pos = Array.isArray(raw['position']) ? raw['position'] : [0, 0, 0];
   const color =
     Array.isArray(raw['color']) && raw['color'].length > 0
       ? [...(raw['color'] as unknown[])]
@@ -924,7 +902,7 @@ export function normalizeStoreTaskDefaultBsItem(item: unknown, index: number): R
     floorId: Number.isFinite(floorId) ? floorId : 1,
     protocol: normalizeStoreTaskBsProtocol(raw['protocol']),
     color,
-    position: [Number(pos[0] ?? 0), Number(pos[1] ?? 0), Number(pos[2] ?? 0)],
+    position: raw['position'] ?? [0, 0, 0],
     txPower: Number(raw['txPower'] ?? paramsRaw['txPower'] ?? 0),
     powerUnit: String(raw['powerUnit'] ?? paramsRaw['powerUnit'] ?? 'dbm'),
     params: sanitizeStoreTaskBsParams(raw['params']),
@@ -940,9 +918,11 @@ export function normalizeStoreTaskCandidateBs(candidate: unknown): StoreTaskCand
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null;
       const pos = entry as Record<string, unknown>;
+      if (pos['xM'] != null || pos['latitude'] != null) return { ...pos };
       const coordinate = Array.isArray(pos['coordinate']) ? pos['coordinate'] : null;
       if (!coordinate || coordinate.length < 3) return null;
       const row: Record<string, unknown> = {
+        ...(pos['id'] != null && { id: Number(pos['id']) }),
         coordinate: [
           Number(coordinate[0] ?? 0),
           Number(coordinate[1] ?? 0),
@@ -960,10 +940,10 @@ export function normalizeStoreTaskCandidateBs(candidate: unknown): StoreTaskCand
       ? (raw['antenna'] as Record<string, unknown>)
       : {};
   const antenna = {
-    id: (Array.isArray(antennaRaw['id']) ? antennaRaw['id'] : [])
+    id: (Array.isArray(antennaRaw['id']) ? antennaRaw['id'] : typeof antennaRaw['modelId'] === 'number' ? [antennaRaw['modelId']] : [])
       .map((v) => Number(v))
       .filter((v) => Number.isFinite(v)),
-    frequency: (Array.isArray(antennaRaw['frequency']) ? antennaRaw['frequency'] : [])
+    frequency: (Array.isArray(antennaRaw['frequency']) ? antennaRaw['frequency'] : typeof antennaRaw['frequency'] === 'number' ? [antennaRaw['frequency']] : [])
       .map((v) => Number(v))
       .filter((v) => Number.isFinite(v)),
   };

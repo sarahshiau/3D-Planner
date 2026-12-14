@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const root = path.resolve(__dirname, '../dist/digital-twin-ui');
+const root = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const saves = [];
 const mime = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
@@ -1311,7 +1311,7 @@ async function verifyGisZoneSync(page, restoredRegionId) {
     editor.handleRightPanelChange('field');
   }, restoredRegionId ?? null);
   await page.waitForSelector('app-edit-field-panel');
-  const expected = await page.evaluate(async restoredRegionId => {
+  const expected = await page.evaluate(async ({ restoredRegionId, savedRegions }) => {
     const editor = window.__editScene;
     const store = editor.fieldDomainStore;
     const panel = window.ng.getComponent(document.querySelector('app-edit-field-panel'));
@@ -1319,7 +1319,7 @@ async function verifyGisZoneSync(page, restoredRegionId) {
     const meshById = id => editor.sceneObjectRegistry.get(id)?.ownerNode;
     const pair = row => store.snapshot.regionalDivisions.find(region => region.sceneObjectId === String(row.meshId));
     const check = (ok, message) => { if (!ok) throw Error(message); };
-    const near = (a, b) => Math.abs(a - b) < .0003;
+    const near = (a, b, tolerance = .0003) => Math.abs(a - b) < tolerance;
     const samePoints = (actual, expected, tolerance = .0003) => actual.length === expected.length
       && expected.every(([x, y]) => actual.some(([a, b]) => Math.abs(x - a) < tolerance && Math.abs(y - b) < tolerance));
     const floor = editor.floorMesh.getBoundingInfo().boundingBox.minimumWorld;
@@ -1339,9 +1339,9 @@ async function verifyGisZoneSync(page, restoredRegionId) {
       check(row === rowById(row.id) && row.meshId === mesh.uniqueId && mesh.metadata.fieldRowId === row.id,
         'zone list and scene own the same field ID');
       check(near(world.center[0], row.x) && near(world.center[1], row.y), 'zone scene center matches the list');
-      // Saved GPS vertices are rounded to seven decimal places before restoration.
+      // The saved pivot and corners are independently rounded to seven GPS decimal places.
       const tolerance = restoredRegionId == null ? .0003 : .02;
-      check(region && near(region.rotateCenter[0], row.x) && near(region.rotateCenter[1], row.y)
+      check(region && near(region.rotateCenter[0], row.x, tolerance) && near(region.rotateCenter[1], row.y, tolerance)
         && near(region.rotateAngle, row.angle) && samePoints(region.vertices, world.vertices, tolerance),
       'zone regionalDivision matches the live rotated mesh');
       return region;
@@ -1349,7 +1349,15 @@ async function verifyGisZoneSync(page, restoredRegionId) {
     check(panel.zoneList.length === 2, 'two zones in the field panel');
     const originals = panel.zoneList.map(row => {
       const mesh = meshById(row.id);
-      return { row, mesh, region: assertPair(row, mesh), scene: sceneShape(mesh), material: mesh.material };
+      const region = assertPair(row, mesh);
+      if (savedRegions) {
+        const saved = savedRegions.find(item => item.regionId === region.regionID);
+        check(saved?.shape?.rotateCenter, 'restored zone has a saved pivot for its region ID');
+        const pivot = window.__gisTestCoordinates.fieldPoint(saved.shape.rotateCenter);
+        check(near(region.rotateCenter[0], pivot.x) && near(region.rotateCenter[1], pivot.y),
+          'restoring a rectangle retains its saved rotation pivot');
+      }
+      return { row, mesh, region, scene: sceneShape(mesh), material: mesh.material };
     });
     const source = originals.find(item => item.region.pathLossModelId === 31);
     check(source && (restoredRegionId == null || source.region.regionID === restoredRegionId), 'zone model and region ID restored');
@@ -1372,6 +1380,9 @@ async function verifyGisZoneSync(page, restoredRegionId) {
       check(copy.id !== source.row.id && clone.uniqueId !== source.mesh.uniqueId
         && copyRegion.regionID !== source.region.regionID && clone.material !== source.material
         && copyRegion.pathLossModelId === 31, 'zone copy gets independent IDs and preserves the path loss model');
+      check(near(copyRegion.rotateCenter[0] - source.region.rotateCenter[0], copy.x - source.row.x)
+        && near(copyRegion.rotateCenter[1] - source.region.rotateCenter[1], copy.y - source.row.y),
+      'zone copy translates the saved pivot by the same amount as the mesh');
 
       const position = { x: copy.x + .02, y: copy.y + .03, z: 0 };
       expectWrites(1, () => panel.onZonePositionChange(copy, position), 'zone panel position writes once');
@@ -1403,6 +1414,8 @@ async function verifyGisZoneSync(page, restoredRegionId) {
       const region = assertPair(moved, clone);
       check(near(moved.x, edited.x + 6) && near(moved.y, edited.y + 2) && moved.angle === edited.angle
         && moved.width === edited.width && moved.length === edited.length && region.regionID === copyRegion.regionID
+        && near(region.rotateCenter[0], editedRegion.rotateCenter[0] + 6)
+        && near(region.rotateCenter[1], editedRegion.rotateCenter[1] + 2)
         && samePoints(region.vertices, editedRegion.vertices.map(([x, y]) => [x + 6, y + 2])),
       'zone drag translates the region without rewriting the panel dimensions or angle');
       expectWrites(0, () => drag.onDragEndObservable.notifyObservers({}), 'zone repeated drag end');
@@ -1432,7 +1445,7 @@ async function verifyGisZoneSync(page, restoredRegionId) {
       if (leftover) panel.onClearZone(leftover);
       editor.handleRightPanelChange(null);
     }
-  }, restoredRegionId ?? null);
+  }, { restoredRegionId, savedRegions: restoredRegionId == null ? null : historical.field.regionalDivision });
   const saved = saves.at(-1).field.regionalDivision;
   const copy = saved.find(region => region.regionId === expected.region.regionID);
   assert.ok(copy);

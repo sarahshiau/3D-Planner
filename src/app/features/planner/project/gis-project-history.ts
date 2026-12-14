@@ -26,11 +26,11 @@ function readHistoryMap(map: any) {
   const savedSlices: unknown[] = Array.isArray(map?.height?.[0]?.sliceHeight)
     ? map.height[0].sliceHeight
     : [1.05];
-  const cutHeights = savedSlices
-    .map(Number)
-    .filter((value) => Number.isFinite(value) && value > 0)
-    .slice(0, 3)
-    .map(String);
+  const cutValues =
+    map?.height?.[0]?.floorId == null
+      ? savedSlices.map(Number).filter((value) => Number.isFinite(value) && value > 0)
+      : savedSlices.filter((value) => typeof value === 'number' && Number.isFinite(value));
+  const cutHeights = cutValues.slice(0, 3).map(String);
   const committed: CommittedMapData | null = bbox
     ? { provider: 'osm', zoom: 17, committedAtISO: new Date().toISOString(), bbox }
     : null;

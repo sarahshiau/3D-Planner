@@ -32,6 +32,7 @@ import {
   UeDelayTargetResult,
 } from 'src/app/components/modals/ue-delay-target-dialog/ue-delay-target-dialog.component';
 import { AlertService } from 'src/app/services/alert.service';
+import { buildPlanningPowerSetting, planningPowerRangeError } from 'src/app/builders/planning-algorithm';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import type {
   GoalMode,
@@ -69,7 +70,7 @@ type UeObjectivesState = {
   styleUrls: ['./edit-task-panel.component.scss'],
 })
 export class EditTaskPanelComponent implements OnInit, OnChanges {
-  private readonly confirmationLifetime = new AbortController();
+  private readonly panelLifetime = new AbortController();
   /* -------------------- 規劃目標（task panel） -------------------- */
   constructor(
     private dialog: MatDialog,
@@ -78,11 +79,12 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     destroyRef: DestroyRef,
   ) {
     this.lastCommittedPlanningMode = this.selectedPlanningMode;
-    destroyRef.onDestroy(() => this.confirmationLifetime.abort());
+    destroyRef.onDestroy(() => this.panelLifetime.abort());
   }
 
   @Input() initialPlanningSnapshot: Record<string, unknown> | null = null;
   @Input() goalMode: GoalMode = 'simulation';
+  @Input() catalogAntennas?: { value: string; label: string }[];
   @Output() planningModeCommitted = new EventEmitter<PlanningModeCommittedEvent>();
   @Output() planningSnapshotChange = new EventEmitter<Record<string, unknown>>();
 
@@ -174,19 +176,26 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       txCountManual: this.wholeAreaSettings.txCountManual,
       risCountMode: this.wholeAreaSettings.risCountMode,
       risCountManual: this.wholeAreaSettings.risCountManual,
-      wholeObjectives: JSON.parse(JSON.stringify(this.wholeObjectives)),
-      ueObjectives: JSON.parse(JSON.stringify(this.ueObjectives)),
-      areaObjectives: JSON.parse(JSON.stringify(this.areaObjectives)),
-      observeAreaPlans: JSON.parse(JSON.stringify(this.observeAreaPlans)),
+      wholeObjectives: structuredClone(this.wholeObjectives),
+      ueObjectives: structuredClone(this.ueObjectives),
+      areaObjectives: structuredClone(this.areaObjectives),
+      observeAreaPlans: structuredClone(this.observeAreaPlans),
       duplexMode: this.tddConfig.duplexMode,
-      tddConfig: JSON.parse(JSON.stringify(this.tddConfig)),
-      fddConfig: JSON.parse(JSON.stringify(this.fddConfig)),
+      tddConfig: { ...this.tddConfig },
+      fddConfig: { ...this.fddConfig },
     };
   }
 
   private emitPlanningSnapshot(): void {
     const snapshot = this.getPlanningPayloadSnapshot();
     this.planningSnapshotChange.emit(snapshot);
+  }
+
+  private emitSnapshotAfterInputCheck(): void {
+    // The parent also binds this snapshot to the result sidebar in the current check.
+    queueMicrotask(() => {
+      if (!this.panelLifetime.signal.aborted) this.emitPlanningSnapshot();
+    });
   }
 
   private restoreFromSnapshot(snapshot: any | null | undefined): void {
@@ -270,6 +279,14 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     if (changes['initialPlanningSnapshot'] && this.initialPlanningSnapshot) {
       this.restoreFromSnapshot(this.initialPlanningSnapshot);
     }
+    if (
+      this.catalogAntennas &&
+      changes['catalogAntennas'] &&
+      !this.catalogAntennas.some((a) => a.value === this.tddConfig.antenna)
+    ) {
+      this.tddConfig.antenna = this.catalogAntennas[0]?.value ?? '';
+      if (!changes['catalogAntennas'].firstChange) this.emitSnapshotAfterInputCheck();
+    }
   }
 
   private toGoalMode(mode: PlanningModeType): GoalMode {
@@ -282,7 +299,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     const toGoalMode = this.toGoalMode(mode);
 
     if (fromGoalMode === 'planning' && toGoalMode === 'simulation') {
-      const signal = this.confirmationLifetime.signal;
+      const signal = this.panelLifetime.signal;
       this.alertService
         .question(
           '這個目標設定的改變，會刪除掉場域上所有的可安裝無線基站及可安裝智慧反射面板位置!是否繼續執行?',
@@ -340,6 +357,12 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
 
   onPlanningFieldChanged(): void {
     this.emitPlanningSnapshot();
+  }
+
+  get powerRangeError(): string | null {
+    return this.goalMode === 'planning'
+      ? planningPowerRangeError(buildPlanningPowerSetting(this.tddConfig))
+      : null;
   }
 
   /* -------------------- 5G TDD 基站參數設定 -------------------- */
@@ -402,7 +425,9 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   ];
 
   get selectedAntennaName(): string | undefined {
-    return this.antennaOptions.find((option) => option.value === this.tddConfig.antenna)?.label;
+    return (this.catalogAntennas ?? this.antennaOptions).find(
+      (option) => option.value === this.tddConfig.antenna,
+    )?.label;
   }
 
   scsKHzOptions = [15, 30, 60];
@@ -429,23 +454,21 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   mcsTableOptions = [
     { value: '64QAM-table', label: '64QAM-table' },
     { value: '256QAM-table', label: '256QAM-table' },
-    { value: '64QAM-table', label: '64QAM-table-lowSE' },
+    { value: '64QAM-table-lowSE', label: '64QAM-table-lowSE' },
   ];
 
   ngOnInit(): void {
-    if (this.initialPlanningSnapshot) {
-      this.restoreFromSnapshot(this.initialPlanningSnapshot);
-    } else if (this.goalMode === 'planning' && this.selectedPlanningMode === 'current') {
+    if (
+      !this.initialPlanningSnapshot &&
+      this.goalMode === 'planning' &&
+      this.selectedPlanningMode === 'current'
+    ) {
       this.selectedPlanningMode = 'whole';
       this.lastCommittedPlanningMode = 'whole';
       this.activeConfigTab = 'planning';
-      this.onDuplexModeChange(this.tddConfig.duplexMode);
-    } else {
-      // 依目前 duplexMode 初始化對應的頻寬候選
-      this.onDuplexModeChange(this.tddConfig.duplexMode);
     }
-
-    this.emitPlanningSnapshot();
+    this.onDuplexModeChange(this.tddConfig.duplexMode);
+    this.emitSnapshotAfterInputCheck();
   }
 
   // SCS 變更處理

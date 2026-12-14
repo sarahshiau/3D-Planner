@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const dist = path.resolve(__dirname, '../dist/digital-twin-ui');
+const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const scriptSources = new Map();
 function sourcesForScript(file) {
   if (!scriptSources.has(file)) {
@@ -74,6 +74,7 @@ async function browserFixture(browser, origin) {
   };
   page.on('console', async message => {
     if (message.type() === 'error') {
+      if (message.text().startsWith('ERROR ')) errors.push(message.text());
       console.log('Browser error', ...(await Promise.all(message.args().map(arg => arg.jsonValue().catch(() => arg.toString())))));
     }
   });
@@ -95,6 +96,10 @@ async function browserFixture(browser, origin) {
     const body = req.method() === 'POST' ? req.postDataJSON() : undefined;
     let json = {};
     if (endpoint.endsWith('/interpreter')) json = { elements: [] };
+    if (endpoint.startsWith('/api/getAntenna/')) {
+      if (settings.catalogReady) await settings.catalogReady;
+      json = [{ antennaID: 21, antennaName: 'Fixture antenna', antennaType: 'omnidirectional', property: 'default' }];
+    }
     if (endpoint.startsWith('/api/history/')) json = { history: [] };
     if (endpoint.startsWith('/api/historyDetail/')) {
       requests.push({ endpoint });
@@ -104,7 +109,7 @@ async function browserFixture(browser, origin) {
       const ids = { create: settings.createId, update: body.taskId, storeAsNew: 'project-B', storeAsCopy: settings.copyId };
       json = ids[body.action] ? { taskId: ids[body.action] } : {};
       requests.push({ endpoint, body });
-    } else if (endpoint === '/api/simulation') {
+    } else if (endpoint === '/api/simulation' || endpoint === '/api/calculate') {
       json = settings.jobId ? { taskid: settings.jobId } : {};
       requests.push({ endpoint, body });
     } else if (/^\/api\/(progress|completeCalcResult|getHeatmap)\//.test(endpoint)) {
@@ -116,7 +121,7 @@ async function browserFixture(browser, origin) {
       }
       if (endpoint.startsWith('/api/completeCalcResult/')) {
         const [, , , taskId, sessionId] = endpoint.split('/');
-        const input = requests.findLast(item => item.endpoint === '/api/simulation')?.body;
+        const input = requests.findLast(item => ['/api/simulation', '/api/calculate'].includes(item.endpoint))?.body;
         const data = makeResult(settings.protocol, input, taskId);
         settings.savedResult = data.complete;
         settings.heatmap = data.heatmap;
@@ -171,14 +176,24 @@ function makeResult(protocol, input, taskId) {
   const output = {};
   const maps = {};
   if (protocol.includes('5G')) {
+    const plannedBs = [];
+    if (input?.algorithm?.evaluationFunc) {
+      const pool = input.bsList.candidateBs;
+      const { id: candidateId, installation, floorId, ...position } = pool.position[0];
+      plannedBs.push({
+        id: 2, txPower: 31,
+        antenna: [{ id: 1, candidateId, modelId: pool.antenna.modelId, floorId, position }],
+      });
+    }
     output['5G'] = {
-      chosenBsList: { defaultBs: [], candidateBs: [{ position: [23, 47, 2], txPower: 31 }] },
+      chosenBsList: { defaultBs: [], plannedBs },
       layeredModulationCount: [[1, 3]], layeredSignalLevelCount: [[3, 1]],
     };
     maps['5G'] = block(5);
   }
   if (protocol.includes('WiFi')) {
     output['Wi-Fi'] = {
+      // The same legacy candidate pool must be hidden in a simulation and visible in a saved plan.
       chosenApList: { defaultAp: [], candidateAp: [{ position: [51, 65, 2], txPower: 17 }] },
       layeredModulationCount: [[3, 1]], layeredSignalLevelCount: [[1, 3]],
     };
@@ -210,7 +225,7 @@ async function settle(page) {
   });
 }
 
-async function verifySidebar(page, protocol) {
+async function verifySidebar(page, protocol, planning) {
   const choices = protocol === '5G+WiFi' ? ['5G', 'Wi-Fi'] : [protocol === 'WiFi' ? 'Wi-Fi' : protocol];
   await page.evaluate(() => {
     const panel = window.ng.getComponent(document.querySelector('app-right-sidebar'));
@@ -249,7 +264,7 @@ async function verifySidebar(page, protocol) {
         await editor.onDownloadReport();
         if (panel.resultProtocolSignal() !== previousProtocol) throw Error('Report changed the sidebar protocol');
         return {
-          power: panel.currentObjectCards()[0]?.items.find(item => item.label === '功率')?.value,
+          powers: panel.currentObjectCards().map(card => card.items.find(item => item.label === '功率')?.value),
           reportBar,
           protocolChanges,
         };
@@ -259,7 +274,7 @@ async function verifySidebar(page, protocol) {
       }
     }, choice);
     assert.deepEqual(snapshot, {
-      power: choice === '5G' ? '31 dBm' : '17 dBm',
+      powers: planning ? [choice === '5G' ? '31 dBm' : '17 dBm'] : [],
       reportBar: percentages,
       protocolChanges: [],
     });
@@ -272,12 +287,35 @@ async function verifySidebar(page, protocol) {
 
 async function runCases(browser, origin) {
   for (const protocol of ['5G', 'WiFi', '5G+WiFi']) {
+    // The current calculate endpoint accepts 5G. Wi-Fi plans can also be read from history.
+    const planning = protocol === '5G';
     const { page, settings, requests, errors, assertEditorSkipsResultLibraries, assertDownloadedPlotlyTraces } = await browserFixture(browser, origin);
     settings.protocol = protocol;
     settings.omitUplink = protocol === '5G';
+    let releaseCatalog;
+    if (planning) settings.catalogReady = new Promise(resolve => { releaseCatalog = resolve; });
     try {
       await openEditor(page, origin, protocol);
       assertEditorSkipsResultLibraries();
+      if (planning) {
+        const taskButton = page.locator('app-right-sidebar').getByTitle('規劃目標', { exact: true });
+        await taskButton.click();
+        const panel = page.locator('app-edit-task-panel');
+        await panel.waitFor();
+        await page.waitForFunction(() => window.__editScene.planningGoalSnapshot?.tddConfig.antenna === '');
+        assert.deepEqual(errors, [], 'opening the planning panel has no Angular runtime errors');
+        releaseCatalog();
+        await page.waitForFunction(() => window.__editScene.planningGoalSnapshot?.tddConfig.antenna === '21');
+        assert.deepEqual(errors, [], 'loading the antenna catalog updates the open panel without Angular runtime errors');
+        await panel.getByText('以整體場域為主進行規劃', { exact: true }).click();
+        await panel.getByRole('button', { name: '基站參數設定' }).click();
+        const power = panel.locator('.cfg-item').filter({ has: page.getByText('傳輸功率', { exact: true }) }).getByRole('spinbutton');
+        await power.first().fill('10');
+        await power.last().fill('31');
+        const stationCount = panel.locator('.cfg-item').filter({ has: page.locator('input[name="bsCountMode"]') });
+        await stationCount.getByRole('spinbutton').fill('1');
+        await taskButton.click();
+      }
       await page.evaluate(async protocol => {
         const c = window.__editScene;
         await c.sceneRuntime.models.ensure('terminal');
@@ -292,12 +330,17 @@ async function runCases(browser, origin) {
         for (const xy of [[23, 47], [51, 65]]) {
           c.spawnBaseStationPlaceableMarkerAt(window.__gisTestCoordinates.worldPoint([...xy, 2]), 'ground');
         }
-        await c.onStartCompute();
-        if (c.computeLoadingError) throw Error(c.computeLoadingErrorMessage);
-        c.goalMode='planning';
-        c.resultScene.refreshSuggested();
       }, protocol);
-      await verifySidebar(page, protocol);
+      await page.getByRole('button', { name: planning ? '開始規劃' : '開始運算', exact: true }).click();
+      await page.waitForFunction(() => {
+        const editor = window.__editScene;
+        if (editor.computeLoadingError) throw Error(editor.computeLoadingErrorMessage);
+        return editor.resultService.viewMode() === 'result' && !editor.computeLoading;
+      });
+      const runs = requests.filter(r => ['/api/calculate', '/api/simulation'].includes(r.endpoint));
+      assert.deepEqual(runs.map(r => r.endpoint), [planning ? '/api/calculate' : '/api/simulation']);
+      assert.equal(await page.evaluate(() => window.__editScene.resultExecutionMode), planning ? 'planning' : 'simulation');
+      await verifySidebar(page, protocol, planning);
       assertDownloadedPlotlyTraces();
       const expected = protocol === 'WiFi' ? 20 : 5;
       await settle(page);
@@ -355,8 +398,9 @@ async function runCases(browser, origin) {
       assert.equal(state.z[0][0], finalValue);
       assert.equal(state.z[1][0], null);
       assert.equal(state.title, finalProtocol === 'Wi-Fi' ? 'SNR (dB)' : 'SINR (dB)');
-      assert.equal(state.picks.length, 1);
-      assert.equal(state.picks[0][0], finalProtocol === 'Wi-Fi' ? 17 : 31);
+      const powers = state.picks.map(([power]) => power);
+      assert.deepEqual(powers, planning ? [31] : []);
+      console.log(protocol, runs[0].endpoint, 'suggested station powers in dBm', powers);
       assert.ok(Math.abs(state.height - 3.03) < 0.0001);
       const pdfLayer = state.report.find(s=>s.protocol===finalProtocol&&s.engine==='pathLoss').layers.find(l=>l.mode==='sinr'&&l.height===3);
       assert.deepEqual(pdfLayer.z, state.z);
@@ -397,7 +441,7 @@ async function runCases(browser, origin) {
         panel.onAnalysisItemClick('stats');
       });
       await page.waitForFunction(expected => JSON.stringify(document.getElementById('field_bar_chart')?.data?.[0]?.y) === JSON.stringify(expected), chartPercentages);
-      assert.equal(await page.evaluate(() => window.__editScene.suggestedInstalls()[0]?.txPowerDbm), finalProtocol === 'Wi-Fi' ? 17 : 31);
+      assert.deepEqual(await page.evaluate(() => window.__editScene.suggestedInstalls().map(row => row.txPowerDbm)), planning ? [31] : []);
       await page.evaluate(() => window.ng.getComponent(document.querySelector('app-right-sidebar')).activeResult.set(null));
       await page.waitForFunction(() => {
         const c = window.__editScene;
@@ -482,6 +526,28 @@ async function runCases(browser, origin) {
         return {protocol:c.resultProtocol,mode:c.heatmapMode,enabled:c.isSimulationDone,z:c.heatmapPresentation.hoverZ?.[0]?.[0]};
       });
       assert.deepEqual(historical,{protocol:protocol==='WiFi'?'Wi-Fi':'5G',mode:'sinr',enabled:true,z:expected});
+
+      if (protocol === 'WiFi') {
+        await page.evaluate(() => window.__editScene.onBackToEditMode());
+        // A stored Wi-Fi plan carries its own execution mode even in an editor set to simulation.
+        settings.savedResult = {
+          ...originalResult,
+          input: {
+            ...originalResult.input,
+            algorithm: {
+              ...originalResult.input.algorithm,
+              evaluationFunc: { field: { coverage: { activate: true, ratio: 0.95 } } },
+            },
+          },
+        };
+        await openStored.click();
+        await page.waitForFunction(() => window.__editScene.resultExecutionMode === 'planning'
+          && !window.__editScene.isLoadingStoredResult);
+        await verifySidebar(page, protocol, true);
+        const savedPowers = await page.evaluate(() => window.__editScene.suggestedInstalls().map(row => row.txPowerDbm));
+        assert.deepEqual(savedPowers, [17]);
+        console.log('Stored Wi-Fi plan suggested station powers in dBm', savedPowers);
+      }
 
       if(protocol==='5G+WiFi'){
         await page.evaluate(()=>window.__editScene.onComputeEngineModeChange('rayTracing'));
@@ -571,7 +637,7 @@ async function runCases(browser, origin) {
       }
       assert.deepEqual(errors,[]);
       console.log('Result activation, sidebar cards and charts, stale PNG, result cleanup and report parity passed:',protocol);
-    } finally { await page.close(); }
+    } finally { releaseCatalog?.(); await page.close(); }
   }
 }
 
@@ -884,13 +950,35 @@ async function verifyBannerControls(browser, origin) {
       await mode.selectOption('coverage');
       await bar.getByRole('radio', { name: 'SINR ≥ 15 dB' }).check();
       assert.equal(await page.evaluate(() => window.__editScene.resultView.threshold), 'sinr_15');
+      await settle(page);
+      await page.evaluate(() => {
+        const presentation = window.__editScene.heatmapPresentation;
+        const exportPng = presentation.exportPng;
+        presentation.exportPng = async function (...args) {
+          this.exportPng = exportPng;
+          await new Promise(resolve => { window.finishRangeFrame = resolve; });
+          return exportPng.apply(this, args);
+        };
+      });
       await mode.selectOption('rsrp');
+      await page.waitForFunction(() => typeof window.finishRangeFrame === 'function');
       const range = bar.getByRole('spinbutton');
       await range.nth(0).fill('-105');
+      await page.evaluate(() => { window.finishRangeFrame(); delete window.finishRangeFrame; });
+      await settle(page);
+      assert.equal(await range.nth(0).inputValue(), '-105', 'finishing the RSRP frame preserves the edited lower limit');
       await range.nth(1).fill('-60');
       await bar.getByRole('button', { name: '確認', exact: true }).click();
       await settle(page);
       assert.deepEqual(await page.evaluate(() => window.__editScene.bannerDynamicRange), { min: -105, max: -60 });
+      await range.nth(1).fill('');
+      await range.nth(1).press('Enter');
+      assert.deepEqual(await page.evaluate(() => window.__editScene.bannerDynamicRange), { min: -105, max: -60 },
+        'a blank upper limit does not apply zero');
+      await range.nth(0).fill('-110');
+      await mode.selectOption('sinr');
+      await settle(page);
+      assert.equal(await range.nth(0).inputValue(), '0', 'a different metric uses its own range');
       await bar.getByRole('button', { name: '儲存結果' }).click();
       const dialog = page.locator('app-confirm-dialog');
       await dialog.getByRole('button', { name: '確定' }).click();

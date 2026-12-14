@@ -138,7 +138,9 @@ export function prepareGisReportData(input: GisReportInput) {
         }).getActiveProtocolOutput(result) ?? {};
       const chosen = isWifi ? (output.chosenApList ?? output.chosenBsList) : output.chosenBsList;
       const existing = (isWifi ? (chosen?.defaultAp ?? chosen?.defaultBs) : chosen?.defaultBs) ?? [];
-      const candidates = isWifi ? (chosen?.candidateAp ?? chosen?.candidateBs) : chosen?.candidateBs;
+      const candidates = isWifi
+        ? (chosen?.plannedAp ?? chosen?.candidateAp ?? chosen?.candidateBs)
+        : (chosen?.plannedBs ?? chosen?.candidateBs);
       const inputExisting = (isWifi ? resultInput.apList?.defaultAp : resultInput.bsList?.defaultBs) ?? [];
       const prefix = isWifi ? 'AP' : 'BS';
       return {
@@ -149,7 +151,10 @@ export function prepareGisReportData(input: GisReportInput) {
           prefix,
         ),
         ris: toPoints(
-          [...(resultInput.risList?.defaultRis ?? []), ...(output.chosenRisList?.candidateRis ?? [])],
+          [
+            ...(resultInput.risList?.defaultRis ?? []),
+            ...(output.chosenRisList?.plannedRis ?? output.chosenRisList?.candidateRis ?? []),
+          ],
           'RIS',
         ),
         ue: toPoints(resultInput.ueList, 'UE'),

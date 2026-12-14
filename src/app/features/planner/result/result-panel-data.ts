@@ -19,6 +19,7 @@ import type { ResultApiResponse, ResultMvpData } from 'src/app/services/result-d
 import type { RisApi } from 'src/app/models/ris.model';
 import { ResultPanelVm } from './result-panel.model';
 import { buildResultPanelVm } from './result-panel.builder';
+import { readRisInstallationAngles } from '../../../utils/api-coordinate.util';
 import type { FieldDomainState } from '../../../models/field-domain.model';
 import type { RisProfileDto } from '../../../services/ris.service';
 import { readPanelResult, readSettingInput } from './result-panel-input';
@@ -209,9 +210,11 @@ export class ResultPanelData {
   readonly objectChosenCandidateBs = computed<any[]>(() => {
     const out = this.protocolOutput();
     if (this.selection().protocol === 'Wi-Fi') {
-      return out?.chosenApList?.candidateAp ?? out?.chosenBsList?.candidateBs ?? [];
+      return (
+        out?.chosenApList?.plannedAp ?? out?.chosenApList?.candidateAp ?? out?.chosenBsList?.candidateBs ?? []
+      );
     }
-    return out?.chosenBsList?.candidateBs ?? [];
+    return out?.chosenBsList?.plannedBs ?? out?.chosenBsList?.candidateBs ?? [];
   });
 
   readonly objectInputDefaultRis = computed<any[]>(() => {
@@ -223,7 +226,8 @@ export class ResultPanelData {
   });
 
   readonly objectChosenCandidateRis = computed<any[]>(() => {
-    return this.protocolOutput()?.chosenRisList?.candidateRis ?? [];
+    const chosen = this.protocolOutput()?.chosenRisList;
+    return chosen?.plannedRis ?? chosen?.candidateRis ?? [];
   });
 
   readonly objectInputCandidateRis = computed<any[]>(() => {
@@ -260,7 +264,7 @@ export class ResultPanelData {
   });
 
   private resolveRisLibId(row: any): number | null {
-    return asFiniteNumber(row?.libRisId ?? row?.risId ?? row?.risID);
+    return asFiniteNumber(row?.modelId ?? row?.libRisId ?? row?.risId ?? row?.risID);
   }
 
   get resultOutput() {
@@ -316,6 +320,7 @@ export class ResultPanelData {
 
     return {
       ...(row ?? {}),
+      ...(row?.angle?.phiDeg != null && readRisInstallationAngles(row)),
       ...(model ? { ris: model } : {}),
       ...(profile ? { profile } : {}),
     };
@@ -323,7 +328,7 @@ export class ResultPanelData {
 
   private resolveRisProfileSpec(row: any): any | null {
     if (row?.profile && typeof row.profile === 'object') return row.profile;
-    const risId = asFiniteNumber(row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id);
+    const risId = asFiniteNumber(row?.modelId ?? row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id);
     const profileId = asFiniteNumber(row?.profileId ?? row?.profileID);
     if (risId === null || profileId === null) return null;
     return this.source.risProfileByKey()[risProfileCacheKey(risId, profileId)] ?? null;
@@ -374,7 +379,7 @@ export class ResultPanelData {
       {
         evaluationFunc,
         output,
-        snapshot: planningSnapshot,
+        snapshot: this.objectInput()?.algorithm?.enabled && evaluationFunc ? null : planningSnapshot,
         observations: this.source.fieldDomainState()?.observes ?? [],
         subfields: analysisSubfields,
       },
@@ -530,6 +535,7 @@ export class ResultPanelData {
   }
 
   private resolveSettingDuplex(input: any): { isTdd?: boolean; isFdd?: boolean } | null {
+    if (input?.algorithm?.bs?.setting?.duplex) return input.algorithm.bs.setting.duplex;
     const defaultBs = input?.bsList?.defaultBs;
     if (Array.isArray(defaultBs)) {
       for (const bs of defaultBs) {
@@ -576,12 +582,12 @@ export class ResultPanelData {
     const meters = (value: number | undefined) =>
       value == null ? '—' : this.localize('{{value}} 公尺', { value: Number(value.toFixed(2)) });
 
-    const maxConnectionNum =
+    const maxConnections =
+      asFiniteNumber(input?.algorithm?.bs?.setting?.maxConnections) ??
       asFiniteNumber(input?.maxConnectionNum) ??
       asFiniteNumber(input?.algorithm?.maxConnectionNum) ??
       asFiniteNumber(input?.algorithm?.maxUePerTx) ??
-      asFiniteNumber(input?.maxUePerTx) ??
-      null;
+      asFiniteNumber(input?.maxUePerTx);
 
     const resolution = asFiniteNumber(input?.resolution) ?? asFiniteNumber(map?.resolution) ?? null;
 
@@ -604,7 +610,7 @@ export class ResultPanelData {
         },
         {
           label: '每個發射源服務行動終端數量上限',
-          value: safeText(maxConnectionNum),
+          value: this.formatCount(maxConnections, this.localize('台')),
         },
         {
           label: '熱點圖網格大小',
@@ -661,6 +667,7 @@ export class ResultPanelData {
 
     const planning = !this.isSimulationModeEffective();
     const candidateCount =
+      input?.bsList?.candidateBs?.position?.length ??
       this.source.fieldDomainState()?.candidateBs?.length ??
       (Array.isArray(input?.bsList?.candidateBs) ? input.bsList.candidateBs.length : 0);
     const existingCount =
@@ -719,18 +726,21 @@ export class ResultPanelData {
   });
 
   private resolveTxPowerRangeText(input: any): string {
+    const setting = input?.algorithm?.bs?.setting;
+    if (Array.isArray(setting?.txPowerRange)) {
+      const [min, max] = setting.txPowerRange;
+      return this.formatRange(min, max, setting.powerUnit === 'watt' ? 'W' : 'dBm');
+    }
+    const legacyRange = input?.bsSetting?.txPowerRange;
+    if (Array.isArray(legacyRange)) return this.formatRange(legacyRange[0], legacyRange[1], 'dBm');
+    if (input?.powerMinRange != null || input?.powerMaxRange != null) {
+      return this.formatRange(input.powerMinRange, input.powerMaxRange, 'dBm');
+    }
+    // A current result may omit the range. An editor draft can belong to another run.
+    if (input?.algorithm?.enabled != null) return '—';
     const snapshot = this.selection().planningSnapshot;
     const radio = snapshot?.duplexMode === 'FDD' ? snapshot?.fddConfig : snapshot?.tddConfig;
-    if (radio) {
-      const min = asFiniteNumber(radio.txPowerMin);
-      const max = asFiniteNumber(radio.txPowerMax);
-      const unit = radio.txPowerUnit === 'mW' ? 'mW' : 'dBm';
-      if (min !== null && max !== null) return `${min} ${unit} ~ ${max} ${unit}`;
-    }
-    const txRange = input?.bsSetting?.txPowerRange;
-    const txMin = Array.isArray(txRange) ? txRange[0] : input?.powerMinRange;
-    const txMax = Array.isArray(txRange) ? txRange[1] : input?.powerMaxRange;
-    return this.formatTxPowerRangeText(txMin, txMax);
+    return this.formatRange(radio?.txPowerMin, radio?.txPowerMax, radio?.txPowerUnit === 'mW' ? 'mW' : 'dBm');
   }
 
   buildRayChannelChartOptions(theme: RayChartTheme): {
@@ -782,14 +792,7 @@ export class ResultPanelData {
     const minVal = asFiniteNumber(min);
     const maxVal = asFiniteNumber(max);
     if (minVal === null || maxVal === null) return '—';
-    return `${minVal} ~ ${maxVal} ${unit}`;
-  }
-
-  private formatTxPowerRangeText(min: unknown, max: unknown): string {
-    const minVal = asFiniteNumber(min);
-    const maxVal = asFiniteNumber(max);
-    if (minVal === null || maxVal === null) return '—';
-    return `${minVal} dBm ~ ${maxVal} dBm`;
+    return `${minVal}～${maxVal} ${unit}`;
   }
 
   private parsePipeCoordinateText(text: unknown): Array<{
@@ -928,11 +931,6 @@ export class ResultPanelData {
 
   readonly bsSummaryVm = computed<BsObjectSummaryVm>(() => {
     const input = this.objectInput();
-    const txRange = input?.bsSetting?.txPowerRange;
-
-    const txMin = Array.isArray(txRange) ? txRange[0] : input?.powerMinRange;
-
-    const txMax = Array.isArray(txRange) ? txRange[1] : input?.powerMaxRange;
 
     return {
       title: '基站資訊-規劃模式',
@@ -942,7 +940,7 @@ export class ResultPanelData {
         { label: '雙工方式', value: this.upperText(input?.duplex) },
         { label: '可安裝無線基站位置', value: this.formatCount(input?.availableNewBsNumber, '處') },
         { label: '既有基站', value: this.formatCount(this.objectInputDefaultBs().length, '台') },
-        { label: '發射功率範圍', value: this.formatRange(txMin, txMax, 'dBm') },
+        { label: '發射功率範圍', value: this.resolveTxPowerRangeText(input) },
       ],
     };
   });
@@ -999,7 +997,9 @@ export class ResultPanelData {
     const input = this.objectInput();
     const output = this.protocolOutput();
 
-    const availableNewRisNumber = asFiniteNumber(input?.availableNewRisNumber) ?? 0;
+    const availableNewRisNumber =
+      input?.risList?.candidateRis?.length ?? asFiniteNumber(input?.availableNewRisNumber) ?? 0;
+    const totals = output?.energyCost;
 
     const defaultRisCount = this.objectInputDefaultRis().length;
     const suggestRisCount = this.objectChosenCandidateRis().length;
@@ -1007,15 +1007,20 @@ export class ResultPanelData {
     return {
       title: 'RIS 資訊-規劃模式',
       items: [
-        { label: '網路種類', value: safeText(input?.mapProtocol) },
+        { label: '網路種類', value: safeText(input?.map?.protocol ?? input?.mapProtocol) },
         { label: '可安裝 RIS 位置', value: this.formatCount(availableNewRisNumber, '處') },
         { label: '既有 RIS', value: this.formatCount(defaultRisCount, '面') },
         { label: '建議 RIS', value: this.formatCount(suggestRisCount, '面') },
         {
-          label: 'RIS 總成本',
-          value: this.localize('{{value}} 元', { value: safeText(output?.fieldCost, '0') }),
+          label: totals ? '部署總成本' : 'RIS 總成本',
+          value: this.localize('{{value}} 元', {
+            value: safeText(totals?.fieldCost ?? output?.fieldCost, '0'),
+          }),
         },
-        { label: 'RIS 總功耗', value: `${safeText(output?.fieldEnergy, '0')} W` },
+        {
+          label: totals ? '部署總功耗' : 'RIS 總功耗',
+          value: `${safeText(totals?.fieldEnergy ?? output?.fieldEnergy, '0')} W`,
+        },
       ],
     };
   });

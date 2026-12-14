@@ -28,7 +28,8 @@ type HistoryTaskItem = {
   createTime: string;
 };
 type HistoryGroupItem = {
-  groupId: number;
+  groupId: number | null;
+  expanded: boolean;
   taskId: string;
   taskName: string;
   protocol: string;
@@ -54,7 +55,6 @@ export class NewProjectComponent implements OnInit {
   networkOptions: NetworkOption[] = [];
 
   projects: HistoryGroupItem[] = [];
-  expandedGroupIds = new Set<number>();
   deleting = false;
 
   showCreateModal = false;   // 視窗1
@@ -149,7 +149,9 @@ export class NewProjectComponent implements OnInit {
   }
 
   get canConfirmCreate(): boolean {
-    return !this.isProjectNameEmpty && !this.isProjectNameDuplicate;
+    const fileReady = this.draftForm.fieldMapSource !== 'glb' ||
+      (!!this.selectedGlbFile && !this.glbFieldSizeLoading);
+    return fileReady && !this.isProjectNameEmpty && !this.isProjectNameDuplicate;
   }
 
   onNetworkTypeChange(networkType: NetworkOption['value']): void {
@@ -174,7 +176,8 @@ export class NewProjectComponent implements OnInit {
             const res = await firstValueFrom(this.http.get<any>(url));
       const rawHistory = Array.isArray(res?.history) ? res.history : [];
 
-      this.projects = rawHistory.map((row: any, index: number) => this.mapHistoryGroupItem(row, index));
+      const expandedIds = new Set(this.projects.filter(row => row.expanded).map(row => row.groupId));
+      this.projects = rawHistory.map((row: any) => this.mapHistoryGroupItem(row, expandedIds));
     } catch (err) {
       console.error('[NewProject] load history failed', err);
       this.projects = [];
@@ -188,8 +191,8 @@ export class NewProjectComponent implements OnInit {
     return { id, session };
   }
 
-  private mapHistoryGroupItem(raw: any, fallbackIndex: number): HistoryGroupItem {
-    const normalizedGroupId = this.normalizeGroupId(raw?.groupId, fallbackIndex);
+  private mapHistoryGroupItem(raw: any, expandedIds: ReadonlySet<number | null>): HistoryGroupItem {
+    const groupId = this.normalizeGroupId(raw?.groupId);
     const childrenRaw = Array.isArray(raw?.groupTask) ? raw.groupTask : [];
     const parentProtocol = String(raw?.protocol ?? '');
     const groupTask = childrenRaw.map((task: any) =>
@@ -197,7 +200,8 @@ export class NewProjectComponent implements OnInit {
     );
 
     return {
-      groupId: normalizedGroupId,
+      groupId,
+      expanded: groupId !== null && expandedIds.has(groupId),
       taskId: String(raw?.taskId ?? ''),
       taskName: String(raw?.taskName ?? ''),
       protocol: parentProtocol,
@@ -215,21 +219,9 @@ export class NewProjectComponent implements OnInit {
     };
   }
 
-  private normalizeGroupId(value: unknown, fallback: number): number {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  }
-
-  toggleGroup(groupId: number): void {
-    if (this.expandedGroupIds.has(groupId)) {
-      this.expandedGroupIds.delete(groupId);
-    } else {
-      this.expandedGroupIds.add(groupId);
-    }
-  }
-
-  isExpanded(groupId: number): boolean {
-    return this.expandedGroupIds.has(groupId);
+  private normalizeGroupId(value: unknown): number | null {
+    if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) value = Number(value);
+    return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
   }
 
   hasChildren(row: HistoryGroupItem): boolean {
@@ -275,7 +267,7 @@ export class NewProjectComponent implements OnInit {
   }
 
   onDeleteGroupClick(row: HistoryGroupItem): void {
-    if (!this.auth.canAddDelete() || this.deleting) {
+    if (!this.auth.canAddDelete() || this.deleting || row.groupId === null) {
       return;
     }
 
@@ -299,7 +291,7 @@ export class NewProjectComponent implements OnInit {
             const suffix =
               typeof count === 'number' && count > 0 ? this.language.instant('（共 {{count}} 筆）', { count }) : '';
             this.alertService.success(this.language.instant('刪除成功{{summary}}', { summary: suffix }));
-            this.expandedGroupIds.delete(groupId);
+            row.expanded = false;
             void this.loadHistoryProjects();
           },
           error: (err) => {
@@ -460,31 +452,26 @@ export class NewProjectComponent implements OnInit {
     const input = evt.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
 
-    // GLB 檔案驗證
-    if (type === 'glb' && file) {
-      // 檢查副檔名
-      if (!file.name.toLowerCase().endsWith('.glb')) {
-        this.alertService.info('請只選擇 .glb 檔案');
-        input.value = ''; // 清空輸入
-        this.selectedGlbFile = null;
-        this.glbFieldSizeLoading = false;
-        this.glbDefaultFieldSize = null;
-        return;
-      }
-
-      // 檢查 MIME type（可選但建議）
-      if (file.type && !file.type.includes('gltf') && !file.type.includes('octet-stream')) {
-        console.warn('[NewProject] Unusual MIME type for GLB file:', file.type);
-      }
-
-      this.selectedGlbFile = file;
-      this.glbFieldSizeAuto = false;
-      void this.applyGlbDefaultFieldSize(file);
+    if (type === 'gis') {
+      this.selectedGisFile = file;
+      return;
     }
-
-    if (type === 'gis') this.selectedGisFile = file;
-
-      }
+    this.selectedGlbFile = null;
+    this.glbFieldSizeLoading = false;
+    this.glbFieldSizeAuto = false;
+    this.glbDefaultFieldSize = null;
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      this.alertService.info('請只選擇 .glb 檔案');
+      input.value = '';
+      return;
+    }
+    if (file.type && !file.type.includes('gltf') && !file.type.includes('octet-stream')) {
+      console.warn('[NewProject] Unusual MIME type for GLB file:', file.type);
+    }
+    this.selectedGlbFile = file;
+    void this.applyGlbDefaultFieldSize(file);
+  }
 
   onCancelGisPicker(): void {
     this.showGisPicker = false;

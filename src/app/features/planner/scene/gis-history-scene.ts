@@ -10,10 +10,20 @@ import {
 } from '../../../models/existing-bs-settings.helper';
 import type { ObstacleFieldRow } from '../../../models/field-domain.model';
 import type { FieldDomainStoreService } from '../../../services/field-domain-store.service';
-import { readRelativeMeters, readRelativePoint2D } from '../../../utils/api-coordinate.util';
+import {
+  invertAzimuth,
+  readRelativeMeters,
+  readRelativePoint2D,
+  readRisInstallationAngles,
+} from '../../../utils/api-coordinate.util';
 import type { SceneCoord3D } from '../../../utils/field-coordinate.util';
 import type { GpsAnchor, RelativeMeters } from '../../../utils/gps-coordinate.util';
 import { normalizeObstacleColorHex } from '../../../utils/obstacle-material.util';
+import {
+  RegionalDivisionShapeError,
+  regionShapeTypes,
+  validateRegionShape,
+} from '../../../utils/regional-division-shape.util';
 import type { GisHistoryEntities } from '../project/gis-project-history';
 import { GIS_BUILDING_MATERIAL_ID, isGisTaskBuilding } from '../project/gis-task-obstacle';
 import type { GisFieldSceneSync } from './gis-field-scene-sync';
@@ -123,12 +133,7 @@ function centerFromApiRegion(
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
 
-function apiRegionDimensions(
-  vertices: [number, number][],
-  center: [number, number],
-  angleDeg: number,
-): { width: number; depth: number } {
-  if (!vertices.length) return { width: 50, depth: 50 };
+function apiRegionDimensions(vertices: [number, number][], center: [number, number], angleDeg: number) {
   const rad = (-angleDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -141,9 +146,13 @@ function apiRegionDimensions(
   const ys = local.map((p) => p[1]);
   const width = Math.max(...xs) - Math.min(...xs);
   const depth = Math.max(...ys) - Math.min(...ys);
+  const mx = local.length ? (Math.max(...xs) + Math.min(...xs)) / 2 : 0;
+  const my = local.length ? (Math.max(...ys) + Math.min(...ys)) / 2 : 0;
   return {
     width: Number.isFinite(width) && width > 0 ? width : 50,
     depth: Number.isFinite(depth) && depth > 0 ? depth : 50,
+    boundsCenter: [center[0] + mx * cos + my * sin, center[1] - mx * sin + my * cos] as [number, number],
+    outline: local.map(([x, y]): [number, number] => [x - mx, y - my]),
   };
 }
 
@@ -159,6 +168,7 @@ function createRestoredRegionBox(
   regionType: 'customZone' | 'observeZone',
   geometry: ReturnType<typeof readRegionGeometry>,
   color?: string | null,
+  footprint?: { outline?: [number, number][]; radius?: number },
 ): Mesh | null {
   const { center, angleDeg, width, depth } = geometry;
   const height = 15;
@@ -171,40 +181,79 @@ function createRestoredRegionBox(
     color: color3FromRegionColor(color),
     placedOn: 'ground',
     restored: true,
+    ...footprint,
   });
 }
 
 function restoreRegionalDivisions(ctx: GisHistoryScene, list: any[]): void {
-  for (const item of list) {
+  for (const [index, item] of list.entries()) {
+    const regionId = item?.regionId ?? item?.regionID ?? index + 1;
     const shape = item?.shape ?? {};
+    // Older GIS rectangle drafts used four coordinate pairs and omitted the shape number.
+    const implicitRectangle =
+      shape.id === undefined &&
+      shape.ID === undefined &&
+      Array.isArray(shape.vertices) &&
+      shape.vertices.length === 4 &&
+      shape.vertices.every(Array.isArray);
+    const id = validateRegionShape(regionId, {
+      ...shape,
+      id: shape.id ?? shape.ID ?? (implicitRectangle ? 0 : undefined),
+    });
     const geometry = readRegionGeometry(ctx, shape);
-    const { vertices, center, angleDeg, width, depth } = geometry;
-    const box = createRestoredRegionBox(ctx, 'customZone', geometry, item?.color);
-    if (!box) continue;
+    const { vertices, center, angleDeg } = geometry;
+    if (vertices.length !== shape.vertices.length)
+      throw new RegionalDivisionShapeError(regionId, '座標無法轉換到場域地圖');
+    if (implicitRectangle && !hasRectangularCorners(vertices)) {
+      throw new RegionalDivisionShapeError(regionId, '舊資料缺少形狀編號，無法確認這四個頂點代表哪種形狀');
+    }
+    const radius = shape.radius ?? 0;
+    const meshGeometry =
+      id === 2
+        ? { ...geometry, center: vertices[0], width: 2 * radius, depth: 2 * radius }
+        : { ...geometry, center: geometry.boundsCenter };
+    const box = createRestoredRegionBox(
+      ctx,
+      'customZone',
+      meshGeometry,
+      item?.color,
+      id === 2 ? { radius } : { outline: geometry.outline },
+    );
+    if (!box) throw new RegionalDivisionShapeError(regionId, '外框無法顯示');
 
     const modelId = Number(item?.pathLossModel?.id ?? item?.pathLossModel?.ID ?? 0);
-    const regionId = Number(item?.regionId ?? item?.regionID ?? 0) || 0;
     const zoneRow = ctx.field.restoreGisZone(
       {
-        x: roundField(center[0]),
-        y: roundField(center[1]),
-        length: roundField(width),
-        width: roundField(depth),
+        x: meshGeometry.center[0],
+        y: meshGeometry.center[1],
+        length: meshGeometry.width,
+        width: meshGeometry.depth,
         angle: angleDeg,
         pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
         meshId: box.uniqueId,
       },
       {
         color: String(item?.color ?? '#8c8c8c'),
+        shapeType: regionShapeTypes[id],
+        floorId: item?.floorId ?? 1,
         vertices,
         rotateAngle: angleDeg,
         rotateCenter: center,
-        radius: Number(shape?.radius ?? 0) || 0,
+        radius,
       },
-      regionId,
+      Number(regionId),
     );
     ctx.objects.register(zoneRow.id, 'zone', box, box, 'customZone');
   }
+}
+
+function hasRectangularCorners(vertices: [number, number][]): boolean {
+  return vertices.every(([x, y], i) => {
+    const a = vertices[(i + 3) % 4];
+    const b = vertices[(i + 1) % 4];
+    const dot = (a[0] - x) * (b[0] - x) + (a[1] - y) * (b[1] - y);
+    return Math.abs(dot) <= 0.00001 * Math.hypot(a[0] - x, a[1] - y) * Math.hypot(b[0] - x, b[1] - y);
+  });
 }
 
 function restoreSubfields(ctx: GisHistoryScene, list: any[]): void {
@@ -254,7 +303,11 @@ function restoreCandidateMarkers(
       if (cellular) cellularPositions.add(key);
       const { x, y, z } = ctx.obstacles.floorRowToSceneWorld(position.x, position.y, position.z);
       const row = ctx.radio.placeCandidate(ctx.location, new Vector3(x, y, z), 'ground', 'antenna_placeable');
-      ctx.field.updateCandidateBs(row.id, { ...position, installation: item?.installation });
+      ctx.field.updateCandidateBs(row.id, {
+        ...position,
+        candidateId: item?.id,
+        installation: item?.installation,
+      });
     }
   }
   for (const item of candidateRis) {
@@ -264,6 +317,8 @@ function restoreCandidateMarkers(
     const row = ctx.radio.placeCandidate(ctx.location, new Vector3(x, y, z), 'ground', 'ris_placeable');
     ctx.field.updateCandidateRis(row.id, {
       ...position,
+      candidateId: item?.id,
+      ...readRisInstallationAngles(item),
       installation: item?.installation,
       risId: item?.risId ?? item?.risID ?? item?.modelId,
       profileId: item?.profileId ?? item?.profileID,
@@ -325,7 +380,7 @@ function restoreObstacles(ctx: GisHistoryScene, list: any[]): void {
       length: Number(obstacle?.obstWidth ?? 0) || 0,
       width: Number(obstacle?.obstLength ?? 0) || 0,
       height: Number(obstacle?.obstHeight ?? 0) || 0,
-      angle: Number(obstacle?.angle ?? 0) || 0,
+      angle: invertAzimuth(Number(obstacle?.angle ?? 0) || 0),
       materialId,
       material: materialName,
       materialName,
@@ -376,6 +431,23 @@ function restoreObstacles(ctx: GisHistoryScene, list: any[]): void {
   }
 }
 
+function historicalAntennas(
+  list: any[],
+  ctx: GisHistoryScene,
+  fallback: { x: number; y: number; z: number },
+) {
+  return list.map((antenna) => {
+    const pos = readRelativeMeters(antenna?.position, ctx.gpsAnchor) ?? fallback;
+    return {
+      ...antenna,
+      position: {
+        coordinate: [pos.x, pos.y, pos.z],
+        installation: antenna?.installation ?? antenna?.position?.installation,
+      },
+    };
+  });
+}
+
 export async function restoreGisHistoryScene(
   entities: GisHistoryEntities,
   ctx: GisHistoryScene,
@@ -422,6 +494,7 @@ export async function restoreGisHistoryScene(
         });
         if (placed)
           ctx.field.updateUe(placed.row.id, {
+            ...(ue?.id != null && { entityId: ue.id }),
             x,
             y,
             z,
@@ -443,6 +516,9 @@ export async function restoreGisHistoryScene(
           rxGain: 0,
           protocol: String(bs?.protocol ?? ''),
           ...mapBsParamsToExistingBsRow(bs?.params ?? {}, bs),
+          ...(Array.isArray(bs.antenna) && {
+            restoredAntennas: historicalAntennas(bs.antenna, ctx, { x, y, z }),
+          }),
         });
     }
 
@@ -464,16 +540,7 @@ export async function restoreGisHistoryScene(
         restoredAp: {
           ...ap,
           position: [x, y, z],
-          antenna: (Array.isArray(ap?.antenna) ? ap.antenna : []).map((antenna: any) => {
-            const pos = readRelativeMeters(antenna?.position, ctx.gpsAnchor) ?? { x, y, z };
-            return {
-              ...antenna,
-              position: {
-                coordinate: [pos.x, pos.y, pos.z],
-                installation: antenna?.installation ?? antenna?.position?.installation,
-              },
-            };
-          }),
+          antenna: historicalAntennas(ap.antenna ?? [], ctx, { x, y, z }),
         },
       };
       if (id) ctx.field.updateExistingBs(id, params);
@@ -487,9 +554,9 @@ export async function restoreGisHistoryScene(
       const row = ctx.radio.placeRis(ctx.location, world, 'ground', defaults);
       const risId = Number(ris?.modelId ?? ris?.risId ?? ris?.risID ?? 0) || 0;
       const profileId = Number(ris?.profileId ?? ris?.profileID ?? 0) || 0;
-      const horizontal = Number(ris?.insHorizontal ?? 0) || 0;
-      const vertical = Number(ris?.insVertical ?? 0) || 0;
+      const { insHorizontal: horizontal, insVertical: vertical } = readRisInstallationAngles(ris);
       ctx.field.updateIntelligentPanel(row.id, {
+        ...(ris?.id != null && { entityId: ris.id }),
         x,
         y,
         z,

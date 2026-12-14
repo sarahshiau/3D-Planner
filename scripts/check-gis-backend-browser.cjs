@@ -4,7 +4,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { openEditor, startEditorServer, stopEditorServer, tile } = require('./verify-gis-task-workflow-browser.cjs');
 
 const protocols = { '5G': '5G', WiFi: 'Wi-Fi', '5G+WiFi': '5G + Wi-Fi' };
-const measuredEndpoints = new Set(['storeTask', 'simulation', 'progress', 'completeCalcResult', 'getHeatmap', 'storeResult', 'historyDetail']);
+const measuredEndpoints = new Set(['storeTask', 'simulation', 'calculate', 'progress', 'completeCalcResult', 'getHeatmap', 'storeResult', 'historyDetail']);
+const goalLabels = { field: '以整體場域為主進行規劃', ue: '以行動終端為主進行規劃', subfield: '以觀測區域為主進行規劃' };
 const taskId = body => String(body?.metadata?.taskId ?? body?.taskId ?? body?.taskid ?? '').trim();
 const resultFlag = body => body?.metadata?.result ?? body?.result;
 
@@ -32,20 +33,36 @@ function rejectionDetails({ status, reply, request }) {
   })) : redact(detail);
 }
 
-async function verifyBackend({ apiOrigin, network = '5G', headless = false, signIn, onTrace, timeout = 360_000 }) {
+async function openSession(headless) {
+  const origin = await startEditorServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ headless, executablePath: process.env.CHROME_EXECUTABLE || undefined,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    return { origin, context, signedIn: false, close: async () => {
+      try { await browser.close(); } finally { stopEditorServer(); }
+    } };
+  } catch (error) {
+    try { await browser?.close(); } finally { stopEditorServer(); }
+    throw error;
+  }
+}
+
+async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false, signIn, onTrace, timeout = 360_000 }, shared) {
   const upstream = parseOrigin(apiOrigin);
   assert.ok(Object.hasOwn(protocols, network), 'Use 5G, WiFi, or 5G+WiFi');
-  const origin = await startEditorServer();
-  const projectName = `GISQA${network === '5G+WiFi' ? 'Dual' : network}${Date.now().toString(36)}`;
-  let browser;
+  if (goal) assert.ok(network === '5G' && Object.hasOwn(goalLabels, goal), 'Choose a 5G planning goal: field, ue, or subfield');
+  const session = shared ?? await openSession(headless);
+  const { origin } = session;
+  const projectName = `GISQA${network === '5G+WiFi' ? 'Dual' : network}${goal ?? ''}${Date.now().toString(36)}`;
+  let page;
   let deadline;
   let loginStatus;
   let result;
   const calls = [];
   try {
-    browser = await chromium.launch({ headless, executablePath: process.env.CHROME_EXECUTABLE || undefined,
-      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page = await session.context.newPage();
     await installGisEditorAccess(page);
     const errors = [];
     page.on('pageerror', error => errors.push(error));
@@ -77,10 +94,14 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
       }
     });
 
-    await page.goto(origin + '/login');
-    if (signIn) await signIn(page);
-    else console.log(`Sign into the authorized test backend in Chrome. The check will create ${projectName}.`);
+    await page.goto(origin + (session.signedIn ? '/project/new' : '/login'));
+    if (!session.signedIn) {
+      if (signIn) await signIn(page);
+      else console.log(`Sign into the authorized test backend in Chrome. The check will create ${projectName}.`);
+    }
     await page.waitForURL(origin + '/project/new', { timeout });
+    await page.locator('app-new-project').waitFor({ state: 'attached', timeout });
+    session.signedIn = true;
     const allowed = await page.evaluate(networkType => {
       const { auth } = window.ng.getComponent(document.querySelector('app-new-project'));
       return auth.canAddDelete() && auth.canUseNetwork(networkType);
@@ -99,7 +120,7 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
           settings: { heatmapGrid: '2x2', cutHeights: ['1.05', '', ''] },
         });
         await Promise.all([acceptedCreation, openedEditor]);
-        return page.evaluate(async networkType => {
+        await page.evaluate(async networkType => {
           const editor = window.__editScene;
           const point = (x, y) => window.__gisTestCoordinates.worldPoint([x, y, 2]);
           if (networkType.includes('5G')) editor.spawnStandardAntennaProceduralAt(point(32, 50), 'ground', true);
@@ -110,9 +131,40 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
           await editor.sceneRuntime.models.ensure('terminal');
           editor.spawnTerminalAt(window.__gisTestCoordinates.worldPoint([50, 66, 1.05]), 'ground');
           if (!editor.fieldDomainStore.snapshot.ueList.length) throw new Error('The test terminal could not be placed');
+        }, network);
+        if (goal) {
+          await page.evaluate(() => {
+            const editor = window.__editScene;
+            const station = editor.fieldDomainStore.snapshot.existingBs[0];
+            editor.fieldDomainStore.updateExistingBs(station.id, { placementConfig: {
+              ...station.placementConfig, angle: { theta: 12, phi: 23, fixed: true },
+            } });
+            editor.handleRightPanelChange('task');
+          });
+          const panel = page.locator('app-edit-task-panel');
+          await panel.getByText(goalLabels[goal], { exact: true }).click();
+          if (goal === 'ue') {
+            await panel.locator('label').filter({ hasText: '強化行動終端延遲表現' }).getByRole('checkbox').check();
+            await panel.getByRole('button', { name: '基站參數設定' }).click();
+            await panel.getByText('FDD', { exact: true }).click();
+          } else if (goal === 'subfield') {
+            await page.evaluate(() => {
+              const editor = window.__editScene;
+              const area = editor.fieldDomainStore.restoreGisObservationArea({ x: 20, y: 20, z: 0, meshId: 805 }, {
+                vertices: [[15, 15], [25, 15], [25, 25], [15, 25]], rotateCenter: [20, 20], rotateAngle: 0, radius: 0,
+              }, 17);
+              const panel = window.ng.getComponent(document.querySelector('app-edit-task-panel'));
+              panel.observeAreaPlans = { [area.id]: [{ goal: 'strength', op: '>=', value: -90 }] };
+              panel.onPlanningFieldChanged();
+            });
+          }
+          await page.locator('app-right-sidebar .rs-icon-btn.active').click();
+        }
+        return page.evaluate(async networkType => {
+          const editor = window.__editScene;
           await editor.executeStoreTask('update');
           await editor.onStartCompute();
-          if (editor.computeLoadingError) throw new Error('The editor could not complete the backend simulation');
+          if (editor.computeLoadingError) throw new Error('The editor could not complete the backend computation: ' + editor.computeLoadingErrorMessage);
           const heatmaps = [];
           for (const protocol of networkType === '5G+WiFi' ? ['5G', 'Wi-Fi'] : [networkType === 'WiFi' ? 'Wi-Fi' : '5G']) {
             editor.onResultProtocolChange(protocol);
@@ -129,8 +181,10 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
             editor.onBackToEditMode();
             await new Promise(resolve => requestAnimationFrame(resolve));
             await editor.onOpenStoredResult();
-            if (editor.displayedResultTask?.taskId !== task.taskId || !editor.heatmapPlane?.isEnabled()) {
-              throw new Error('The editor could not reopen the saved simulation result');
+            await editor.resultScene.whenIdle();
+            if (editor.displayedResultTask?.taskId !== task.taskId || !editor.heatmapPlane?.isEnabled()
+              || !editor.heatmapPresentation.hoverZ?.some(row => row.some(Number.isFinite))) {
+              throw new Error('The editor could not reopen the saved result with a populated heatmap');
             }
           }
           return { project: editor.storedTaskId, run: editor.displayedResultTask?.taskId, heatmapRendered,
@@ -148,14 +202,18 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
     const create = check('storeTask', 'create');
     const update = check('storeTask', 'update');
     const copy = check('storeTask', 'storeAsCopy');
-    const simulation = check('simulation');
+    const simulation = check(goal ? 'calculate' : 'simulation');
+    if (goal) {
+      assert.deepEqual(Object.keys(simulation.request.algorithm.evaluationFunc), [goal], 'Submitted planning objective');
+      assert.ok(!calls.some(entry => entry.endpoint === 'simulation'));
+    }
     const complete = check('completeCalcResult');
     check('getHeatmap');
     assert.ok(result.project && result.project === taskId(create.reply) && update.request.taskId === result.project,
       'Create and update must use the editor project ID');
     assert.ok(taskId(copy.reply) && taskId(copy.reply) !== result.project && simulation.request.taskId === taskId(copy.reply),
       'Simulation must use the saved copy ID');
-    assert.ok(result.run && result.run === taskId(simulation.reply) && result.run === taskId(complete.reply),
+    assert.ok(result.run && result.run !== result.project && result.run === taskId(simulation.reply) && result.run === taskId(complete.reply),
       'The result and editor must use the simulation response ID');
     const sessionId = copy.request.sessionId;
     assert.ok(sessionId && sessionId === simulation.request.sessionId, 'Copy and simulation must use the same test session');
@@ -169,18 +227,27 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
     const stored = check('historyDetail');
     assert.ok(taskId(stored.reply) === result.run && Number(resultFlag(stored.reply)) === 1 && stored.reply.output,
       'History must contain the saved result under the simulation ID');
+    if (goal) {
+      const metrics = complete.reply.output.pathLoss?.['5G']?.evaluationResult?.[goal];
+      assert.ok(metrics && Object.values(metrics).some(value => value != null), 'The requested goal must have a result');
+      assert.deepEqual(stored.reply.output.pathLoss?.['5G']?.evaluationResult?.[goal], metrics, 'Reopened goal result');
+      const input = simulation.request;
+      assert.deepEqual(input.bsList.defaultBs[0].antenna[0].angle, { thetaDeg: 12, phiDeg: 23, fixed: true });
+      assert.equal(input.algorithm.bs.setting.duplex.isFdd, goal === 'ue');
+      if (input.field.ueScalingFactor != null) assert.ok([1, 0.8, 0.75, 0.4].includes(input.field.ueScalingFactor));
+    }
     assert.ok(copy.request.map.protocol === protocols[network], 'The saved copy must carry the selected protocol');
-    for (const field of ['gpsBounds', 'protocol', 'coordinateType']) {
+    for (const field of ['gpsBounds', 'protocol', 'coordinateSystem']) {
       assert.ok(JSON.stringify(copy.request.map[field]) === JSON.stringify(simulation.request.map[field]), `Copy and simulation ${field} differ`);
     }
     assert.ok(JSON.stringify(copy.request.solverConfig) === JSON.stringify(simulation.request.solverConfig), 'Copy and simulation solver settings differ');
     assert.ok(errors.length === 0, `The editor reported ${errors.length} unhandled browser errors`);
-    return { network, projectName, projectTaskId: result.project, copyTaskId: taskId(copy.reply), runTaskId: result.run,
+    return { network, ...(goal && { goal }), projectName, projectTaskId: result.project, copyTaskId: taskId(copy.reply), runTaskId: result.run,
       heatmapRendered: true, heatmaps: result.heatmaps, progress: result.progress, endpoints: [...new Set(calls.map(call => call.endpoint))] };
   } finally {
     clearTimeout(deadline);
-    try { await browser?.close(); } finally {
-      stopEditorServer();
+    try { await page?.close(); } finally {
+      if (!shared) await session.close();
       onTrace?.({ network, projectName, loginStatus, result, requests: calls.map(call => ({
         endpoint: call.endpoint, action: call.request?.action, status: call.status,
         sentTaskId: call.request?.taskId ?? call.requestedTask,
@@ -193,9 +260,25 @@ async function verifyBackend({ apiOrigin, network = '5G', headless = false, sign
   }
 }
 
-module.exports = { verifyBackend };
+async function verifyPlanningGoals(options, onResult) {
+  parseOrigin(options.apiOrigin);
+  const session = await openSession(options.headless ?? false);
+  const results = [];
+  try {
+    for (const goal of Object.keys(goalLabels)) {
+      const result = await verifyBackend({ ...options, goal }, session);
+      results.push(result);
+      onResult?.(result);
+    }
+    return results;
+  } finally { await session.close(); }
+}
+
+module.exports = { verifyBackend, verifyPlanningGoals };
 if (require.main === module) {
-  verifyBackend({ apiOrigin: process.env.GIS_ACCEPTANCE_API_ORIGIN, network: process.argv[2] })
-    .then(result => console.log(JSON.stringify(result)))
-    .catch(error => { console.error(error.message); process.exitCode = 1; });
+  const options = { apiOrigin: process.env.GIS_ACCEPTANCE_API_ORIGIN, network: process.argv[2] };
+  const report = result => console.log(JSON.stringify(result));
+  const check = process.argv[3] === 'planning' ? verifyPlanningGoals(options, report)
+    : verifyBackend({ ...options, goal: process.argv[3] }).then(report);
+  check.catch(error => { console.error(error.message); process.exitCode = 1; });
 }

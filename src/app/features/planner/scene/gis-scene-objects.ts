@@ -8,6 +8,7 @@ import {
   Vector3,
   type Scene,
 } from '@babylonjs/core';
+import earcut from 'earcut';
 import type { FieldDomainState, FieldRow, FieldRowBase } from '../../../models/field-domain.model';
 import { isLegacyCategoryFieldRowId, isNameBasedFieldRowId } from '../../../utils/field-object-id.util';
 import { fieldRows } from '../../../utils/field-scene-identity.util';
@@ -416,14 +417,26 @@ export function createGisRegionBox(
     color?: Color3;
     placedOn: 'ground' | 'building';
     restored?: boolean;
+    outline?: [number, number][];
+    radius?: number;
   },
 ) {
-  const box = MeshBuilder.CreateBox(
-    name,
-    { width: options.width ?? 50, depth: options.depth ?? 50, height: 15 },
-    scene,
-  );
-  box.position.set(center.x, center.y, center.z);
+  const height = 15;
+  let box;
+  if (options.radius !== undefined) {
+    box = MeshBuilder.CreateCylinder(name, { height, diameter: 2 * options.radius, tessellation: 64 }, scene);
+  } else if (options.outline) {
+    const shape = options.outline.map(([x, y]) => new Vector3(x, 0, y));
+    box = MeshBuilder.ExtrudePolygon(name, { shape, depth: height }, scene, earcut);
+  } else {
+    box = MeshBuilder.CreateBox(
+      name,
+      { width: options.width ?? 50, depth: options.depth ?? 50, height },
+      scene,
+    );
+  }
+  // Babylon extrudes down from y=0, while the box and cylinder are centred on y=0.
+  box.position.set(center.x, center.y + (options.outline ? height / 2 : 0), center.z);
   box.rotation.y = (-(options.angle ?? 0) * Math.PI) / 180;
   const material = new StandardMaterial(`${name}_mat`, scene);
   material.backFaceCulling = false;

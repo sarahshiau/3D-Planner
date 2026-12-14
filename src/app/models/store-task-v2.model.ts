@@ -34,6 +34,7 @@ export interface TaskInputDefaultPathLossModel {
 }
 
 export interface TaskInputField {
+  ueScalingFactor?: number;
   defaultPathLossModel: TaskInputDefaultPathLossModel;
   regionalDivision: TaskInputRegionalDivision[];
   subfieldList: TaskInputSubfield[];
@@ -47,6 +48,7 @@ export interface TaskInputField {
 }
 
 export interface TaskInputRisItem {
+  id?: number;
   risId: number;
   floorId: number;
   position: [number, number, number];

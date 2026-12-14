@@ -1,4 +1,5 @@
 import { sourceText, type UiText } from './ui-text';
+import { validateTaskEntityIds } from './task-input-compatibility';
 /**
  * 公開 API 座標契約（storeTask / simulation）。
  * 場景內部仍是西南角相對公尺；送出時依 map.coordinateSystem 換成
@@ -455,8 +456,8 @@ function rewriteAntenna(raw: unknown, index: number, ctx: ApiCoordinateContext):
     ulFrequency: finite(source['ulFrequency']) ?? 0,
     dlFrequency: finite(source['dlFrequency']) ?? 0,
     angle: {
-      theta: finite(angle['theta']) ?? 0,
-      phi: finite(angle['phi']) ?? 0,
+      thetaDeg: finite(angle['thetaDeg'] ?? angle['theta']) ?? 0,
+      phiDeg: finite(angle['phiDeg'] ?? angle['phi']) ?? 0,
       fixed: !!angle['fixed'],
     },
   };
@@ -535,11 +536,10 @@ function rewriteDefaultRis(raw: unknown, index: number, ctx: ApiCoordinateContex
   const legacyLibraryId = finite(source['risId'] ?? source['risID']);
   const modelId = explicitModel ?? legacyLibraryId;
   if (modelId == null || modelId <= 0) return null;
-  const id = explicitModel != null ? (finite(source['id']) ?? index + 1) : index + 1;
-  const risId = legacyLibraryId ?? modelId;
+  const id = finite(source['id']) ?? index + 1;
+  const angle = asRecord(source['angle']);
   return {
     id,
-    risId,
     modelId,
     floorId: finite(source['floorId']) ?? 1,
     position: rewriteEntityPosition(
@@ -547,8 +547,22 @@ function rewriteDefaultRis(raw: unknown, index: number, ctx: ApiCoordinateContex
       ctx
     ),
     profileId: finite(source['profileId'] ?? source['profileID']) ?? 0,
-    insHorizontal: finite(source['insHorizontal']) ?? 0,
-    insVertical: finite(source['insVertical']) ?? 0,
+    angle: {
+      phiDeg: finite(angle?.['phiDeg']) ?? invertAzimuth(finite(source['insHorizontal']) ?? 0),
+      thetaDeg: finite(angle?.['thetaDeg']) ?? 90 + (finite(source['insVertical']) ?? 0),
+    },
+  };
+}
+
+/** East is zero in both frames. The editor measures clockwise, the API counterclockwise. */
+export function invertAzimuth(degrees: number): number {
+  return ((-degrees % 360) + 360) % 360;
+}
+
+export function readRisInstallationAngles(item: { angle?: { phiDeg?: number; thetaDeg?: number }; insHorizontal?: number; insVertical?: number }) {
+  return {
+    insHorizontal: item.angle?.phiDeg != null ? invertAzimuth(item.angle.phiDeg) : Number(item.insHorizontal ?? 0),
+    insVertical: item.angle?.thetaDeg != null ? item.angle.thetaDeg - 90 : Number(item.insVertical ?? 0),
   };
 }
 
@@ -577,7 +591,7 @@ function rewriteObstacle(raw: unknown, ctx: ApiCoordinateContext): Record<string
     position: rewriteEntityPosition(source['position'], ctx),
     obstHeight: finite(source['obstHeight']) ?? 0,
     angle: finite(source['angle']) ?? 0,
-    materialId: finite(source['materialId']) ?? 0,
+    ...(source['materialId'] != null && { materialId: finite(source['materialId']) }),
     shape,
     color: source['color'] ?? '#73805c',
     name: source['name'] ?? null,
@@ -653,7 +667,7 @@ export function applyPublicCoordinates<T extends Record<string, unknown>>(
         .filter((item): item is Record<string, unknown> => !!item)
     : payload['obstacleList'];
 
-  return {
+  const result = {
     ...payload,
     ...(nextField ? { field: nextField } : {}),
     bsList: rewriteTransmitterList(payload['bsList'], ctx, 'defaultBs', 'candidateBs'),
@@ -662,6 +676,8 @@ export function applyPublicCoordinates<T extends Record<string, unknown>>(
     ueList,
     obstacleList,
   };
+  validateTaskEntityIds(result);
+  return result;
 }
 
 function directGps(raw: unknown): { lat: number; lon: number; height: number } | null {

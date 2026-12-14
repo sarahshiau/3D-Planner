@@ -237,6 +237,20 @@
                 </select>
             </div>
 
+            <div class="field-line" *ngFor="let slice of fieldSettingsState.slice?.list">
+                <label>
+                  {{ '網路切片' | translate }} {{ slice.id }} {{ slice.type }}
+                  <select [ngModel]="slice.useState ?? null" (ngModelChange)="slice.useState = $event">
+                    <option [ngValue]="null" disabled>{{ '選擇啟用狀態' | translate }}</option>
+                    <option [ngValue]="true">{{ '啟用' | translate }}</option>
+                    <option [ngValue]="false">{{ '停用' | translate }}</option>
+                  </select>
+                </label>
+                <label *ngIf="slice.useState === true">
+                  {{ '切片頻寬' | translate }} (MHz)
+                  <input type="number" class="inline-input small" step="any" [(ngModel)]="slice.bandwidth" />
+                </label>
+            </div>
             <div class="field-line">
                 <span class="field-label">{{ '最多反射次數' | translate }}</span>
                 <input

@@ -207,7 +207,7 @@ async function fillMissingRisIds(
   catalog: GisProjectSnapshotSource['catalog'],
   signal?: AbortSignal,
 ): Promise<void> {
-  const panels = field.snapshot.intelligentPanels;
+  const panels = [...field.snapshot.intelligentPanels, ...field.snapshot.candidateRis];
   const missingRis = panels.some((row) => positiveResourceId(row.risID ?? row.risId) === null);
   if (!missingRis && panels.every((row) => positiveResourceId(row.profileID ?? row.profileId) !== null))
     return;
@@ -230,7 +230,9 @@ async function fillMissingRisIds(
     if (profileID === null) throw new Error('RIS 配置目錄為空，請先新增配置或為場域物件指定配置');
     signal?.throwIfAborted();
     if (currentRis !== risID || currentProfile !== profileID) {
-      field.updateIntelligentPanel(row.id, { risID, risId: risID, profileID, profileId: profileID });
+      const ids = { risID, risId: risID, profileID, profileId: profileID };
+      if (row.category === 'candidateRis') field.updateCandidateRis(row.id, ids);
+      else field.updateIntelligentPanel(row.id, ids);
     }
   }
 }
@@ -342,6 +344,7 @@ export function buildGisProjectTaskSnapshot({
       : [];
 
   const ueListNormalized = (ueSource as any[]).map((ue: any) => ({
+    id: ue.entityId ?? ue.seq,
     x: safeNumberOr(ue?.x ?? ue?.position?.x, 0),
     y: safeNumberOr(ue?.y ?? ue?.position?.y, 0),
     z: safeNumberOr(ue?.z ?? ue?.position?.z, 1.5),
@@ -416,12 +419,7 @@ export function buildGisProjectTaskSnapshot({
     rsrpThreshold: fs.rsrpThreshold,
     sinrThreshold: fs.sinrThreshold,
     solverConfig: normalizePublicSolverConfig(fs.solverConfig),
-    ueList: ueListNormalized.map((ue) => ({
-      x: ue.x,
-      y: ue.y,
-      z: ue.z,
-      rxGain: ue.rxGain,
-    })),
+    ueList: ueListNormalized,
     // OSM buildings → buildingMeshes + mapSource bbox (not in obstacleList / basicRows).
     buildingRows: [],
     buildingMeshes: fs.fieldMapSource === 'gis' ? sceneBuildingMeshes : [],
@@ -575,8 +573,11 @@ export function buildGisProjectTaskSnapshot({
     obstacleList,
     planningMode,
     onlyRealBsPosition,
+    ...(fs.slice && { slice: fs.slice }),
     mapContext: {
       fieldMapSource,
+      ...(fs.floorInfo && { map: { floorInfo: fs.floorInfo } }),
+      ...(fs.coordinateSystem ? { coordinateSystem: fs.coordinateSystem } : {}),
       ...(mapSource ? { mapSource } : {}),
       ...(gpsAnchor ? { gpsAnchor } : {}),
       ...(bbox

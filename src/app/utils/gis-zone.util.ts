@@ -28,11 +28,9 @@ export function transformGisZoneRegionGeometry(
   const dx = next.x - previous.x;
   const dy = next.y - previous.y;
   const rotation = next.angle - previous.angle;
-  const [cx, cy] = region.rotateCenter;
-  const rotateCenter: [number, number] = [cx + dx, cy + dy];
   if (rotation === 0 && next.length === previous.length && next.width === previous.width) {
     return {
-      rotateCenter,
+      rotateCenter: [region.rotateCenter[0] + dx, region.rotateCenter[1] + dy],
       rotateAngle: region.rotateAngle,
       vertices: region.vertices.map(([x, y]) => [x + dx, y + dy]),
     };
@@ -48,13 +46,13 @@ export function transformGisZoneRegionGeometry(
   const scaleX = previous.length > 0 ? next.length / previous.length : 1;
   const scaleY = previous.width > 0 ? next.width / previous.width : 1;
 
-  return {
-    rotateCenter,
-    rotateAngle,
-    vertices: region.vertices.map(([x, y]) => {
-      const lx = ((x - cx) * cosOld + (y - cy) * sinOld) * scaleX;
-      const ly = (-(x - cx) * sinOld + (y - cy) * cosOld) * scaleY;
-      return [rotateCenter[0] + lx * cosNew - ly * sinNew, rotateCenter[1] + lx * sinNew + ly * cosNew];
-    }),
+  // The editor handles rotate and resize about the mesh centre, which can differ from the saved pivot.
+  const transform = ([x, y]: [number, number]): [number, number] => {
+    const xOffset = x - previous.x;
+    const yOffset = y - previous.y;
+    const lx = (xOffset * cosOld + yOffset * sinOld) * scaleX;
+    const ly = (-xOffset * sinOld + yOffset * cosOld) * scaleY;
+    return [next.x + lx * cosNew - ly * sinNew, next.y + lx * sinNew + ly * cosNew];
   };
+  return { rotateCenter: transform(region.rotateCenter), rotateAngle, vertices: region.vertices.map(transform) };
 }

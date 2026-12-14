@@ -1,13 +1,15 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
-const { verifyBackend } = require('./check-gis-backend-browser.cjs');
+const { verifyBackend, verifyPlanningGoals } = require('./check-gis-backend-browser.cjs');
 
 test('the GIS backend check sends HTTP through the chosen origin and requires a rendered result', async () => {
   const requests = [];
   const testSession = 'local-acceptance-session';
   let omitHeatmap = false;
   let simulation;
+  let group = 'acceptance';
+  let goal;
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -23,17 +25,20 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
         response.writeHead(422, { 'Content-Type': 'application/json' });
         return response.end(JSON.stringify({ msg: 'validation failed', errors: ['taskName has unacceptable characters'] }));
       }
-      result = { taskId: body.action === 'storeAsCopy' ? 'acceptance-copy' : 'acceptance-project' };
-    } else if (endpoint === '/api/simulation') {
+      goal = /^GISQA5G(field|ue|subfield)/.exec(body.taskName)?.[1];
+      group = goal ? 'local-' + goal : 'acceptance';
+      result = { taskId: group + (body.action === 'storeAsCopy' ? '-copy' : '-project') };
+    } else if (endpoint === '/api/simulation' || endpoint === '/api/calculate') {
       simulation = body;
-      result = { taskid: 'acceptance-job' };
+      result = { taskid: group + '-job' };
     } else if (endpoint.startsWith('/api/progress/')) {
       result = { pathLoss: { progress: 100 }, rayTracing: null };
     } else if (endpoint.startsWith('/api/completeCalcResult/') || endpoint.startsWith('/api/historyDetail/')) {
       result = {
-        metadata: { taskId: 'acceptance-job', sessionId: testSession, result: endpoint.startsWith('/api/historyDetail/') ? 1 : 0 },
+        metadata: { taskId: group + '-job', sessionId: testSession, result: endpoint.startsWith('/api/historyDetail/') ? 1 : 0 },
         input: { ...simulation, zValue: '[1.05]', width: 2, height: 2, resolution: 1 },
-        output: { pathLoss: { '5G': {} } },
+        output: { pathLoss: { '5G': goal ? { evaluationResult: { [goal]: goal === 'subfield'
+          ? [{ id: 17, rsrp: { avg: -80 } }] : goal === 'ue' ? { latency: { avg: 2 } } : { coverage: { ratio: 0.95 } } } } : {} } },
       };
     } else if (endpoint.startsWith('/api/getHeatmap/') && !omitHeatmap) {
       result = { pathLoss: { '5G': { sinrMap: { 1: [[[8, null], [9, 10]], [[11, null], [12, 13]]] } } } };
@@ -79,6 +84,20 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     assert.deepEqual(traces[1].result.heatmaps, []);
     assert.ok(traces[1].requests.some(call => call.endpoint === 'getHeatmap' && call.status === 200));
     assert.ok(!JSON.stringify(traces).includes(testSession));
+    omitHeatmap = false;
+    requests.length = 0;
+    const runs = await verifyPlanningGoals(options);
+    assert.deepEqual(runs.map(run => run.goal), ['field', 'ue', 'subfield']);
+    assert.equal(requests.filter(call => call.endpoint === '/api/login').length, 1);
+    const submissions = requests.filter(call => call.endpoint === '/api/calculate');
+    for (const [i, run] of runs.entries()) {
+      assert.equal(run.heatmaps[0].finiteCells, 3);
+      assert.deepEqual([run.projectTaskId, run.copyTaskId, run.runTaskId], ['-project', '-copy', '-job'].map(suffix => 'local-' + run.goal + suffix));
+      assert.ok(run.endpoints.includes('calculate') && !run.endpoints.includes('simulation'));
+      assert.deepEqual(Object.keys(submissions[i].body.algorithm.evaluationFunc), [run.goal]);
+      assert.ok(requests.some(call => call.endpoint === '/api/storeResult'));
+      assert.ok(requests.some(call => call.endpoint.startsWith('/api/historyDetail/')));
+    }
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

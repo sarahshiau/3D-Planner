@@ -1,4 +1,5 @@
-import type { IntelligentPanelFieldRow } from '../models/field-domain.model';
+import type { CandidateRisFieldRow, IntelligentPanelFieldRow } from '../models/field-domain.model';
+type PanelRow = IntelligentPanelFieldRow | CandidateRisFieldRow;
 
 /** v2 `risList`（`defaultRis` / `candidateRis`） */
 export type StoreTaskRisListPayload = {
@@ -8,6 +9,7 @@ export type StoreTaskRisListPayload = {
 
 /** v2 `risList.defaultRis[]` item (yaml: risId, profileId, floorId, position). */
 export interface SerializedRisRow {
+  id: number;
   risId: number;
   floorId: number;
   position: [number, number, number];
@@ -40,10 +42,10 @@ function finitePositiveId(value: unknown): number | null {
 }
 
 /** 儲存前補齊列上缺的 lib ris / profile（不覆寫既有有效值）。 */
-export function enrichIntelligentPanelRowForStoreTask(
-  row: IntelligentPanelFieldRow,
+export function enrichIntelligentPanelRowForStoreTask<T extends PanelRow>(
+  row: T,
   libraryDefaults?: { risId: number; profileId: number } | null
-): IntelligentPanelFieldRow {
+): T {
   const risId =
     finitePositiveId(row.risID ?? row.risId) ?? libraryDefaults?.risId ?? null;
   const profileId =
@@ -67,7 +69,7 @@ export function enrichIntelligentPanelRowForStoreTask(
 /** 由場域列組裝 storeTask `risList`（與 BS `buildStoreTaskBsListV2` 對齊）。 */
 export function buildStoreTaskRisListV2(
   defaultRows: IntelligentPanelFieldRow[] = [],
-  candidateRows: IntelligentPanelFieldRow[] = [],
+  candidateRows: PanelRow[] = [],
   libraryDefaults?: { risId: number; profileId: number } | null
 ): StoreTaskRisListPayload {
   const serializer = new RisSerializerBuilder();
@@ -84,13 +86,13 @@ export function buildStoreTaskRisListV2(
 }
 
 export class RisSerializerBuilder {
-  serialize(rows: IntelligentPanelFieldRow[] = []): SerializedRisRow[] {
+  serialize(rows: PanelRow[] = []): SerializedRisRow[] {
     return rows
       .map((row) => this.serializeOne(row))
       .filter((row): row is SerializedRisRow => row !== null);
   }
 
-  private serializeOne(row: IntelligentPanelFieldRow): SerializedRisRow | null {
+  private serializeOne(row: PanelRow): SerializedRisRow | null {
     const risID = this.asNum(row.risID ?? row.risId);
     const profileID = this.asNum(row.profileID ?? row.profileId);
     const insHorizontal = this.asNum(row.insHorizontal ?? row.installHorizontalAngle ?? 0);
@@ -127,6 +129,7 @@ export class RisSerializerBuilder {
     }
 
     return {
+      id: row.category === 'candidateRis' ? row.candidateId ?? row.seq : row.entityId ?? row.seq,
       risId: risID,
       floorId: 1,
       position: [x, y, z],

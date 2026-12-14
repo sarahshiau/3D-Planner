@@ -97,7 +97,9 @@ export class GisProjectSettings {
     return gpsAnchorFromSettings(this.field);
   }
 
-  initialize(meta: GisProjectMeta | null, bbox: CommittedMapData['bbox']): void {
+  initialize(meta: GisProjectMeta | null, bbox: CommittedMapData['bbox'], coordinateSystem?: unknown): void {
+    this.field.coordinateSystem =
+      coordinateSystem === 'cartesian' || coordinateSystem === 'gps' ? coordinateSystem : undefined;
     this.pendingNetwork = null;
     if (meta) this.applyMeta(meta);
     this.applyBounds(bbox);

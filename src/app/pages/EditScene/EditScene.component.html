@@ -2,14 +2,17 @@
   <!-- 載入中覆蓋層 -->
   <div class="loading-overlay" *ngIf="loading">
     <div class="loading-card">
-      <div class="spinner"></div>
+      <div class="spinner" *ngIf="!loadingError"></div>
       <div class="loading-title">{{ (loadingMessage || '載入中…') | translate }}</div>
 
-      <div class="loading-error" *ngIf="loadingError">
+      <div class="loading-error" role="alert" *ngIf="loadingError">
         {{ (loadingErrorMessage || '地圖載入失敗，請再試一次') | translate }}
       </div>
 
       <div class="loading-actions" *ngIf="loadingError">
+        <button class="retry-btn secondary" type="button" (click)="onBackToNewProject()">
+          {{ '返回專案列表' | translate }}
+        </button>
         <button class="retry-btn secondary" type="button" (click)="retryBootstrapLoading()">
         {{ '再試一次' | translate }}
         </button>
@@ -22,7 +25,8 @@
     <div class="loading-card">
       <div class="spinner" *ngIf="!computeLoadingError"></div>
 
-      <div class="loading-title">{{ '運算中...' | translate }}</div>
+      <div class="loading-title">{{ (goalMode === 'planning' ? '規劃中...' : '運算中...') | translate }}</div>
+      <div *ngIf="goalMode === 'planning' && !computeLoadingError" role="status">{{ computeProgressPercent }}%</div>
 
       <div class="loading-error" *ngIf="computeLoadingError">
         {{ (computeLoadingErrorMessage || '運算失敗，請再試一次') | translate }}
@@ -41,6 +45,12 @@
 
   <!-- ✅ 永遠顯示 Topbar（StageA 也要有） -->
   <app-top-bar></app-top-bar>
+  <div *ngIf="initialSaveFailed" class="initial-save-warning" role="alert">
+    <span>{{ '專案尚未儲存。草稿仍在此頁，請重新儲存。' | translate }}</span>
+    <button type="button" class="secondary" [disabled]="projectOperationBusy" (click)="retryInitialSave()">
+      {{ '重新儲存' | translate }}
+    </button>
+  </div>
   <!-- ✅ 常駐 Babylon Canvas：不會因 stage 切換被銷毀 -->
   <div #babylonHost class="babylon-host" [class.is-edit]="true" (click)="onCanvasClick()"
        (contextmenu)="$event.preventDefault()"
@@ -149,7 +159,7 @@
                 (click)="onStartCompute()"
                 [disabled]="!canStartCompute()"
                 [title]="startComputeHint | translate">
-                {{ '開始運算' | translate }}
+                {{ (goalMode === 'planning' ? '開始規劃' : '開始運算') | translate }}
               </button>
 
               <button
@@ -554,7 +564,7 @@
           [showCustomZoneAnalysisTab]="showCustomZoneAnalysisTab"
           [showObserveAnalysisTab]="showObserveAnalysisTab"
           [analysisSubfields]="analysisSubfields"
-          [executionMode]="goalMode"
+          [executionMode]="resultExecutionMode"
           [resultProtocol]="resultProtocol"
           [projectNetwork]="fieldSettingsState.networkType"
           [computeEngineMode]="computeEngineMode"
@@ -585,6 +595,7 @@
               <app-edit-task-panel
                 *ngSwitchCase="'task'"
                 [goalMode]="goalMode"
+                [catalogAntennas]="planningAntennas"
                 [initialPlanningSnapshot]="planningGoalSnapshot"
                 (planningSnapshotChange)="onPlanningSnapshotChange($event)"
                 (planningModeCommitted)="onPlanningModeCommitted($event)">

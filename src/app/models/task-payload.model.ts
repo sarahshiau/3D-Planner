@@ -19,6 +19,7 @@ import {
 } from './field-domain.model';
 import type { BuildingObstacleMeshLike } from '../utils/building-obstacle-normalize.helper';
 import type { PublicSolverConfig } from '../utils/solver-config.util';
+import type { TaskSlices } from '../utils/task-input-compatibility';
 
 /* ================== Builder Input Types ================== */
 
@@ -82,7 +83,7 @@ export interface BuilderBasicFieldInput {
   rsrpThreshold?: number;
   sinrThreshold?: number;
   solverConfig?: PublicSolverConfig;
-  ueList?: Array<{ x: number; y: number; z: number; rxGain?: number }>;
+  ueList?: Array<{ id?: number; x: number; y: number; z: number; rxGain?: number }>;
   /**
    * RIS rows normalized at collect time from {@link FieldDomainState.intelligentPanels}.
    * Preferred by {@link BaseTaskPayloadBuilder} RIS section when non-empty.
@@ -391,6 +392,7 @@ export interface TaskPayloadSubfieldItem {
  * Complete task payload structure for API submission
  */
 export interface BaseTaskPayload {
+  slice?: TaskSlices;
   taskid: string;
   sessionid: string;
   taskName: string;

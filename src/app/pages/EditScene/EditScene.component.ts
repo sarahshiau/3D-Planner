@@ -53,6 +53,7 @@ import { ResultDataService, ResultApiResponse } from 'src/app/services/result-da
 import type { LeftToolType, RightPanelType } from 'src/app/models/editor-panel.model';
 import { relativeToGps, RelativeMeters } from 'src/app/utils/gps-coordinate.util';
 import { plannerErrorText } from 'src/app/utils/planner-error-text';
+import { TaskInputError } from 'src/app/utils/task-input-compatibility';
 import { CoordInputMode } from 'src/app/components/coord-input/coord-input.component';
 import { FieldDomainStoreService } from 'src/app/services/field-domain-store.service';
 import { GisContextMenuComponent, type GisContextMenuView, type GisPropertyChange, type ObstacleMenuMetric } from 'src/app/features/planner/panels/gis-context-menu/gis-context-menu.component';
@@ -146,6 +147,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   get storedTaskId(): string {
     return this.taskWorkflow.projectTaskId;
   }
+  initialSaveFailed = false;
+  get projectOperationBusy(): boolean { return this.taskWorkflow.busy; }
+  retryInitialSave(): void { void this.projectAutosave.saveIfChanged(); }
   private readonly resultView = new GisResultView();
   private get displayedResultTask() { return this.resultView.task; }
   /** 最後一次成功 storeResult 的 taskId；「運算結果」必須打這筆，不可沿用進頁快取 */
@@ -178,6 +182,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     entry => entry.itemId !== 'das_antenna' || this.projectSettings.allowsPlacement('das_antenna'),
   );
   private readonly radioPlacement = new GisRadioScenePlacement(this.fieldDomainStore, this.sceneObjectRegistry);
+  get planningAntennas() { return this.radioPlacement.planningAntennas; }
   private readonly obstacleScene = new GisObstacleScene(this.fieldDomainStore, this.sceneObjectRegistry, () => ({
     scene: this.scene,
     floor: this.floorMesh,
@@ -244,7 +249,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   openSaveConfirm(source: 'banner' | 'edit-file'): void {
     const scene = this.scene;
-    if (!scene) return;
+    if (!scene || this.loading) return;
     void this.taskWorkflow.runEditorOperation('save', async signal => {
       let existingTaskNames: string[];
       try {
@@ -285,6 +290,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private onProjectSaved(action: StoreTaskAction, taskName: string): void {
     if (action !== 'storeAsCopy') {
+      this.initialSaveFailed = false;
       const name = this.projectSettings.rename(taskName);
       if (name) {
         this.sceneName = name;
@@ -309,7 +315,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     } catch (error) {
       if (signal.aborted || !this.scene) return;
       console.error('[SaveTask] error', { action, error });
-      this.alertService.error('儲存失敗，請稍後再試。');
+      this.alertService.error(error instanceof TaskInputError ? error.message : '儲存失敗，請稍後再試。');
     }
   }
 
@@ -772,6 +778,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
 
   public goalMode: GoalMode = 'simulation';
+  get resultExecutionMode(): GoalMode {
+    const algorithm = this.resultView.result?.input?.algorithm;
+    if (algorithm?.enabled) return algorithm.evaluationFunc ? 'planning' : 'simulation';
+    return this.goalMode;
+  }
   /** 規劃目標面板會被 *ngIf 卸掉，回來時用這份快照還原，避免跳回模擬模式。 */
   planningGoalSnapshot: Record<string, unknown> | null = null;
 
@@ -913,7 +924,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         selection: {
           protocol: this.resultProtocol,
           network: this.fieldSettingsState.networkType,
-          executionMode: this.goalMode,
+          executionMode: this.resultExecutionMode,
           analysisSubfields: this.analysisSubfields,
           planningSnapshot: this.planningGoalSnapshot,
           suggestedInstalls: this.suggestedInstalls(),
@@ -1004,10 +1015,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private computeAvailability() {
     return this.taskWorkflow.computeAvailability({
-      editing: !!this.scene && this.isEditMode(),
+      editing: !!this.scene && !this.loading && this.isEditMode(),
       showingComputeDialog: this.computeLoading,
-      hasStation: () => this.sceneTaskMeasurements.hasSimulationAntenna(this.scene),
-      rayTracing: this.auth.canUseRayTracing(),
+      hasStation: () => this.goalMode === 'planning' || this.sceneTaskMeasurements.hasSimulationAntenna(this.scene),
+      rayTracing: this.goalMode === 'simulation' && this.auth.canUseRayTracing(),
       terminals: this.fieldDomainStore.snapshot.ueList.length,
     });
   }
@@ -1030,23 +1041,25 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (availability !== 'ready') return;
 
+    const mode = this.goalMode;
     await this.taskWorkflow.runEditorOperation('compute', async signal => {
       this.resultView.mode = 'sinr';
       this.openComputeLoading();
       try {
-        const { task, result } = await this.taskWorkflow.simulate(
+        const { task, result } = await this.taskWorkflow.compute(
           this.resolveCurrentTaskName().trim(),
           runSignal => this.projectTasks.prepare(runSignal),
           () => this.auth.getSessionInfo(),
           signal,
           percent => this.computeProgressPercent = percent,
+          mode,
         );
         await this.activateResult(result, task, signal);
         if (!signal.aborted) this.closeComputeLoading();
       } catch (error) {
         if (signal.aborted) return;
         console.error('[SIM_API] flow failed', error);
-        const failure = this.taskWorkflow.classifyComputeFailure(error);
+        const failure = this.taskWorkflow.classifyComputeFailure(error, mode === 'planning');
         this.showComputeFailure(failure.kind === 'timeout' ? '運算逾時，請再試一次' : failure.message);
       }
     });
@@ -1219,7 +1232,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     duplicateName: () => this.alertService.error('自動儲存失敗，專案名稱重複。'),
     failed: error => {
       console.error('[Autosave] error', error);
-      this.alertService.error('自動儲存失敗，將於下次自動重試。');
+      if (!this.storedTaskId) {
+        this.initialSaveFailed = true;
+        return;
+      }
+      this.alertService.error(error instanceof TaskInputError ? error.message : '自動儲存失敗，將於下次自動重試。');
     },
   });
   get committedMapMeta() { return this.projectSettings.map; }
@@ -1265,7 +1282,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       };
     },
     suggestions: () => ({
-      planning: this.goalMode === 'planning',
+      planning: this.resultExecutionMode === 'planning',
       field: this.fieldDomainStore.snapshot, gpsAnchor: this.projectSettings.gpsAnchor,
       showBs: this.viewFilters.showSuggestedBsInstalls !== false,
       showRis: this.viewFilters.showSuggestedRisInstalls !== false,
@@ -1479,8 +1496,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     console.error('[EditScene] bootstrap failed', error);
     this.loading = true;
     this.loadingError = true;
-    this.loadingMessage = '載入中...';
-    this.loadingErrorMessage = plannerErrorText(error, '地圖載入失敗，請再試一次');
+    const invalidInput = error instanceof TaskInputError;
+    this.loadingMessage = invalidInput ? '無法開啟舊專案' : '載入中...';
+    this.loadingErrorMessage = invalidInput
+      ? error.message + ' 原專案尚未寫入。'
+      : plannerErrorText(error, '地圖載入失敗，請再試一次');
   }
 
   private onScenePointer(info: PointerInfo): void {
@@ -1527,6 +1547,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       },
     }, {
       resetEditor: () => {
+        this.initialSaveFailed = false;
         this.projectAutosave.stop();
         this.sceneRuntime.resetEditor();
       },
@@ -1535,11 +1556,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (entry.meta) this.restoreCoordInputMode();
       },
       mountEditor: (ground, signal) => this.mountEditorScene(ground, signal),
-      saved: (action, name) => this.onProjectSaved(action, name),
       loading: () => this.setLoading(true, '載入中...'),
       ready: () => {
         this.setLoading(false);
-        if (this.fieldSettingsState.fieldMapSource === 'gis') this.projectAutosave.start();
+        this.projectAutosave.start(this.fieldSettingsState.fieldMapSource === 'gis');
       },
       failed: error => this.showSceneLoadError(error),
     });

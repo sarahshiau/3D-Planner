@@ -22,7 +22,7 @@ export class GisProjectAutosave {
       tasks: Pick<GisProjectTasks, 'taskName' | 'save' | 'markLoaded' | 'hasChanges' | 'captureStoreDraft'>;
       workflow: Pick<
         GisTaskWorkflow,
-        'runEditorOperation' | 'actionFor' | 'readExistingProjectNames' | 'planSave'
+        'projectTaskId' | 'runEditorOperation' | 'actionFor' | 'readExistingProjectNames' | 'planSave'
       >;
       readEditor(): AutosaveEditorState;
       readSession(): { userId: string; sessionId: string };
@@ -32,10 +32,11 @@ export class GisProjectAutosave {
     },
   ) {}
 
-  start(): void {
+  start(enablePeriodicSave = true): void {
     this.stop();
-    this.source.tasks.markLoaded();
-    this.timer = setInterval(() => void this.tick(), AUTOSAVE_INTERVAL_MS);
+    if (enablePeriodicSave) this.timer = setInterval(() => void this.saveIfChanged(), AUTOSAVE_INTERVAL_MS);
+    if (this.source.workflow.projectTaskId) this.source.tasks.markLoaded();
+    else void this.saveIfChanged();
   }
 
   stop(): void {
@@ -68,9 +69,9 @@ export class GisProjectAutosave {
     return mounted && !loading && (editing || !!this.resultDraft) && !dragging && !networkChangePending;
   }
 
-  private async tick(): Promise<void> {
+  async saveIfChanged(): Promise<void> {
     const { tasks, workflow } = this.source;
-    if (!this.canSave() || !tasks.hasChanges) return;
+    if (!this.canSave() || (workflow.projectTaskId && !tasks.hasChanges)) return;
 
     await workflow.runEditorOperation('save', async (operationSignal) => {
       const controller = new AbortController();
