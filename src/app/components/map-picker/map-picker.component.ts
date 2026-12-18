@@ -10,6 +10,7 @@ import { MapPreviewService } from 'src/app/services/map-preview.service';
 import { MapPreviewLoad } from 'src/app/services/map-preview-load';
 import { MapCoordinateService } from 'src/app/services/map-coordinate.service';
 import { MapGeneratorService } from 'src/app/services/map-generator.service';
+import { environment } from 'src/environments/environment';
 
 import {
   Engine,
@@ -424,13 +425,12 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
       center,
       zoom,
       zoomControl: true,
-      attributionControl: false,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(environment.localOsmTileUrl, {
       maxZoom: 20,
       crossOrigin: true,
-      attribution: '',
+      attribution: '© OpenStreetMap contributors',
     }).addTo(this.map);
 
     // --- [FIX][LeafletDraw] Harden GeometryUtil.readableArea to avoid draw crash ---
@@ -597,6 +597,8 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
       this.previewResizeObserver?.disconnect();
 
       this.previewResizeObserver = new ResizeObserver(() => {
+        // 預覽狀態改變會讓選圖區伸縮，通知 Leaflet 補載可見範圍的圖磚。
+        this.map?.invalidateSize({ debounceMoveend: true });
         const w = hostEl.clientWidth || canvas.clientWidth;
         const h = hostEl.clientHeight || canvas.clientHeight;
 
@@ -612,6 +614,7 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
       });
 
       this.previewResizeObserver.observe(hostEl);
+      if (this.map) this.previewResizeObserver.observe(this.map.getContainer());
     }
 
     // 初次建立後補兩次 resize

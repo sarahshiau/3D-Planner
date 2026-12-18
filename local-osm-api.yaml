@@ -23,8 +23,8 @@ info:
 # Intranet service, no authentication by design (see README "Network Exposure").
 security: []
 servers:
-- url: http://192.168.145.150:8080
-  description: Local OSM VM (intranet)
+- url: http://211.20.94.200:8080
+  description: Local OSM service
 - url: http://localhost:8080
   description: Dev server
 tags:

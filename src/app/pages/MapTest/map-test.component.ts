@@ -39,6 +39,7 @@ import {
 
 import { MapCoordinateService, ReferencePoint } from 'src/app/services/map-coordinate.service';
 import { MapGeneratorService, BBox } from 'src/app/services/map-generator.service';
+import { environment } from 'src/environments/environment';
 
 type Mode = 'none' | 'place';
 
@@ -139,9 +140,10 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
     });
 
     // 底圖（OSM）
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(environment.localOsmTileUrl, {
       maxZoom: 19,
-      attribution: '© OpenStreetMap',
+      crossOrigin: true,
+      attribution: '© OpenStreetMap contributors',
     }).addTo(this.map);
 
     // 放 Draw 的圖層
@@ -410,7 +412,7 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
         for (let y = yMin; y <= yMax; y++) {
           const img = new Image();
           img.crossOrigin = 'anonymous';
-          img.src = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
+          img.src = L.Util.template(environment.localOsmTileUrl, { z: zoom, x, y });
 
           await new Promise<void>((res) => {
             img.onload = () => {

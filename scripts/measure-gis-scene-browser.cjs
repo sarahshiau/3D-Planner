@@ -54,7 +54,7 @@ async function measure(browser, dist) {
     if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue();
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ headers, contentType: 'image/png', body: tile });
+    if (url.pathname.startsWith('/tile/')) return route.fulfill({ headers, contentType: 'image/png', body: tile });
     const json = url.pathname.endsWith('/interpreter') ? buildings
       : url.pathname === '/api/storeTask' ? { taskId: `fixture-${++project}` }
       : url.pathname.startsWith('/api/history/') ? { history: [] } : {};

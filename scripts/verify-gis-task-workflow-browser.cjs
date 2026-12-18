@@ -54,7 +54,7 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
       'Access-Control-Allow-Headers': '*',
     };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ contentType: 'image/png', headers, body: tile });
+    if (endpoint.startsWith('/tile/')) return route.fulfill({ contentType: 'image/png', headers, body: tile });
     const body = req.method() === 'POST' ? req.postDataJSON() : undefined;
     let json = {};
     let status = 200;

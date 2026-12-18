@@ -70,10 +70,10 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
       'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
     await page.route('**/*', async route => {
       const request = route.request();
-      const { origin: requestOrigin, pathname, search, hostname } = new URL(request.url());
+      const { origin: requestOrigin, pathname, search } = new URL(request.url());
       if (requestOrigin === origin && !pathname.startsWith('/api/')) return route.continue();
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      if (hostname === 'tile.openstreetmap.org') return route.fulfill({ headers, contentType: 'image/png', body: tile });
+      if (pathname.startsWith('/tile/')) return route.fulfill({ headers, contentType: 'image/png', body: tile });
       if (pathname.endsWith('/interpreter')) return route.fulfill({ headers, json: { elements: [] } });
       if (!pathname.startsWith('/api/')) return route.abort();
       const [, , endpoint, first, second, third] = pathname.split('/');

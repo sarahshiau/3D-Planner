@@ -172,7 +172,7 @@ async function verifyAntennaEditing(page, requests) {
     if (url.origin === origin && !p.startsWith('/api/')) return route.continue();
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (url.hostname.includes('tile.openstreetmap.org')) return route.fulfill({ headers, contentType: 'image/png', body: png });
+    if (p.startsWith('/tile/')) return route.fulfill({ headers, contentType: 'image/png', body: png });
     requests.push({ path: p, method: request.method(), body: request.postData() });
     let json = [], status = 200;
     if (p.endsWith('/interpreter')) json = { elements: [] };

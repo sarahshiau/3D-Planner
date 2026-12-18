@@ -42,7 +42,7 @@ function queryBounds(req){
 async function fixture(browser,origin,extraLicense={}){
   const page=await browser.newPage({viewport:{width:1280,height:850}});
   await installGisEditorAccess(page);
-  const state={hold:null,fail:0,queries:[],stores:[],history:null},errors=[];
+  const state={hold:null,fail:0,queries:[],stores:[],history:null,tileOrigins:new Set()},errors=[];
   page.on('pageerror',error=>{errors.push(error.message);console.log('Page error',error.message);});
   await page.addInitScript(extraLicense=>localStorage.setItem('son_auth_state',JSON.stringify({
     userId:'map-fixture',sessionId:'fixture',
@@ -53,7 +53,10 @@ async function fixture(browser,origin,extraLicense={}){
     if(url.origin===origin&&!p.startsWith('/api/'))return route.continue();
     const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({headers,contentType:'image/png',body:png});
+    if (/^\/tile\/\d+\/\d+\/\d+\.png$/.test(p)) {
+      state.tileOrigins.add(url.origin);
+      return route.fulfill({ headers, contentType: 'image/png', body: png });
+    }
     let json={};
     if(p.endsWith('/interpreter')){
       const bbox=queryBounds(req);
@@ -103,7 +106,8 @@ async function selectBBox(page,bbox){
 async function waitPreview(page){
   await page.waitForFunction(()=>{
     const c=window.ng.getComponent(document.querySelector('app-map-picker'));
-    return c.previewStatus==='success'&&c.previewReady;
+    return c.previewStatus==='success'&&c.previewReady &&
+      c.map.getSize().y === c.map.getContainer().clientHeight;
   },null,{timeout:30000});
 }
 async function validatePreview(page,bbox){
@@ -2030,11 +2034,13 @@ async function verify(browser,origin){
     state.hold=new Promise(resolve=>release=resolve);
     const firstQuery=page.waitForRequest(req=>req.url().endsWith('/interpreter'));
     await selectBBox(page,bboxA);
-    await firstQuery;
+    const osmOrigin = require('../proxy.conf.json').find(rule => rule.context.includes('/api/interpreter')).target;
+    assert.equal((await firstQuery).url(), osmOrigin + '/api/interpreter');
     await page.evaluate(()=>window.oldPreviewController=window.ng.getComponent(document.querySelector('app-map-picker')).previewLoad.request);
     await selectBBox(page,bboxB);
     await waitPreview(page);
     await validatePreview(page,bboxB);
+    assert.deepEqual([...state.tileOrigins], [osmOrigin]);
     assert.equal(await page.evaluate(()=>window.oldPreviewController.signal.aborted),true);
     state.hold=null;release();
     const shifted={...bboxB,west:bboxB.west+.00001,east:bboxB.east+.00001};

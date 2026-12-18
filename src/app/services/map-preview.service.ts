@@ -1,6 +1,7 @@
 // src/app/services/map-preview.service.ts
 import { Injectable } from '@angular/core';
 import * as L from 'leaflet';
+import { environment } from 'src/environments/environment';
 
 import {
   Scene,
@@ -235,7 +236,7 @@ export class MapPreviewService {
         signal.addEventListener('abort', cancel, { once: true });
         img.onload = () => { finish(); resolve(img); };
         img.onerror = () => { finish(); reject(new Error('Map tile loading failed')); };
-        img.src = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
+        img.src = L.Util.template(environment.localOsmTileUrl, { z: zoom, x, y });
       });
 
     const tasks: Promise<void>[] = [];

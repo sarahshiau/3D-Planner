@@ -1666,7 +1666,7 @@ async function run() {
    if(url.origin===origin&&!p.startsWith('/api/'))return route.continue();
    const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'*'};
    if(method==='OPTIONS')return route.fulfill({status:204,headers});
-   if(url.hostname==='tile.openstreetmap.org')return route.fulfill({status:200,headers,contentType:'image/png',body:png});
+   if (p.startsWith('/tile/')) return route.fulfill({ status: 200, headers, contentType: 'image/png', body: png });
    let json={};
    if(p.endsWith('/interpreter'))json={elements:[]};
    if(p.startsWith('/api/history/'))json={history:[]};
