@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 
 const root = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const saves = [];
@@ -1914,6 +1914,9 @@ async function run() {
  assert.deepEqual(newProject,{count:0,result:null,differentCoordinates:true,store:true,actualRows:0});
  console.log('History → new GIS reset objects, result, and coordinate anchor for a different map');
  assert.deepEqual(errors,[]);
+ } catch (error) {
+   await captureFailure(error);
+   throw error;
  } finally {
    await browser.close();
  }

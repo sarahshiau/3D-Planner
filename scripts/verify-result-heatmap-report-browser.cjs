@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 
 const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const scriptSources = new Map();
@@ -637,6 +637,9 @@ async function runCases(browser, origin) {
       }
       assert.deepEqual(errors,[]);
       console.log('Result activation, sidebar cards and charts, stale PNG, result cleanup and report parity passed:',protocol);
+    } catch (error) {
+      await captureFailure(error);
+      throw error;
     } finally { releaseCatalog?.(); await page.close(); }
   }
 }
@@ -806,6 +809,9 @@ async function verifyPdf(browser, origin) {
     assert.equal(exported.generating,false);
     assert.deepEqual(errors,[]);
     console.log('Actual PDF download, fixed report snapshot and concurrent live control switching passed:',pdf.length,'bytes');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {await page.close();}
 }
 
@@ -912,6 +918,9 @@ async function verifyPlanningGoalResults(browser, origin) {
     console.log('95% coverage goal before export:', JSON.stringify(displayed));
     assert.deepEqual(displayed, cases.map(item => item.expected));
     assert.deepEqual(errors, []);
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally { await page.close(); }
 }
 
@@ -992,6 +1001,9 @@ async function verifyBannerControls(browser, origin) {
           .some(style => style.textContent.includes('.control-toolbar-wrapper'));
       }));
       console.log(viewport.width, 'banner protocols, engines, heatmap range, coverage, slice and stored result passed');
+    } catch (error) {
+      await captureFailure(error);
+      throw error;
     } finally { await page.close(); }
   }
   assert.deepEqual(unused, [false, false], 'retired result toolbar styles still ship');
@@ -1012,6 +1024,9 @@ async function run() {
       await runCases(browser,origin);
       await verifyPdf(browser, origin);
     }
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   }
   finally { await browser.close(); }
 }

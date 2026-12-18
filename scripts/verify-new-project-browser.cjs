@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { after, before, test } = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { after, before, test: nodeTest } = require('node:test');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, placeBaseStation, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 let browser, origin;
@@ -16,6 +16,16 @@ after(async () => {
   await browser?.close();
   stopEditorServer();
 });
+
+// Capture each failing subtest before its t.after hook closes the page.
+function test(name, run) {
+  return nodeTest(name, async t => {
+    try { await run(t); } catch (error) {
+      await captureFailure(error);
+      throw error;
+    }
+  });
+}
 
 async function fixture(t) {
   const result = await browserFixture(browser, origin);

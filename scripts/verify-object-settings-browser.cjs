@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 const { checkDialogActions } = require('./planner-style-browser.cjs');
 
@@ -203,6 +203,9 @@ async function verifyViewport(browser, origin, viewport) {
     assert.deepEqual(errors, []);
     console.log('PASS UE and five object settings layouts, inputs, confirm and cancel at', viewport.width, 'shared style copies', copies);
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -249,6 +252,9 @@ async function verifyGlbStyles(browser, origin) {
     assert.deepEqual(errors, []);
     console.log('PASS GLB zone settings and return to project list; shared style copies', copies);
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -265,6 +271,9 @@ async function verifyGlbStyles(browser, origin) {
     }
     copies.push(...await verifyGlbStyles(browser, origin));
     assert.deepEqual([...new Set(copies)], [1], 'all object settings share one copy of the form styles');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

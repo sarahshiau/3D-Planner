@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, openEditor, placeBaseStation, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 // Pass the team's current OpenAPI 3.0 document to check the actual browser request against it.
@@ -258,6 +258,9 @@ async function run() {
     }
     await verifyPlanningPower(browser, origin, validate);
     console.log('PASS GIS planning request, progress, result, save, reopened settings, antenna map markers, power validation and failure paths' + (validate ? ' against ' + require('node:path').basename(process.argv[2]) : ''));
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser?.close();
     stopEditorServer();

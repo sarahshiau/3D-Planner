@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 const workbook = path.join(__dirname, '../src/assets/templates/ITRI_RIS_Profile_template.xlsx');
@@ -243,6 +243,9 @@ async function checkViewport(browser, origin, viewport) {
     assert.deepEqual(errors, []);
     console.log(viewport.width + 'px: four forms, navigation, help, file contents, saves and cancellations passed; grid copies ' + copies.join('/'));
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -262,6 +265,9 @@ async function run() {
       samples.push(...await checkViewport(browser, origin, viewport));
     }
     assert.deepEqual(samples, samples.map(() => 1), 'one shared grid from top bar mount through closing every form');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

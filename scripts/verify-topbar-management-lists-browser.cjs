@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 const catalogs = [
@@ -187,6 +187,9 @@ async function verifyViewport(browser, origin, viewport, issues) {
     assert.deepEqual(errors, []);
     console.log('Checked all five lists at', viewport.width, 'pager/spinner/keyframes copies:', JSON.stringify(samples));
     return samples;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -207,6 +210,9 @@ async function verifyViewport(browser, origin, viewport, issues) {
     }
     assert.deepEqual(issues, [], 'all list actions must be reachable');
     for (const sample of samples) assert.deepEqual(sample, [1, 1, 1, 8], 'one pager, spinner, animation and eight shared dialog selectors');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

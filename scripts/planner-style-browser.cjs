@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -85,11 +85,17 @@ async function atBothWidths(check, { scene = false, ...options } = {}) {
           await fixture.page.setViewportSize(viewport);
           results.push(await check(fixture, origin, viewport));
           assert.deepEqual(fixture.errors, []);
+        } catch (error) {
+          await captureFailure(error);
+          throw error;
         } finally {
           await fixture.page.close();
         }
       }
       return results;
+    } catch (error) {
+      await captureFailure(error);
+      throw error;
     } finally {
       await browser.close();
     }

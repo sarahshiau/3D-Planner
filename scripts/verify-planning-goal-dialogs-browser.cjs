@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 const { checkDialogActions, waitForDialog } = require('./planner-style-browser.cjs');
 
@@ -211,6 +211,9 @@ async function verifyGoals(browser, origin, viewport) {
     assert.deepEqual(errors, []);
     console.log('PASS seven dialog layouts, inputs, confirm and cancel at', viewport, 'active shared styles', copies);
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -226,6 +229,9 @@ async function verifyGoals(browser, origin, viewport) {
       copies.push(await verifyGoals(browser, origin, viewport));
     }
     assert.deepEqual(copies, [1, 1], 'a nested planning dialog must reuse the parent dialog stylesheet');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }
