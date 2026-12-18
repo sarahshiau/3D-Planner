@@ -466,7 +466,7 @@ test('progress retries request timeouts and unreadable legacy progress, and term
   assert.equal(gateway.flow.projectTaskId, 'project-a');
 });
 
-test('progress stops after 200 attempts without another interval or a result request', async (t) => {
+test('simulation progress stops after 200 attempts without another interval or a result request', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
   const timestamps = [];
   const { flow, calls, run } = createWorkflow({
@@ -484,6 +484,54 @@ test('progress stops after 200 attempts without another interval or a result req
   }
   await finished;
   assert.deepEqual(timestamps.map(time => time - timestamps[0]), Array.from({ length: 200 }, (_, i) => i * 3000));
+  assert.equal(calls.at(-1)[0], 'poll');
+});
+
+test('planning polls immediately and every three seconds for 60 minutes while ray tracing is pending', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const timestamps = [];
+  const { flow, calls, run } = createWorkflow({
+    poll: () => {
+      timestamps.push(Date.now());
+      return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 0 } });
+    },
+  });
+  flow.restoreProject('project-a', 'Project A');
+  const startedAt = Date.now();
+  let timedOutAt;
+  const finished = assert.rejects(run(new AbortController(), [], 'planning'), error => {
+    timedOutAt = Date.now();
+    return /progress polling timeout/.test(error.message);
+  });
+  for (let i = 0; i < 1200; i++) {
+    await new Promise(setImmediate);
+    assert.equal(timestamps[i], startedAt + i * 3000, 'planning poll ' + (i + 1));
+    t.mock.timers.tick(3000);
+  }
+  await new Promise(setImmediate);
+  assert.equal(timedOutAt, startedAt + 3_600_000);
+  await finished;
+  assert.equal(timestamps.length, 1200);
+  assert.equal(calls.at(-1)[0], 'poll');
+});
+
+test('planning stops an outstanding progress request at the one-hour deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const lastRequest = new Subject();
+  let polls = 0;
+  const { flow, calls, run } = createWorkflow({
+    poll: () => ++polls === 1 ? of({ pathLoss: { progress: 40 }, rayTracing: null }) : lastRequest,
+  });
+  flow.restoreProject('project-a', 'Project A');
+  const finished = assert.rejects(run(new AbortController(), [], 'planning'), /progress polling timeout/);
+  await new Promise(setImmediate);
+  // Resume a suspended tab one second before the deadline.
+  t.mock.timers.tick(3_599_000);
+  await new Promise(setImmediate);
+  assert.ok(lastRequest.observed);
+  t.mock.timers.tick(1000);
+  assert.equal(lastRequest.observed, false);
+  await finished;
   assert.equal(calls.at(-1)[0], 'poll');
 });
 

@@ -12,7 +12,8 @@ import { ResultApiService } from './result-api.service';
 import { SimulationApiService } from './simulation-api.service';
 import { TaskApiService } from './task-api.service';
 
-const PROGRESS_POLL_MAX_ATTEMPTS = 200;
+const SIMULATION_PROGRESS_MAX_ATTEMPTS = 200;
+const PLANNING_PROGRESS_TIMEOUT_MS = 60 * 60 * 1000;
 const PROGRESS_POLL_INTERVAL_MS = 3000;
 const PROGRESS_POLL_REQUEST_TIMEOUT_MS = 10000;
 
@@ -381,12 +382,17 @@ export class GisTaskWorkflow {
     onProgress: (percent: number) => void,
     planning: boolean,
   ): Promise<void> {
+    const deadline = planning ? Date.now() + PLANNING_PROGRESS_TIMEOUT_MS : Infinity;
+    const maxAttempts = planning ? Infinity : SIMULATION_PROGRESS_MAX_ATTEMPTS;
     let rayTracingSeen = false;
-    for (let attempt = 1; attempt <= PROGRESS_POLL_MAX_ATTEMPTS; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
       try {
         const response = await this.request(
-          this.resultApi.getProgress(taskId, sessionId), signal, PROGRESS_POLL_REQUEST_TIMEOUT_MS,
+          this.resultApi.getProgress(taskId, sessionId), signal, Math.min(PROGRESS_POLL_REQUEST_TIMEOUT_MS, remainingMs),
         );
+        if (Date.now() >= deadline) break;
         rayTracingSeen ||= response?.rayTracing != null;
         const progress = readProgress(response, planning, rayTracingSeen);
         if (progress.complete) {
@@ -399,9 +405,10 @@ export class GisTaskWorkflow {
         const retryable = error instanceof TimeoutError || (!planning && isLegacyMalformedProgress(error));
         if (!retryable) throw error;
       }
-      if (attempt < PROGRESS_POLL_MAX_ATTEMPTS) await this.request(timer(PROGRESS_POLL_INTERVAL_MS), signal);
+      const delayMs = Math.min(PROGRESS_POLL_INTERVAL_MS, deadline - Date.now());
+      if (attempt < maxAttempts && delayMs > 0) await this.request(timer(delayMs), signal);
     }
-    throw new Error('Simulation progress polling timeout');
+    throw new Error(planning ? 'Planning progress polling timeout' : 'Simulation progress polling timeout');
   }
 
   private checkActive(signal: AbortSignal): void {
