@@ -141,19 +141,6 @@
 
   .expand-btn { flex-shrink: 0; }
 
-  .modal-card {
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100dvh - 32px);
-  }
-
-  .modal-body {
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  .input { box-sizing: border-box; }
-
   @media (max-width: 600px) {
     // Each project keeps its actions alongside its name and captions beside its metadata.
     .list-header { display: none; }
@@ -223,8 +210,12 @@
 }
 
 .modal-card {
+  display: flex;
+  flex-direction: column;
   width: 720px;
   max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
   border-radius: 10px;
   border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
   background: var(--war-glass, linear-gradient(90deg, rgba(73,119,132,.55), rgba(10,23,47,.65)));
@@ -252,6 +243,8 @@
 }
 
 .modal-body {
+  min-height: 0;
+  overflow-y: auto;
   padding: 14px;
 }
 
@@ -271,6 +264,7 @@
 }
 
 .input {
+  box-sizing: border-box;
   width: 100%;
   padding: 8px 10px;
   border-radius: 6px;

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, placeBaseStation, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 const { gisHistory, openGis } = require('./planner-style-browser.cjs');
 
@@ -334,6 +334,9 @@ async function verifyRegionHistory(browser, origin, file) {
       await page.close();
       await verifyRegionHistory(browser, origin, process.argv[2]);
       console.log('PASS reopened GIS project, radio hover and autosave, regional shapes, floor and ID warnings, and slice settings through calculation and result reopening');
+    } catch (error) {
+      await captureFailure(error);
+      throw error;
     } finally { await browser.close(); }
   } finally { stopEditorServer(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

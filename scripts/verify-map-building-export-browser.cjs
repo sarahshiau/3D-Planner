@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jpX8AAAAASUVORK5CYII=', 'base64');
 const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg','.glb':'model/gltf-binary'};
@@ -301,6 +301,9 @@ async function verifyGlbExportLifecycle(browser, origin) {
     assert.equal(await dialog.count(), 0, 'failure after leaving the route produces no alert');
     assert.deepEqual(errors, []);
     console.log('GLB export lifecycle passed: retry releases the export lock and stale failures stay silent');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -463,6 +466,9 @@ async function verifyGlbFurnitureSync(browser, origin) {
     });
     assert.deepEqual(errors, []);
     console.log('GLB imported furniture synchronization passed: chair, rotated table, isolated copies and single writes');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -559,6 +565,9 @@ async function verifyGlbPlacement(browser, origin) {
     assert.deepEqual(fresh, { writes: 0, sameScene: true, terminals: 0, mode: 'none' });
     assert.deepEqual(errors, []);
     console.log('GLB placement and project settings passed: tool dispatch, project sizing, planning and abandoned model import');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -678,6 +687,9 @@ async function verifyGlbInteraction(browser, origin) {
       'a confirmation emitted after navigation causes no writes');
     assert.deepEqual(errors, []);
     console.log('GLB interaction lifecycle passed: target switching, rollback, confirmation, replacement and leave');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -794,6 +806,9 @@ async function verifyGlbSceneRetry(browser, origin) {
     assert.deepEqual(releases, { staleRenders: 0, oldDisposed: true, oldLoops: 0, disposed: true, loops: 0, altHandled: false });
     assert.deepEqual(errors, []);
     console.log('GLB retry and leave release the old scene and preserve movable and structural geometry and pickability');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -862,6 +877,9 @@ async function verifyGlbSaveAvailability(browser, origin) {
     assert.deepEqual(notices, ['file panel', 'right sidebar', 'result banner', 'banner project event'].map(source => ({
       source, confirmed: '', message: '系統提示 GLB 專案目前尚未支援儲存。',
     })));
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1041,6 +1059,9 @@ async function verifyGlbPreviewCoverage(browser, origin) {
     assert.equal(previewLabel, true);
     assert.deepEqual(coverages, [[0, 0, 0, 0, 95, false], [1, 1, 100, 94.5, 95, false], [20, 19, 95, 94.5, 95, false]]);
     assert.deepEqual(errors, []);
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1858,6 +1879,9 @@ async function verifyGisEngineLifecycle(browser, origin) {
     await verifyGisFrameUpdates(page, 'graphics retry');
     assert.deepEqual(errors, []);
     console.log('Babylon startup failure can retry and resize the recovered rendering surface');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -2016,6 +2040,9 @@ async function verifyGisCameraLifecycle(browser, origin) {
       'successful openings create once each and the abandoned request stays excluded');
     assert.deepEqual(errors, []);
     console.log('GIS camera navigation and event teardown passed after retry, quick exit and re-entry');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     releaseMap?.();
     await page.close();
@@ -2118,6 +2145,9 @@ async function verify(browser,origin){
     await verifyObstacleSettings(page,state,box,'primitive');
     await verifyObstacleSettings(page,state,tree,'landscape');
     assert.deepEqual(errors,[]);
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   }finally{await page.close();}
 }
 async function run(){
@@ -2167,6 +2197,9 @@ async function run(){
       await verifyGlbExportLifecycle(browser, origin);
       await verifyGisEngineLifecycle(browser,origin);await verifyGisCameraLifecycle(browser,origin);await verify(browser,origin);
     }
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   }
   finally{await browser.close();}
 }

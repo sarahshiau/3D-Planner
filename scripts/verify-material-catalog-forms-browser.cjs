@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 const fields = [
@@ -148,6 +148,9 @@ async function checkViewport(browser, origin, viewport) {
     assert.deepEqual(errors, []);
     console.log(viewport.width + 'px: both material layouts, inputs, formulas, cancellations and saves passed');
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -169,6 +172,9 @@ async function checkViewport(browser, origin, viewport) {
     for (const sample of samples) {
       assert.deepEqual(sample, { material: 44, sharedWithRis: 7, formulaPanels: 1 }, 'one set of rules throughout the lifetime of the top bar');
     }
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

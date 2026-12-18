@@ -1,3 +1,4 @@
+const { captureFailure } = require('./browser-ci/evidence.cjs');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
@@ -53,6 +54,7 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     const traces = [];
     const options = {
       apiOrigin: `http://127.0.0.1:${server.address().port}`, network: '5G', headless: true,
+      onFailure: captureFailure,
       onTrace: trace => traces.push(trace),
       signIn: async page => {
         await page.locator('input[name="userId"]').fill('acceptance-user');
@@ -79,7 +81,7 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     assert.ok(history > requests.findIndex(request => request.endpoint === '/api/storeResult'));
     omitHeatmap = true;
     requests.length = 0;
-    await assert.rejects(verifyBackend(options), /must finish and render a heatmap/);
+    await assert.rejects(verifyBackend({ ...options, onFailure: undefined }), /must finish and render a heatmap/);
     assert.ok(!requests.some(request => request.endpoint === '/api/storeResult'));
     assert.deepEqual(traces[1].result.heatmaps, []);
     assert.ok(traces[1].requests.some(call => call.endpoint === 'getHeatmap' && call.status === 200));

@@ -13,7 +13,8 @@
   display: block;
 
   .planner-modal-card {
-    max-width: calc(100vw - 32px);
+    box-sizing: border-box;
+    max-width: min(100%, calc(100vw - 32px));
     border-radius: 10px;
     background: var(--war-glass, linear-gradient(90deg, rgba(73, 119, 132, 0.55), rgba(10, 23, 47, 0.65)));
     border: 1px solid var(--war-border, rgba(160, 230, 220, 0.38));
@@ -30,6 +31,15 @@
 
     padding: 14px 16px;
     border-bottom: 1px solid var(--war-border-soft, rgba(255, 255, 255, 0.08));
+
+    .close-btn {
+      flex: none;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      font-size: 22px;
+      line-height: 1;
+    }
   }
 
   .planner-modal-body {

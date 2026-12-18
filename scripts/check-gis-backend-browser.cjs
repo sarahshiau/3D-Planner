@@ -1,6 +1,6 @@
 const { installGisEditorAccess } = require('./gis-editor-browser.cjs');
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium } = require('./browser-ci/evidence.cjs');
 const { openEditor, startEditorServer, stopEditorServer, tile } = require('./verify-gis-task-workflow-browser.cjs');
 
 const protocols = { '5G': '5G', WiFi: 'Wi-Fi', '5G+WiFi': '5G + Wi-Fi' };
@@ -49,7 +49,7 @@ async function openSession(headless) {
   }
 }
 
-async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false, signIn, onTrace, timeout = 360_000 }, shared) {
+async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false, signIn, onTrace, onFailure, timeout = 360_000 }, shared) {
   const upstream = parseOrigin(apiOrigin);
   assert.ok(Object.hasOwn(protocols, network), 'Use 5G, WiFi, or 5G+WiFi');
   if (goal) assert.ok(network === '5G' && Object.hasOwn(goalLabels, goal), 'Choose a 5G planning goal: field, ue, or subfield');
@@ -244,6 +244,9 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
     assert.ok(errors.length === 0, `The editor reported ${errors.length} unhandled browser errors`);
     return { network, ...(goal && { goal }), projectName, projectTaskId: result.project, copyTaskId: taskId(copy.reply), runTaskId: result.run,
       heatmapRendered: true, heatmaps: result.heatmaps, progress: result.progress, endpoints: [...new Set(calls.map(call => call.endpoint))] };
+  } catch (error) {
+    await onFailure?.(error);
+    throw error;
   } finally {
     clearTimeout(deadline);
     try { await page?.close(); } finally {

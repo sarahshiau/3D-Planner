@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
+const { checkDialogActions } = require('./planner-style-browser.cjs');
 
 const bounds = { south: 24.774, west: 121.045, north: 24.77425, east: 121.04527 };
 const project = { groupId: 1, taskId: 'settings', taskName: 'Object settings', protocol: '5G', groupTask: [] };
@@ -44,7 +45,6 @@ async function checkLayout(page, overlay, name, desktopWidth) {
     const row = card.querySelector('.form-row');
     return {
       width: rect.width, x: rect.x, y: rect.y, bottom: rect.bottom, radius: getComputedStyle(card).borderRadius,
-      footer: getComputedStyle(card.querySelector('.modal-footer')).justifyContent,
       tracks: row ? getComputedStyle(row).gridTemplateColumns.split(' ') : [],
       table: card.querySelector('.zone-table')?.getBoundingClientRect().width,
     };
@@ -53,7 +53,7 @@ async function checkLayout(page, overlay, name, desktopWidth) {
   assert.ok(Math.abs(layout.width - Math.min(desktopWidth, viewport.width - 48)) < 1, name + ' ' + JSON.stringify(layout));
   assert.ok(layout.x >= 0 && layout.y >= 0 && layout.bottom <= viewport.height + 1, name);
   assert.equal(layout.radius, '21px', name);
-  assert.equal(layout.footer, 'flex-end', name);
+  await checkDialogActions(card, '.modal-footer', name);
   if (name === 'zone-pathloss') assert.ok(layout.table > 0 && layout.table <= layout.width, name);
   else if (viewport.width <= 640) assert.equal(layout.tracks.length, 1, name);
   else assert.deepEqual([layout.tracks.length, layout.tracks[0]], [2, '132px'], name);
@@ -194,7 +194,7 @@ async function verifyViewport(browser, origin, viewport) {
       assert.equal(await gain.inputValue(), current);
       const box = await ue.boundingBox();
       assert.ok(Math.abs(box.width - Math.min(560, viewport.width - 48)) < 1);
-      assert.equal(await ue.locator('.modal-footer').evaluate(el => getComputedStyle(el).justifyContent), 'flex-end');
+      await checkDialogActions(ue, '.modal-footer', 'ue');
       await gain.fill(next);
       await ue.getByRole('button', { name: action, exact: true }).click();
       await ue.waitFor({ state: 'hidden' });
@@ -203,6 +203,9 @@ async function verifyViewport(browser, origin, viewport) {
     assert.deepEqual(errors, []);
     console.log('PASS UE and five object settings layouts, inputs, confirm and cancel at', viewport.width, 'shared style copies', copies);
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -249,6 +252,9 @@ async function verifyGlbStyles(browser, origin) {
     assert.deepEqual(errors, []);
     console.log('PASS GLB zone settings and return to project list; shared style copies', copies);
     return copies;
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -265,6 +271,9 @@ async function verifyGlbStyles(browser, origin) {
     }
     copies.push(...await verifyGlbStyles(browser, origin));
     assert.deepEqual([...new Set(copies)], [1], 'all object settings share one copy of the form styles');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

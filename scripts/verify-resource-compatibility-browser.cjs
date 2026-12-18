@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const X = require('xlsx');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
 const assets = path.resolve(__dirname, '../src/assets');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jpX8AAAAASUVORK5CYII=', 'base64');
@@ -383,6 +383,7 @@ async function verifyAntennaEditing(page, requests) {
     console.log('PASS authenticated direct old URLs; legacy credential migration; successful/failed logout clears every compatibility entry');
     assert.deepEqual(errors,[]);
   } catch(error) {
+    await captureFailure(error);
     console.log(await page.evaluate(()=>({dialogs:[...document.querySelectorAll("mat-dialog-container")].map(e=>e.textContent),body:document.body.innerText.slice(-1500)})));
     throw error;
   } finally {await page.close();await browser.close();await new Promise(resolve=>server.close(resolve));}

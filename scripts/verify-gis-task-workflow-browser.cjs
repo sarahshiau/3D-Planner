@@ -9,7 +9,7 @@ const fullProtocolRequestBaselines = {
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, captureFailure } = require('./browser-ci/evidence.cjs');
 const baseline = require('../docs/handover/gis-task-workflow-baseline.json');
 
 const dist = path.resolve(__dirname, process.env.PLANNER_BROWSER_DIST || '../dist/digital-twin-ui');
@@ -231,6 +231,9 @@ async function verifyWifiApFloorHeight(browser, origin) {
     }
     assert.deepEqual(errors, []);
     console.log('GIS Wi-Fi AP: near/far before/after render, all four copy/simulation pairs use 2.6 m');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -296,6 +299,9 @@ async function verifyProtocols(browser, origin) {
       const fullRequests = requests.filter(item => item.endpoint === '/api/storeTask' || item.endpoint === '/api/simulation');
       assert.deepEqual({ count: fullRequests.length, digest: fullRequestDigest(fullRequests) }, fullProtocolRequestBaselines[fixture.networkType]);
       console.log('Full JSON request parity, radio rows and ID routing passed:', fixture.networkType, fullRequests.length);
+    } catch (error) {
+      await captureFailure(error);
+      throw error;
     } finally {
       await page.close();
     }
@@ -452,6 +458,9 @@ async function verifySnapshotDuringCopy(browser, origin) {
     assert.notDeepEqual(nextCopy.field.subfieldList[0].shape.rotateCenter, originalCopy.field.subfieldList[0].shape.rotateCenter);
     assert.deepEqual(errors, []);
     console.log('Simulation keeps the copy snapshot during a delayed response and sees field and building edits on the next run');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     releaseCopy?.();
     await page.close();
@@ -603,6 +612,9 @@ async function verifyExistingRisProperties(browser, origin) {
     }
     assert.deepEqual(errors, []);
     console.log('Existing GIS RIS cancel, dismiss, and confirm preserve the intended scene and field poses, write counts, snapshots, and task requests');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -701,6 +713,9 @@ async function verifyDeviceSettings(browser, origin) {
     assert.deepEqual(saved.risList.defaultRis.map(row => [row.modelId, row.profileId, row.angle.phiDeg, row.angle.thetaDeg]), [[81, 82, 348, 98]]);
     assert.deepEqual(errors, []);
     console.log('GIS device dialogs preserve radio aliases, antenna draft scope and selected RIS models and profiles');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -866,6 +881,9 @@ async function verifyConfirmedRequirements(browser, origin) {
     assert.deepEqual(await radioState(), radios);
     assert.deepEqual(errors, []);
     console.log('PASS historical 5G visibility and retention, station and antenna GPS, obstacle hover, antenna labels and field dimensions');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1036,6 +1054,9 @@ async function verifyGisNetworkPlacement(browser, origin, enableRis) {
     assert.deepEqual(await stationState(), { ...planned, visibleCandidateIds: [] });
     assert.deepEqual(errors, []);
     console.log('GIS placement buttons toggle and consume a click, and confirmed network and goal changes preserve compatible objects');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1120,6 +1141,9 @@ async function verifyRightSidebarPanels(browser, origin) {
     await panel.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
     console.log('GIS right sidebar opens all three edit panels and follows scene-selected terminal settings');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1181,6 +1205,9 @@ async function verifyAutosaveLifecycle(browser, origin) {
     assert.deepEqual(await page.evaluate(() => window.autosaveFinishNotices), []);
     assert.deepEqual(errors, []);
     console.log('GIS autosave shares manual save state and stops before a late response can update the page');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     release?.();
     await page.close();
@@ -1231,6 +1258,9 @@ async function verifySaveFromFilePanel(browser, origin) {
     assert.equal(requests.filter(request => request.endpoint === '/api/taskNameGroupList/gis-test/fixture').length, 3);
     assert.deepEqual(errors, []);
     console.log('GIS save dialog blocks duplicate names and submits update and save-as with the original project ID');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1341,6 +1371,9 @@ async function verifyConcurrentSaveConfirmation(browser, origin) {
     assert.equal(updates().at(-1).body.taskId, 'project-final');
     assert.deepEqual(errors, []);
     console.log('GIS save cancel, failed lookup, failed store, and navigation release the operation');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     for (const release of pending) release();
     await page.close();
@@ -1368,6 +1401,9 @@ async function verifyComputePrerequisites(browser, origin) {
     assert.deepEqual(requests.filter(item => item.body).map(item => item.body.action), ['create']);
     assert.deepEqual(errors, []);
     console.log('GIS compute controls require a base station and block ray tracing without a terminal');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1455,6 +1491,9 @@ async function verifyLateEditorActions(browser, origin) {
     assert.deepEqual(errors, []);
     console.log('GIS late confirmations and result rendering', observed);
     assert.deepEqual(observed, [['network', true, 1], ['delete', true, 1], ['new result', 'edit', 'edit', true], ['history result', 'edit', 'edit', true]]);
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await page.close();
   }
@@ -1538,6 +1577,9 @@ async function verifyStoreResultConfirmation(browser, origin) {
     assert.equal(await page.getByRole('button', { name: '運算結果', exact: true }).isDisabled(), true);
     assert.deepEqual(errors, []);
     console.log('GIS result save is exclusive through confirmation and HTTP, retries after failure, and expires on navigation');
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     release?.();
     await page.close();
@@ -1609,6 +1651,9 @@ async function run() {
     await verifySaveFromFilePanel(browser, origin);
     await verifyComputePrerequisites(browser, origin);
     await verifyLateEditorActions(browser, origin);
+  } catch (error) {
+    await captureFailure(error);
+    throw error;
   } finally {
     await browser.close();
   }

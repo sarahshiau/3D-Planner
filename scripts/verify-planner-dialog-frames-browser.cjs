@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { atBothWidths, button, capture, gisHistory, openGis } = require('./planner-style-browser.cjs');
+const { atBothWidths, button, capture, checkDialogActions, gisHistory, openGis, waitForDialog } = require('./planner-style-browser.cjs');
 
 async function check({ page, settings, requests }, origin, viewport) {
   gisHistory(settings);
@@ -8,14 +8,11 @@ async function check({ page, settings, requests }, origin, viewport) {
   const counts = [];
   const box = page.locator('app-confirm-dialog .planner-modal-card');
   async function frame(card, name) {
-    await card.waitFor();
-    await page.waitForFunction(el => {
-      const dialog = el.closest('mat-dialog-container');
-      return dialog.classList.contains('mdc-dialog--open') && !dialog.classList.contains('mdc-dialog--opening');
-    }, await card.elementHandle());
-    const style = await card.evaluate(el => [getComputedStyle(el.querySelector('.planner-modal-header')).padding,
-      getComputedStyle(el.querySelector('.planner-modal-body')).padding, getComputedStyle(el.querySelector('.planner-modal-footer')).justifyContent]);
-    assert.deepEqual(style, ['14px 16px', '14px 16px', 'flex-end']);
+    await waitForDialog(card);
+    await checkDialogActions(card, '.planner-modal-footer', name);
+    const padding = await card.evaluate(el => ['.planner-modal-header', '.planner-modal-body']
+      .map(selector => getComputedStyle(el.querySelector(selector)).padding));
+    assert.deepEqual(padding, ['14px 16px', '14px 16px'], name);
     counts.push(await page.evaluate(() => [...document.styleSheets].filter(s => !s.href || new URL(s.href).origin === location.origin)
       .flatMap(s => [...s.cssRules]).filter(r => r.selectorText?.includes('.planner-dialog-host') && r.selectorText.endsWith('.planner-modal-header')).length));
     const close = button(card, 'close');
@@ -38,7 +35,17 @@ async function check({ page, settings, requests }, origin, viewport) {
   await page.locator('input[type=file]').setInputFiles({ name: 'wrong.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture') });
   await frame(box.filter({ hasText: '請只選擇 .glb 檔案' }), 'info');
   await button(box, '確定').click();
-  await button(page.locator('app-new-project'), '取消').click();
+  await box.waitFor({ state: 'hidden' });
+  const create = page.locator('app-new-project .modal-card');
+  if (viewport.width === 390) {
+    // Wrapped network and band options made the GLB form taller than the screen.
+    await page.setViewportSize({ width: 320, height: viewport.height });
+    await waitForDialog(create);
+    await checkDialogActions(create, '.modal-footer', 'new project after invalid GLB');
+    await capture(create, 'dialog-create');
+  }
+  await button(create, '取消').click();
+  if (viewport.width === 390) await page.setViewportSize(viewport);
   await openGis(page);
   await page.locator('app-right-sidebar button[title="檔案"]').click();
   const saveFromFile = button(page.locator('app-edit-file-panel'), '儲存專案');
