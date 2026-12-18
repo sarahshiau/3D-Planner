@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
+const { checkDialogActions, waitForDialog } = require('./planner-style-browser.cjs');
 
 const bounds = { south: 24.7735, west: 121.0438, north: 24.7757, east: 121.0462 };
 const project = { groupId: 1, taskId: 'goals', taskName: 'Planning goals', protocol: '5G', groupTask: [] };
@@ -30,11 +31,49 @@ async function sharedStyleCopies(page) {
   });
 }
 
+async function checkGoalRows(card, name) {
+  const rows = await card.locator('.dt-grid-row:has(.dt-grid-field)').evaluateAll(rows => {
+    const context = document.createElement('canvas').getContext('2d');
+    return rows.map(row => {
+      const bounds = row.getBoundingClientRect();
+      const fields = [...row.querySelectorAll('input, select, .unit, button')];
+      const errors = [];
+      if (row.scrollWidth > row.clientWidth + 1) errors.push('row overflow');
+      for (const [i, field] of fields.entries()) {
+        const r = field.getBoundingClientRect();
+        const s = getComputedStyle(field);
+        const text = field.selectedOptions?.[0]?.text ?? (field.matches('input') ? field.value : field.innerText.trim());
+        const room = field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        context.font = s.font;
+        if (!text || room + 1 < context.measureText(text).width || field.scrollWidth > field.clientWidth + 1 ||
+            r.left < bounds.left - 1 || r.right > bounds.right + 1 || !r.height || s.visibility !== 'visible') {
+          errors.push({ field: i, text, room });
+        }
+        for (const next of fields.slice(i + 1)) {
+          const b = next.getBoundingClientRect();
+          if (Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 &&
+              Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1) errors.push('overlap at field ' + i);
+        }
+      }
+      if (innerWidth <= 600) {
+        for (const field of row.querySelectorAll('.dt-grid-field')) {
+          const caption = field.querySelector('.dt-field-caption');
+          if (!caption?.innerText.trim() || caption.offsetWidth <= 1 || caption.scrollWidth > caption.clientWidth + 1) {
+            errors.push('missing or clipped field label');
+          }
+        }
+      }
+      return errors;
+    });
+  });
+  assert.ok(rows.length, name + ' has editable rows');
+  assert.deepEqual(rows.flat(), [], name + ' at ' + card.page().viewportSize().width + 'px');
+}
+
 async function checkAppearance(page, dialog, name, width, fixedTracks) {
   const card = dialog.locator('.dt-modal-card');
-  await card.waitFor();
   await page.mouse.move(0, 0);
-  await dialog.evaluate(el => Promise.all(el.closest('.cdk-overlay-pane').getAnimations({ subtree: true }).map(a => a.finished)));
+  await waitForDialog(card);
   const layout = await card.evaluate(card => {
     const rect = card.getBoundingClientRect();
     const style = element => getComputedStyle(element);
@@ -44,7 +83,7 @@ async function checkAppearance(page, dialog, name, width, fixedTracks) {
       x: rect.x, y: rect.y, width: rect.width, bottom: rect.bottom,
       radius: style(card).borderTopLeftRadius, accent: style(card).getPropertyValue('--dlg-accent').trim(),
       header: style(card.querySelector('.dt-modal-header')).display,
-      footer: style(footer).justifyContent, buttonHeight: footer.querySelector('button').offsetHeight,
+      buttonHeight: footer.querySelector('button').offsetHeight,
       columns: grid ? style(grid).gridTemplateColumns.split(' ').map(parseFloat) : [],
     };
   });
@@ -54,13 +93,18 @@ async function checkAppearance(page, dialog, name, width, fixedTracks) {
   assert.equal(layout.radius, '21px', name);
   assert.equal(layout.accent, '#5ee6c8', name);
   assert.equal(layout.header, 'flex', name);
-  assert.equal(layout.footer, 'flex-end', name);
+  await checkDialogActions(card, '.dt-modal-footer', name);
   assert.equal(layout.buttonHeight, 32, name);
-  assert.equal(layout.columns.length, fixedTracks.length, name);
-  fixedTracks.forEach((size, i) => { if (size !== null) assert.equal(layout.columns[i], size, name); });
+  const editableGrid = ['overall-quality-target', 'overall-strength-target', 'overall-throughput-target', 'observe-area-goal'].includes(name);
+  if (editableGrid) await checkGoalRows(card, name);
+  if (!editableGrid || viewport.width > 600) {
+    assert.equal(layout.columns.length, fixedTracks.length, name);
+    fixedTracks.forEach((size, i) => { if (size !== null) assert.equal(layout.columns[i], size, name); });
+  }
   if (captureDir) {
     fs.mkdirSync(captureDir, { recursive: true });
-    await card.screenshot({ path: path.join(captureDir, viewport.width + '-' + name + '.png'), animations: 'disabled' });
+    const suffix = await card.evaluate(el => el.matches(':lang(en)') ? '-en' : '');
+    await card.screenshot({ path: path.join(captureDir, viewport.width + '-' + name + suffix + '.png'), animations: 'disabled' });
   }
 }
 
@@ -145,6 +189,25 @@ async function verifyGoals(browser, origin, viewport) {
     assert.equal(await amount.inputValue(), '38', 'confirm on the parent keeps the edited goal');
     await finish(goal, '取消');
     await finish(list, '取消');
+    if (viewport.width <= 600) {
+      await button(page, 'English').click();
+      await button(panel, 'Observation area goal list').click();
+      await button(list, 'Edit').click();
+      await checkAppearance(page, goal, 'observe-area-goal', 720, []);
+      await finish(goal, 'Cancel');
+      await finish(list, 'Cancel');
+      await panel.getByText('Plan for the entire site', { exact: true }).click();
+      for (const [label, name, width] of [
+        ['Improve overall signal quality', 'overall-quality-target', 760],
+        ['Improve overall signal strength', 'overall-strength-target', 760],
+        ['Improve overall signal stability', 'overall-throughput-target', 960],
+      ]) {
+        await button(panel.locator('.objective-item').filter({ hasText: label }), 'Settings').click();
+        const dialog = page.locator('app-' + name + '-dialog');
+        await checkAppearance(page, dialog, name, width, []);
+        await finish(dialog, 'Cancel');
+      }
+    }
     assert.deepEqual(errors, []);
     console.log('PASS seven dialog layouts, inputs, confirm and cancel at', viewport, 'active shared styles', copies);
     return copies;

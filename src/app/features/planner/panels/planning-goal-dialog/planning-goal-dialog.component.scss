@@ -288,7 +288,7 @@
 }
 
 @media (max-width: 600px) {
-  .dt-mat-dialog-panel:lang(en) {
+  .dt-mat-dialog-panel {
     .dt-grid-head:not(.area-list-head) { display: none; }
 
     .dt-grid-row:has(.dt-grid-field) {
@@ -310,7 +310,9 @@
       line-height: 1.4;
       color: var(--dlg-text-muted);
     }
+  }
 
+  .dt-mat-dialog-panel:lang(en) {
     .area-list-head, .area-list-row {
       grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 4.5rem));
       gap: 6px;

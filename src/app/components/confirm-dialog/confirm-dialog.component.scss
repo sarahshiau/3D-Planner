@@ -29,9 +29,7 @@
   color: var(--war-text, #fff);
   border-color: var(--war-border, rgba(160, 230, 220, 0.38));
   border-radius: 10px;
-  font-size: 12px;
   cursor: pointer;
-  padding: 3px 4px 0px 4px;
 }
 .close-btn:hover {
     background: var(--war-accent-soft, rgba(128, 255, 232, 0.16));

@@ -3,7 +3,6 @@ import { PlannerDialogFrameComponent } from './planner-dialog-frame.component';
 import { NgClass, NgIf } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 
 export type ConfirmDialogData = {
   title: string;
@@ -17,7 +16,7 @@ export type ConfirmDialogData = {
   selector: 'app-confirm-dialog',
   standalone: true,
   host: { class: 'planner-dialog-host' },
-  imports: [TranslateModule, PlannerDialogFrameComponent, NgClass, NgIf, MatIconModule],
+  imports: [TranslateModule, PlannerDialogFrameComponent, NgClass, NgIf],
   templateUrl: './confirm-dialog.component.html',
   styleUrls: ['./confirm-dialog.component.scss'],
 })
