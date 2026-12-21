@@ -244,8 +244,25 @@ export class FieldDomainStoreService {
     source: ExistingBsFieldRow,
     placement: Pick<ExistingBsFieldRow, 'x' | 'y' | 'z' | 'meshId'> & { ownerMeshId: number; objectName?: string },
   ): ExistingBsFieldRow {
-    const { restoredAp, restoredAntennas, ...settings } = this.copyFieldRowSettings(source);
+    const { restoredAp, ...settings } = this.copyFieldRowSettings(source);
+    for (const antenna of settings.restoredAntennas ?? []) {
+      this.moveAntenna(antenna, source, placement);
+    }
     return this.addExistingBs({ ...settings, ...placement });
+  }
+
+  private moveAntenna(
+    antenna: Record<string, unknown>,
+    from: ExistingBsFieldRow,
+    to: Pick<ExistingBsFieldRow, 'x' | 'y' | 'z'>,
+  ): void {
+    const position = antenna['position'] as { coordinate?: number[] } | undefined;
+    const coords = position?.coordinate;
+    if (!coords) return;
+    antenna['position'] = {
+      ...position,
+      coordinate: (['x', 'y', 'z'] as const).map((axis, i) => coords[i] + to[axis] - from[axis]),
+    };
   }
 
   addIntelligentPanel(
@@ -894,17 +911,16 @@ export class FieldDomainStoreService {
       const before = buildStoreTaskAntennaInBsFromRow(previous);
       const carrierChanged = edited['ulFrequency'] !== before['ulFrequency'] || edited['dlFrequency'] !== before['dlFrequency'];
       row.restoredAntennas = row.restoredAntennas.map((antenna, i) => {
-        const pos = antenna['position'] as { coordinate: number[]; installation?: string };
         const changes = i === 0 ? {
-          ...(patch.antennaId != null && { modelId: row.antennaId }),
+          ...(patch.antennaId != null && patch.antennaId !== previous.antennaId && { modelId: row.antennaId }),
           ...(patch.placementConfig && { angle: edited['angle'], installation: row.placementConfig?.installation }),
           ...(patch.antennaRuntime && before['gain'] !== edited['gain'] && { gain: edited['gain'] }),
         } : {};
-        return { ...antenna, ...changes,
+        const next = { ...antenna, ...changes,
           ...(carrierChanged && { ulFrequency: edited['ulFrequency'], dlFrequency: edited['dlFrequency'] }),
-          ...(moved && { position: {
-          ...pos, coordinate: axes.map((axis, n) => pos.coordinate[n] + row[axis] - previous[axis]),
-        } }) };
+        };
+        if (moved) this.moveAntenna(next, previous, row);
+        return next;
       });
     }
     this.setState({ ...state, existingBs });

@@ -64,12 +64,12 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     assert.equal(assessment.network, '5G');
     assert.equal(assessment.heatmapRendered, true);
     assert.deepEqual(assessment.heatmaps, [{ protocol: '5G', rows: 2, columns: 2, finiteCells: 3 }]);
-    assert.deepEqual([assessment.projectTaskId, assessment.copyTaskId, assessment.runTaskId],
-      ['acceptance-project', 'acceptance-copy', 'acceptance-job']);
+    assert.deepEqual([assessment.projectTaskId, assessment.draftTaskId, assessment.runTaskId],
+      ['acceptance-project', 'acceptance-project', 'acceptance-job']);
     assert.ok(!JSON.stringify(assessment).includes(testSession));
     assert.deepEqual(requests.filter(request => request.endpoint === '/api/storeTask').map(request => request.body.action),
-      ['create', 'update', 'storeAsCopy']);
-    assert.equal(simulation.taskId, 'acceptance-copy');
+      ['create', 'update', 'update']);
+    assert.equal(simulation.taskId, 'acceptance-project');
     assert.equal(simulation.ueList.length, 1);
     for (const endpoint of ['progress', 'completeCalcResult', 'getHeatmap']) {
       assert.ok(requests.some(request => request.endpoint === `/api/${endpoint}/acceptance-job/${testSession}`));
@@ -92,7 +92,7 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     const submissions = requests.filter(call => call.endpoint === '/api/calculate');
     for (const [i, run] of runs.entries()) {
       assert.equal(run.heatmaps[0].finiteCells, 3);
-      assert.deepEqual([run.projectTaskId, run.copyTaskId, run.runTaskId], ['-project', '-copy', '-job'].map(suffix => 'local-' + run.goal + suffix));
+      assert.deepEqual([run.projectTaskId, run.draftTaskId, run.runTaskId], ['-project', '-project', '-job'].map(suffix => 'local-' + run.goal + suffix));
       assert.ok(run.endpoints.includes('calculate') && !run.endpoints.includes('simulation'));
       assert.deepEqual(Object.keys(submissions[i].body.algorithm.evaluationFunc), [run.goal]);
       assert.ok(requests.some(call => call.endpoint === '/api/storeResult'));

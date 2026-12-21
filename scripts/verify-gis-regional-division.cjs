@@ -117,6 +117,6 @@ test('a historical circle retains its radius and separate pivot through a move, 
   const copy = store.duplicateGisZone(row, { x: 20, y: 22, meshId: 4 });
   store.updateZone(copy.id, { width: 12 });
   const [original, resized] = serializeGisRegionalDivisions(store.snapshot, options);
-  assert.deepEqual(original.shape, { id: 2, vertices: [[10, 12]], radius: 4, rotateAngle: 0, rotateCenter: [8, 12] });
-  assert.deepEqual(resized.shape, { id: 2, vertices: [[20, 22]], radius: 6, rotateAngle: 0, rotateCenter: [17, 22] });
+  assert.deepEqual(original.shape, { id: 2, verticesRotated: true, vertices: [[10, 12]], radius: 4, rotateAngle: 0, rotateCenter: [8, 12] });
+  assert.deepEqual(resized.shape, { id: 2, verticesRotated: true, vertices: [[20, 22]], radius: 6, rotateAngle: 0, rotateCenter: [17, 22] });
 });

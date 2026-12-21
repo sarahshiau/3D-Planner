@@ -74,10 +74,111 @@ async function verify(page, settings, requests, origin) {
   await page.clock.fastForward(300000);
   assert.equal((await response).status(), 200);
   const { body } = stores()[0];
-  assert.deepEqual([body.action, body.taskId, body.bsList.defaultBs.length, body.ueList.length], ['update', 'style-project', 2, 1]);
+  assert.deepEqual([body.action, body.taskId, body.bsList.defaultBs.length, body.ueList.length], ['storeAsCopy', '', 2, 1]);
   await page.waitForFunction(() => !window.__editScene.taskWorkflow.busy);
+  assert.deepEqual(await page.evaluate(() => [window.__editScene.storedTaskId, window.__editScene.historyResultAvailable]), ['copy-C', false]);
   await page.clock.fastForward(300000);
   assert.equal(stores().length, 1, 'a clean result view never sends another project update');
+}
+
+async function verifyPlanningDraft(browser, origin) {
+  const { page, settings, requests, errors } = await browserFixture(browser, origin);
+  const position = [3, 11].map(id => ({ id, xM: id, yM: 15, heightM: 3 }));
+  const solverConfig = { maxDepth: 0, reflection: false, refraction: false, diffraction: false };
+  const evaluationFunc = { field: { coverage: { activate: true, ratio: 0.9 } } };
+  const shape = { id: 0, rotateAngle: 30, rotateCenter: { xM: 10, yM: 10 }, verticesRotated: false, radius: 0,
+    vertices: [[6, 8], [14, 8], [14, 12], [6, 12]].map(([xM, yM]) => ({ xM, yM })) };
+  gisHistory(settings, {
+    solverConfig,
+    bsList: { candidateBs: { position } },
+    algorithm: { bs: { plannedCount: 1 }, ris: { plannedCount: 0 }, evaluationFunc },
+    field: {
+      threshold: { rsrp: -105, sinr: 0 }, defaultPathLossModel: { '5g': 27, wifi: -1 }, ueScalingFactor: 0.75,
+      regionalDivision: [{ regionId: 1, floorId: 1, shape, pathLossModel: { id: 1 } }],
+      subfieldList: [{ subfieldId: 2, floorId: 1, shape }],
+    },
+  });
+  settings.storedResult.input.map.coordinateSystem = 'cartesian';
+  try {
+    await page.goto(origin + '/project/new');
+    await openGis(page);
+    await page.getByRole('button', { name: '開始規劃', exact: true }).waitFor({ timeout: 5000 });
+    await page.evaluate(() => window.__editScene.executeStoreTask('update'));
+    const saved = requests.findLast(r => r.endpoint === '/api/storeTask').body;
+    assert.deepEqual([saved.action, saved.taskId], ['update', 'style-project']);
+    assert.deepEqual(saved.bsList.candidateBs.position.map(({ id, xM, yM, heightM }) => ({ id, xM, yM, heightM })), position);
+    assert.equal(saved.algorithm.bs.plannedCount, 1);
+    assert.deepEqual(saved.algorithm.evaluationFunc, evaluationFunc);
+    assert.equal(saved.field.ueScalingFactor, 0.75);
+    assert.deepEqual([saved.field.threshold.rsrp, saved.field.threshold.sinr], [-105, 0]);
+    assert.equal(saved.field.defaultPathLossModel['5g'], 27);
+    assert.deepEqual(saved.solverConfig, solverConfig);
+    for (const area of [saved.field.regionalDivision[0], saved.field.subfieldList[0]]) {
+      assert.equal(area.shape.verticesRotated, true);
+      assert.equal(area.shape.rotateAngle, 30);
+      assert.deepEqual(area.shape.rotateCenter, shape.rotateCenter);
+      assert.deepEqual(area.shape.vertices[0], { xM: 7.5359, yM: 6.2679 });
+    }
+    // Replay the saved 3D input through the history API. The raw 2D flag must not leak to the second save.
+    gisHistory(settings, saved);
+    await page.goto(origin + '/project/new');
+    await openGis(page);
+    await page.evaluate(() => window.__editScene.executeStoreTask('update'));
+    const writes = requests.filter(r => r.endpoint === '/api/storeTask');
+    assert.equal(writes.length, 2);
+    const reopened = writes[1].body;
+    for (const key of ['regionalDivision', 'subfieldList']) {
+      assert.deepEqual(reopened.field[key][0].shape, saved.field[key][0].shape);
+    }
+    assert.deepEqual(reopened.algorithm, saved.algorithm);
+    assert.deepEqual(reopened.bsList.candidateBs, saved.bsList.candidateBs);
+    assert.deepEqual(errors, []);
+    console.log('PASS reopened planning draft, two candidates, coverage, thresholds, solver, path loss and both rotated areas');
+  } finally { await page.close(); }
+}
+
+async function verifyRadioConfirmation(browser, origin) {
+  const { page, settings, requests, errors } = await browserFixture(browser, origin);
+  settings.deviceCatalog = true;
+  settings.antennas = [[1, '5G', 'default'], [201, '5G', 'customized'], [202, '5G', 'customized'], [301, 'Wi-Fi', 'default']]
+    .map(([antennaID, protocol, property]) => ({
+      antennaID, protocol, property, antennaName: 'Model ' + antennaID, antennaType: 'omnidirectional',
+    }));
+  const position = xM => ({ xM, yM: 6, heightM: 3 });
+  const antenna = [201, 202].map((modelId, i) => ({ id: i + 1, modelId, gain: 8 + i, position: position(5 + i) }));
+  const defaultBs = [{ id: 1, protocol: '5G', position: position(5), txPower: 22, params: { band: 'n78' }, antenna }];
+  const bands = [
+    ['5G', '36', 20, 'Wi-Fi 5'], ['6G', '5', 20, 'Wi-Fi 6E'], ['900M', '1', 1, 'HaLow'],
+  ];
+  const defaultAp = bands.map(([band, channel, bandwidth, wifiProtocol], i) => ({
+    id: 10 + i, position: position(12 + i * 4), txPower: 17, params: { band, channel, bandwidth, wifiProtocol },
+    antenna: [{ id: 1, modelId: 301, gain: 4, position: position(12 + i * 4) }],
+  }));
+  gisHistory(settings, { bsList: { defaultBs }, apList: { defaultAp } });
+  settings.storedResult.input.map.protocol = '5G + Wi-Fi';
+  try {
+    await page.goto(origin + '/project/new');
+    await openGis(page);
+    assert.equal(await page.evaluate(() => window.__editScene.fieldSettingsState.wifiBand), '5GHz');
+    const dialog = page.locator('app-existing-bs-settings-modal .modal-overlay:visible');
+    for (let i = 0; i <= bands.length; i++) {
+      await page.evaluate(n => {
+        const editor = window.__editScene;
+        editor.openExistingBsSettings(editor.fieldDomainStore.snapshot.existingBs[n]);
+      }, i);
+      const model = dialog.locator('select[formcontrolname="antennaId"] option:checked');
+      await model.filter({ hasText: i === 0 ? 'Model 201' : 'Model 301' }).waitFor({ state: 'attached', timeout: 5000 });
+      await dialog.getByRole('button', { name: '確定', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+    }
+    await page.evaluate(() => window.__editScene.executeStoreTask('update'));
+    const saved = requests.findLast(r => r.endpoint === '/api/storeTask').body;
+    assert.deepEqual(saved.bsList.defaultBs[0].antenna.map(a => [a.modelId, a.gain]), [[201, 8], [202, 9]]);
+    assert.deepEqual(saved.apList.defaultAp.map(({ params: p }) => [p.band, p.channel, p.bandwidth]), bands.map(b => b.slice(0, 3)));
+    assert.deepEqual(saved.apList.defaultAp.map(ap => ap.antenna[0].gain), [4, 4, 4]);
+    assert.deepEqual(errors, []);
+    console.log('PASS direct confirmation preserves custom antenna models and gains, and 5 GHz, 6 GHz and 900 MHz AP channels');
+  } finally { await page.close(); }
 }
 
 async function checkRegionMeshes(page, regions, capturePath) {
@@ -130,7 +231,9 @@ async function reopenAndSaveRegions(browser, origin, input, { capturePath, compu
   gisHistory(settings, input);
   await page.goto(origin + '/project/new');
   await openGis(page);
-  const regions = input.field.regionalDivision;
+  const regions = input.field.regionalDivision.map(region => ({
+    ...region, shape: { ...region.shape, verticesRotated: true },
+  }));
   await checkRegionMeshes(page, regions, capturePath);
   assert.equal(requests.filter(r => r.endpoint === '/api/storeTask').length, 0);
   await page.locator('app-right-sidebar button[title="檔案"]').click();
@@ -147,6 +250,16 @@ async function reopenAndSaveRegions(browser, origin, input, { capturePath, compu
     await page.locator('.planner-modal-card.type-success').getByRole('button', { name: '確定' }).click();
     await page.locator('app-right-sidebar button[title="檔案"]').click();
     if (!(await page.evaluate(() => window.__editScene.fieldDomainStore.snapshot.existingBs.length))) await placeBaseStation(page);
+    if (input.algorithm?.evaluationFunc?.field) {
+      // The archived planning example reopens in planning mode. Switch explicitly for the simulation leg.
+      await page.getByRole('button', { name: '開始規劃', exact: true }).waitFor();
+      await page.getByTitle('規劃目標', { exact: true }).click();
+      await page.getByText('進行現有場域訊號模擬', { exact: true }).click();
+      await page.locator('.planner-modal-card').filter({ hasText: '是否繼續執行' })
+        .getByRole('button', { name: '確定', exact: true }).click();
+      await page.waitForFunction(() => window.__editScene.goalMode === 'simulation');
+      await page.locator('app-right-sidebar .rs-icon-btn.active').click();
+    }
     for (const [button, endpoint] of [['開始運算', '/api/simulation'], ['開始規劃', '/api/calculate']]) {
       if (endpoint === '/api/calculate') {
         await page.getByTitle('規劃目標', { exact: true }).click();
@@ -154,7 +267,11 @@ async function reopenAndSaveRegions(browser, origin, input, { capturePath, compu
         await page.locator('app-right-sidebar .rs-icon-btn.active').click();
       }
       const submitted = page.waitForRequest(r => r.url().endsWith(endpoint) && r.method() === 'POST', { timeout: 10000 });
-      const [request] = await Promise.all([submitted, page.getByRole('button', { name: button, exact: true }).click()]);
+      const [request] = await Promise.all([submitted, page.getByRole('button', { name: button, exact: true }).click()])
+        .catch(async error => {
+          const messages = await page.locator('.loading-error, .planner-modal-card, [role="alert"]').allInnerTexts();
+          throw new Error(`${endpoint} missing after ${button}: ${messages.join(' ')}`, { cause: error });
+        });
       assert.deepEqual(request.postDataJSON().field.regionalDivision, regions, endpoint);
       await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
       await page.evaluate(() => window.__editScene.onBackToEditMode());
@@ -168,7 +285,7 @@ async function reopenAndSaveRegions(browser, origin, input, { capturePath, compu
     });
     await page.getByRole('button', { name: '開始規劃', exact: true }).click();
     await page.locator('.loading-error').filter({ hasText: '邊線不能交叉或向內凹' }).waitFor();
-    assert.equal(writes(), before, 'invalid region stops planning before the task copy');
+    assert.equal(writes(), before, 'invalid region stops planning before the project is saved');
   }
   assert.deepEqual(errors, []);
   await page.close();
@@ -222,10 +339,12 @@ async function verifyCompatibility(browser, origin, historical) {
   await page.locator('app-right-sidebar .rs-icon-btn.active').click();
   const start = page.getByRole('button', { name: '開始規劃', exact: true });
   const rejected = async text => {
+    const writes = requests.filter(r => r.endpoint === '/api/storeTask').length;
     await start.click();
     const warning = page.locator('.loading-overlay').filter({ hasText: text });
     await warning.waitFor();
-    assert.equal(requests.some(r => r.body?.action === 'storeAsCopy' || r.endpoint === '/api/calculate'), false);
+    assert.equal(requests.filter(r => r.endpoint === '/api/storeTask').length, writes);
+    assert.equal(requests.some(r => r.endpoint === '/api/calculate'), false);
     await warning.getByRole('button', { name: '取消' }).click();
   };
   await rejected('選擇「啟用」或「停用」');
@@ -333,6 +452,8 @@ async function verifyRegionHistory(browser, origin, file) {
       await verify(page, settings, requests, origin);
       assert.deepEqual(errors, []);
       await page.close();
+      await verifyRadioConfirmation(browser, origin);
+      await verifyPlanningDraft(browser, origin);
       await verifyRegionHistory(browser, origin, process.argv[2]);
       console.log('PASS reopened GIS project, radio hover and autosave, regional shapes, floor and ID warnings, and slice settings through calculation and result reopening');
     } finally { await browser.close(); }

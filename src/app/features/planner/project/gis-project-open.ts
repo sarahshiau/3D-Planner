@@ -103,7 +103,8 @@ export class GisProjectOpen {
           fallbackSession ||
           '',
       ).trim(),
-      historyResultAvailable: Number(metadata.result ?? history?.result) === 1 && !!history?.output,
+      // A history response may omit the output until the user opens the result.
+      historyResultAvailable: metadata.result === 1 || (metadata.result == null && !!history?.output),
     };
     return this.launch;
   }

@@ -31,7 +31,7 @@ export class SimulationApiService {
   postCalculation(payload: unknown, options: SimulationRequestOptions): Observable<HttpResponse<string>> {
     validateComputeRegionShapes(payload);
     const { action, ...body } = buildStoreTaskV2Payload(payload, {
-      action: 'storeAsCopy', taskId: options.taskId, taskName: options.taskName,
+      action: 'update', taskId: options.taskId, taskName: options.taskName,
     });
     return this.post('calculate', { ...body, map: prepareComputeMap(body.map), slice: readTaskSlices(body.slice, true) });
   }

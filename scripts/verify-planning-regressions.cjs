@@ -20,6 +20,7 @@ const code = buildSync({
       export * from './src/app/builders/planning-algorithm';
       export * from './src/app/builders/planning-history';
       export * from './src/app/features/planner/field/device-settings';
+      export { ExistingBsSettingsModalComponent } from './src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
       export * from './src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
       export * from './src/app/builders/ris-serializer.builder';
       export * from './src/app/services/gis-task-workflow.service';
@@ -57,6 +58,59 @@ const injector = f.Injector.create({
   providers: [{ provide: f.TranslationService, useValue: { instant: (key) => key } }],
 });
 const create = (fn) => f.runInInjectionContext(injector, fn);
+
+function confirmRadio(field, row, wifiBand, catalog) {
+  const dialog = create(() => new f.ExistingBsSettingsModalComponent(new f.FormBuilder(), { getAntennas: () => of(catalog) }));
+  Object.assign(dialog, { visible: true, row, wifiBand });
+  dialog.ngOnChanges({ row: {}, visible: {}, wifiBand: {} });
+  let confirmed = false;
+  dialog.confirm.subscribe(change => { f.applyExistingBsSettings(field, change); confirmed = true; });
+  dialog.onConfirm();
+  assert.ok(confirmed, 'valid restored device can be confirmed without edits');
+  return field.snapshot.existingBs.find(item => item.id === row.id);
+}
+
+test('F87 confirming a custom station or copying it preserves all antenna models, gains and relative locations', () => {
+  const antennas = [201, 202].map((modelId, i) => ({
+    modelId, id: i + 1, gain: 8 + i, position: { coordinate: [5 + i, 6, 4], installation: 'Customized' },
+  }));
+  const catalog = [{ id: 1, name: 'Default', network: '5G', property: 'default' },
+    { id: 201, name: 'Saved', network: '5G', property: 'customized' }];
+  const field = new f.FieldDomainStoreService();
+  const row = field.addExistingBs({ protocol: '5G', x: 5, y: 6, z: 3, restoredAntennas: antennas,
+    ...f.mapBsParamsToExistingBsRow({ band: 'n78' }, { antenna: antennas }) });
+  const saved = confirmRadio(field, row, '', catalog);
+  assert.deepEqual(saved.restoredAntennas, antennas);
+  assert.equal(saved.antennaMode, 'custom');
+  const clone = field.duplicateExistingBs(saved, { x: 12, y: 5, z: 5, ownerMeshId: 9 });
+  const stored = f.buildStoreTaskDefaultBsItemFromRow(clone, 1);
+  assert.deepEqual(stored.antenna.map(a => [a.modelId, a.gain, a.position.coordinate]),
+    [[201, 8, [12, 5, 6]], [202, 9, [13, 5, 6]]]);
+  assert.deepEqual(saved.restoredAntennas[0].position.coordinate, [5, 6, 4]);
+  assert.notEqual(clone.id, saved.id);
+});
+
+test('F86 a reopened Wi-Fi AP keeps its own band and channel even in a mixed-band project', () => {
+  const gpsBounds = { latitudeMin: 24.77, latitudeMax: 24.78, longitudeMin: 121.04, longitudeMax: 121.05 };
+  for (const [band, ui, channel, wifiProtocol, bandwidth] of [
+    ['5G', '5GHz', 36, 'Wi-Fi 5', 20], ['6G', '6GHz', 5, 'Wi-Fi 6E', 20],
+    ['900M', '900MHz', 1, 'HaLow', 1], ['2.4G', '2.4GHz', 6, 'Wi-Fi 4', 20],
+  ]) {
+    const ap = { id: 1, params: { band, channel, wifiProtocol, bandwidth } };
+    const input = { map: { protocol: 'Wi-Fi', gpsBounds }, apList: { defaultAp: [ap] } };
+    const project = new f.GisProjectSettings();
+    const { meta, committed } = f.readGisHistoryListLaunch({ input }, { taskId: 'ap', taskName: 'WiFi' });
+    project.initialize(meta, committed.bbox);
+    assert.equal(project.field.wifiBand, ui);
+    const field = new f.FieldDomainStoreService();
+    const row = field.addExistingBs({ protocol: 'Wi-Fi', x: 1, y: 2, z: 3, restoredAp: ap,
+      ...f.mapApParamsToExistingBsRow(ap.params, ap) });
+    const wifiBand = ui === '2.4GHz' ? '5GHz' : '2.4GHz';
+    const updated = confirmRadio(field, row, wifiBand, [{ id: 2, name: 'AP', network: 'Wi-Fi', property: 'default' }]);
+    const { params } = f.buildStoreTaskDefaultApItemFromRow(updated, 0, { wifiBand });
+    assert.deepEqual([params.band, +params.channel, params.bandwidth], [band, channel, bandwidth]);
+  }
+});
 
 test('F02/F77 existing NR bands offer valid bandwidths for the selected spacing and valid defaults', () => {
   const bands = {
@@ -690,6 +744,20 @@ test('draft history restores whole and UE settings including radio and disabled 
     assert.deepEqual(f.buildPlanningAlgorithm(reopened.getPlanningPayloadSnapshot(), {}), algorithm);
   }
 });
+test('F83 incomplete planning drafts keep candidates, manual counts and scaling without inventing a coverage goal', () => {
+  const input = { algorithm: { bs: { plannedCount: 1 }, ris: { plannedCount: 1 } },
+    field: { ueScalingFactor: 0.75 }, bsList: { candidateBs: { antenna: { modelId: 77 } } } };
+  const plan = f.restorePlanningSettings(input, { candidateBs: [{}, {}], candidateRis: [{}] });
+  assert.ok(plan);
+  assert.equal(plan.txCountManual, 1);
+  assert.equal(plan.risCountManual, 1);
+  assert.equal(plan.tddConfig.spreadFactor, 0.75);
+  assert.equal(plan.tddConfig.antenna, '77');
+  assert.equal(plan.wholeObjectives.coverage.enabled, false);
+  assert.ok(f.restorePlanningSettings({}, { candidateBs: [{}] }));
+  assert.equal(f.restorePlanningSettings({ algorithm: { bs: { plannedCount: 0 } } }, {}), null);
+});
+
 test('draft history maps subfield goals to the restored observation and leaves simulation alone', () => {
   for (const input of [
     null,

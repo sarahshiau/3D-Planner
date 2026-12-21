@@ -362,6 +362,7 @@ export interface TaskPayloadRegionalDivisionPathLossModel {
 
 export interface TaskPayloadRegionalDivisionShape {
   id: number;
+  verticesRotated: boolean;
   vertices: [number, number][];
   radius: number;
   rotateAngle: number;

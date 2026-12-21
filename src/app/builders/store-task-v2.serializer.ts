@@ -20,6 +20,7 @@ import type {
   StoreTaskRequestOptions,
   TaskInputPayload,
   TaskInputRegionalDivision,
+  TaskInputShape,
   TaskInputRisItem,
   TaskInputSubfield,
 } from '../models/store-task-v2.model';
@@ -123,15 +124,7 @@ function parseNumericArrayString(value: unknown): number[] {
   return [];
 }
 
-type LegacyShape = {
-  id: number;
-  vertices: [number, number][];
-  radius: number;
-  rotateAngle: number;
-  rotateCenter: [number, number];
-};
-
-function normalizeShape(raw: unknown, ctx?: ApiCoordinateContext): LegacyShape {
+function normalizeShape(raw: unknown, ctx?: ApiCoordinateContext): TaskInputShape {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const idRaw = source['id'] ?? source['ID'];
   const id = Number(idRaw);
@@ -146,6 +139,7 @@ function normalizeShape(raw: unknown, ctx?: ApiCoordinateContext): LegacyShape {
   return {
     id: Number.isFinite(id) ? id : 0,
     vertices,
+    verticesRotated: source['verticesRotated'] !== false,
     radius: Number(source['radius'] ?? 0),
     rotateAngle: Number(source['rotateAngle'] ?? 0),
     rotateCenter,
@@ -176,7 +170,7 @@ export function normalizeRegionalDivisionItem(raw: unknown, ctx?: ApiCoordinateC
   };
 }
 
-export function normalizeSubfieldItem(raw: unknown): TaskInputSubfield | null {
+export function normalizeSubfieldItem(raw: unknown, ctx?: ApiCoordinateContext): TaskInputSubfield | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
   const subfieldId = Number(item['subfieldId'] ?? item['subfieldID']);
@@ -185,7 +179,7 @@ export function normalizeSubfieldItem(raw: unknown): TaskInputSubfield | null {
   return {
     subfieldId,
     floorId: Number.isFinite(floorId) ? floorId : 1,
-    shape: normalizeShape(item['shape']),
+    shape: normalizeShape(item['shape'], ctx),
   };
 }
 
@@ -220,10 +214,10 @@ function normalizeRegionalDivisionList(raw: unknown, ctx: ApiCoordinateContext):
     .filter((x): x is TaskInputRegionalDivision => x != null);
 }
 
-function normalizeSubfieldList(raw: unknown): TaskInputSubfield[] {
+function normalizeSubfieldList(raw: unknown, ctx: ApiCoordinateContext): TaskInputSubfield[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((item) => normalizeSubfieldItem(item))
+    .map((item) => normalizeSubfieldItem(item, ctx))
     .filter((x): x is TaskInputSubfield => x != null);
 }
 
@@ -277,7 +271,7 @@ function buildFieldSection(payload: Record<string, unknown>, ctx: ApiCoordinateC
   );
 
   const subfieldList = normalizeSubfieldList(
-    fieldSrc['subfieldList'] ?? payload['subfieldList']
+    fieldSrc['subfieldList'] ?? payload['subfieldList'], ctx
   );
 
   const field: NonNullable<TaskInputPayload['field']> = {
@@ -519,7 +513,7 @@ export function buildStoreTaskV2Payload(
           ? {
               ...p.field,
               regionalDivision: normalizeRegionalDivisionList(p.field.regionalDivision, ctx),
-              subfieldList: normalizeSubfieldList(p.field.subfieldList),
+              subfieldList: normalizeSubfieldList(p.field.subfieldList, ctx),
               threshold: ensureFieldThresholdOpt(p.field.threshold),
             }
           : p.field,

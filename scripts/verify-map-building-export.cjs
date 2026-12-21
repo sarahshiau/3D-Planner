@@ -118,6 +118,34 @@ test('an aborted history restore does not apply scene or field changes after a m
   await assert.rejects(restore, { name: 'AbortError' });
 });
 
+test('F89 history rotates raw 2D vertices once and leaves final or legacy 3D outlines untouched', async () => {
+  const before = [[80, 40], [120, 40], [120, 60], [80, 60]];
+  const after = [[87.6795, 31.3397], [122.3205, 51.3397], [112.3205, 68.6603], [77.6795, 48.6603]];
+  for (const flag of [false, true, undefined]) {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const field = new FieldDomainStoreService();
+    const objects = new GisSceneObjects();
+    const origin = { x: 0, z: 0 };
+    const location = { scene, floor: null, origin };
+    const obstacles = new GisObstacleScene(field, objects, () => ({ ...location, origin: () => origin }));
+    const sync = new GisFieldSceneSync(field, objects, obstacles);
+    const shape = { id: 0, rotateCenter: [100, 50], rotateAngle: 30, radius: 0,
+      verticesRotated: flag, vertices: flag === false ? before : after };
+    try {
+      const entities = readGisHistoryEntities({ field: {
+        regionalDivision: [{ regionId: 2, shape }], subfieldList: [{ subfieldId: 7, shape }],
+      } });
+      await restoreGisHistoryScene(entities, { location, field, objects, obstacles, sync }, new AbortController().signal);
+      for (const row of [field.snapshot.regionalDivisions[0], field.snapshot.subfields[0]]) {
+        assert.deepEqual(row.vertices.map(v => v.map(n => +n.toFixed(4))), after);
+        assert.equal(row.rotateAngle, 30);
+        assert.deepEqual(row.rotateCenter, [100, 50]);
+      }
+    } finally { sync.close(); scene.dispose(); engine.dispose(); }
+  }
+});
+
 test('historical obstacles and candidate markers use the same scene placement and registry as editing', async () => {
   const engine = new NullEngine();
   const scene = new Scene(engine);

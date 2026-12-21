@@ -159,6 +159,18 @@ export class GisProjectTasks {
     );
   }
 
+  async prepareForCompute(signal: AbortSignal) {
+    const payloads = await this.prepare(signal);
+    // The editor may change while storeTask is in flight. Only acknowledge this snapshot.
+    const submitted = this.editorState();
+    return {
+      ...payloads,
+      onStored: () => {
+        this.savedState = submitted;
+      },
+    };
+  }
+
   async storePayload(signal?: AbortSignal) {
     return (await this.prepare(signal)).store;
   }
@@ -181,7 +193,7 @@ export class GisProjectTasks {
       },
       signal,
     );
-    if (saved.action !== 'storeAsCopy' && preparedState !== null && !signal?.aborted) {
+    if (preparedState !== null && !signal?.aborted) {
       this.savedState = preparedState;
     }
     return saved;
@@ -268,6 +280,7 @@ export async function captureGisProjectTaskSnapshot(
           shape: {
             id: 0,
             vertices: buildRectangleVertices(x, y, width, length, angleDeg),
+            verticesRotated: true,
             radius: 0,
             rotateAngle: angleDeg,
             rotateCenter: [x, y],

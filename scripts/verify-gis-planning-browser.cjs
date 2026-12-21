@@ -91,10 +91,12 @@ async function run() {
     await page.clock.setFixedTime(startedAt);
     const waiting = page.waitForRequest(req => req.url().includes('/api/progress/'), { timeout: 10000 });
     await Promise.all([waiting, start.click({ timeout: 5000 })]);
-    const copy = requests.find(entry => entry.body?.action === 'storeAsCopy').body;
+    const draft = requests.findLast(entry => entry.endpoint === '/api/storeTask').body;
     const run = requests.find(entry => entry.endpoint === '/api/calculate').body;
-    const { action, ...snapshot } = copy;
-    assert.deepEqual(run, { ...snapshot, taskId: 'copy-C' });
+    const { action, ...snapshot } = draft;
+    assert.equal(action, 'update');
+    assert.equal(snapshot.taskId, 'project-A');
+    assert.deepEqual(run, snapshot);
     if (validate) assert.ok(validate(run), JSON.stringify(validate.errors, null, 2));
     assert.equal(run.field.ueScalingFactor, 0.75);
     assert.equal('scalingFactor' in run.algorithm.bs.setting, false);
@@ -186,12 +188,12 @@ async function run() {
     await panel.getByRole('button', { name: '基站參數設定' }).click();
     await panel.getByText('FDD', { exact: true }).click();
     await closePanel();
-    const copies = () => requests.filter(entry => entry.body?.action === 'storeAsCopy').length;
-    const before = copies();
+    const writes = () => requests.filter(entry => entry.endpoint === '/api/storeTask').length;
+    const before = writes();
     await start.click();
     const missingUe = page.locator('.loading-overlay').filter({ hasText: '請先放置至少 1 個行動終端' });
     await missingUe.waitFor();
-    assert.equal(copies(), before);
+    assert.equal(writes(), before);
     await missingUe.getByRole('button', { name: '取消' }).click();
     await page.evaluate(() => window.__editScene.fieldDomainStore.addUe({ x: 22, y: 31, z: 1.5 }));
     settings.percent = { pathLoss: { progress: 100 }, rayTracing: null };
@@ -268,7 +270,7 @@ async function run() {
       await fixture.page.locator('app-right-sidebar .rs-icon-btn.active').click();
       await fixture.page.getByRole('button', { name: '開始規劃' }).click();
       await fixture.page.getByText('規劃僅支援 5G 場域', { exact: true }).waitFor();
-      assert.equal(fixture.requests.some(item => item.body?.action === 'storeAsCopy' || item.endpoint === '/api/calculate'), false);
+      assert.equal(fixture.requests.some(item => ['storeAsCopy', 'update'].includes(item.body?.action) || item.endpoint === '/api/calculate'), false);
       assert.deepEqual(fixture.errors, []);
       await fixture.page.close();
     }
@@ -307,7 +309,7 @@ async function verifyPlanningPower(browser, origin, validate) {
   await start.click();
   const dialog = page.locator('.loading-card');
   assert.equal(await dialog.locator('.loading-error').innerText(), noInteger);
-  assert.ok(!requests.some(row => row.body?.action === 'storeAsCopy' || row.endpoint === '/api/calculate'));
+  assert.ok(!requests.some(row => ['storeAsCopy', 'update'].includes(row.body?.action) || row.endpoint === '/api/calculate'));
   await dialog.getByRole('button', { name: '取消' }).click();
 
   await goalPanelButton.click();

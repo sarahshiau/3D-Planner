@@ -63,6 +63,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   /** 場域設定 Wi-Fi 頻段：2.4GHz / 5GHz / 6GHz / 900MHz */
   @Input() wifiBand = '5GHz';
+  get activeWifiBand() { return normalizeWifiFieldBand(this.row?.radioConfig?.band || this.wifiBand); }
   get activeBand() { return normalizeFiveGFieldBand(this.row?.radioConfig?.band || this.fiveGBand); }
   get isFdd() { return this.activeBand === 'n1'; }
   get dlRange() { return nrFrequencyRange(this.activeBand); }
@@ -196,7 +197,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       if (this.antennaOptions.length > 0) {
         this.allAntennaOptions = [...this.antennaOptions];
       }
-      this.refreshFilteredAntennaOptions(false);
+      this.restoreAntennaSelection();
       this.applySelectedAntenna(this.form.get('antennaId')?.value ?? null);
     }
   }
@@ -232,7 +233,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       antennaName: raw.antennaName ?? '',
       antennaTypeLabel: raw.antennaTypeLabel ?? '',
       manufacturer: raw.manufacturer ?? '',
-      wifiBand: normalizeWifiFieldBand(this.wifiBand),
+      wifiBand: this.activeWifiBand,
       fiveGBand: this.activeBand,
     };
 
@@ -282,7 +283,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
           this.antennaOptions = this.allAntennaOptions;
           this.loadingAntennaOptions = false;
           // 選項剛到時優先保留表單／row 既有 antennaId；無效才回退第一筆
-          this.refreshFilteredAntennaOptions(true);
+          this.restoreAntennaSelection();
           const idAfter = this.form.get('antennaId')?.value ?? preferredId;
           this.applySelectedAntenna(idAfter != null ? Number(idAfter) : null);
         },
@@ -334,19 +335,31 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       this.wifiChannelOptions.length > 0 &&
       !this.wifiChannelOptions.some((opt) => opt.value === currentChannel)
     ) {
-      const freq = resolveWifiFrequency(currentChannel, 5180, this.wifiBand);
+      const freq = resolveWifiFrequency(currentChannel, 5180, this.activeWifiBand);
       const fallback =
-        wifiFrequencyToChannel(freq, this.wifiBand) ?? this.wifiChannelOptions[0].value;
+        wifiFrequencyToChannel(freq, this.activeWifiBand) ?? this.wifiChannelOptions[0].value;
       this.form.patchValue({ wifiChannel: fallback }, { emitEvent: false });
     }
 
-    this.refreshFilteredAntennaOptions(true);
+    this.restoreAntennaSelection();
+  }
+
+  private restoreAntennaSelection(): void {
+    const id = this.form.get('antennaId')?.value;
+    const selected = this.allAntennaOptions.find(option => option.id === id);
+    if (selected) {
+      const mode = selected.property?.toLowerCase() === 'default' ? 'default' : 'custom';
+      this.form.patchValue({ antennaMode: mode }, { emitEvent: false });
+    }
+    // A saved model can be absent from the current catalog. Only choose a
+    // default for a new station, never silently change a restored model.
+    this.refreshFilteredAntennaOptions(id == null || !this.row?.restoredAntennas?.length);
   }
 
   private refreshBandDependentOptions(clampCurrentValues: boolean): void {
     if (this.isWifiMode) {
       const protocol = this.form.get('wifiProtocol')?.value;
-      const wifiOpts = getWifiBandFormOptions(this.wifiBand, protocol);
+      const wifiOpts = getWifiBandFormOptions(this.activeWifiBand, protocol);
       this.wifiProtocolOptions = wifiOpts.protocols;
       this.applyWifiDependentOptionLists(wifiOpts);
 
@@ -409,7 +422,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   private refreshWifiProtocolDependentOptions(clampCurrentValues: boolean): void {
     const wifiOpts = getWifiBandFormOptions(
-      this.wifiBand,
+      this.activeWifiBand,
       this.form.get('wifiProtocol')?.value
     );
     this.applyWifiDependentOptionLists(wifiOpts);

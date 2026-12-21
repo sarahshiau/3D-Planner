@@ -157,9 +157,21 @@ function apiRegionDimensions(vertices: [number, number][], center: [number, numb
 }
 
 function readRegionGeometry(ctx: GisHistoryScene, shape: any) {
-  const vertices = normalizeApiRegionVertices(ctx, shape);
-  const center = centerFromApiRegion(ctx, shape, vertices);
+  const points = normalizeApiRegionVertices(ctx, shape);
+  const center = centerFromApiRegion(ctx, shape, points);
   const angleDeg = Number(shape?.rotateAngle ?? 0) || 0;
+  // Legacy 3D history omitted the flag but already stored world-space outlines.
+  // Explicit false identifies an unrotated outline. Rotate in metres, never in GPS degrees.
+  const raw = shape.verticesRotated === false && (shape.id ?? shape.ID) !== 2 && angleDeg !== 0;
+  const radians = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const vertices = raw
+    ? points.map(([x, y]): [number, number] => [
+        center[0] + (x - center[0]) * cos - (y - center[1]) * sin,
+        center[1] + (x - center[0]) * sin + (y - center[1]) * cos,
+      ])
+    : points;
   return { vertices, center, angleDeg, ...apiRegionDimensions(vertices, center, angleDeg) };
 }
 
@@ -472,6 +484,7 @@ export async function restoreGisHistoryScene(
       const id = await placeHistoricalAntenna(ctx, world, 'Wi-Fi', signal, savedId);
       signal.throwIfAborted();
       const defaults = getWifiExistingBsFieldDefaults(undefined, ctx.wifiBand);
+      const antennas = historicalAntennas(ap.antenna ?? [], ctx, { x, y, z });
       const params = {
         ...defaults,
         x,
@@ -481,10 +494,11 @@ export async function restoreGisHistoryScene(
         protocol: 'Wi-Fi',
         antennaName: 'WiFi AP',
         ...mapApParamsToExistingBsRow(ap?.params ?? {}, ap),
+        ...(antennas.length && { restoredAntennas: antennas }),
         restoredAp: {
           ...ap,
           position: [x, y, z],
-          antenna: historicalAntennas(ap.antenna ?? [], ctx, { x, y, z }),
+          antenna: antennas,
         },
       };
       if (id) ctx.field.updateExistingBs(id, params);

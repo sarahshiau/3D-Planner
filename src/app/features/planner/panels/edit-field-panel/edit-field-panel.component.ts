@@ -241,10 +241,14 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   onNetworkTypeChange(raw: ProjectNetworkType): void {
     const network = normalizeProjectNetworkType(raw);
+    if (this.networkTypeChange.observed) {
+      // The GIS editor must snapshot the current bands and models before applying defaults.
+      this.networkTypeChange.emit(network);
+      return;
+    }
     this.fieldSettingsState.networkType = network;
     this.fieldSettingsState.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);
     this.ensureValidBandsForNetwork();
-    this.networkTypeChange.emit(network);
   }
 
   fiveGBandOptions = [

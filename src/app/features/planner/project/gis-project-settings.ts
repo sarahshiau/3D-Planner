@@ -6,6 +6,7 @@ import {
   buildDefaultPathLossModelForNetwork,
   is5gPathLossEnabled,
   isWifiPathLossEnabled,
+  normalizeDefaultPathLossModel,
   normalizeProjectNetworkType,
   type ProjectNetworkType,
 } from '../../../utils/default-path-loss-model.util';
@@ -33,6 +34,7 @@ interface GisProjectMeta {
   heatmapGrid?: unknown;
   cutHeights?: unknown;
   solverConfig?: unknown;
+  defaultPathLossModel?: Partial<FieldSettings['defaultPathLossModel']>;
   rsrpThreshold?: unknown;
   sinrThreshold?: unknown;
 }
@@ -71,8 +73,11 @@ export class GisProjectSettings {
 
   private mapMeta: CommittedMapMeta | null = null;
   private gpsOriginCustomized = false;
-  private committedNetwork = this.readNetwork();
-  private pendingNetwork: { change: GisNetworkChange; settings: NetworkSettings } | null = null;
+  private pendingNetwork: {
+    change: GisNetworkChange;
+    before: NetworkSettings;
+    after: NetworkSettings;
+  } | null = null;
 
   get map(): CommittedMapMeta | null {
     return this.mapMeta;
@@ -152,7 +157,9 @@ export class GisProjectSettings {
   ): GisNetworkChange {
     const next = normalizeProjectNetworkType(network);
     const change = { network: next, stationIds: this.incompatibleStations(stations, next) };
-    this.pendingNetwork = { change, settings: { ...this.readNetwork(), networkType: next } };
+    const before = this.pendingNetwork?.before ?? this.readNetwork();
+    this.applyNetworkMeta({ networkType: next, band: before.band, wifiBand: before.wifiBand });
+    this.pendingNetwork = { change, before, after: this.readNetwork() };
     return change;
   }
 
@@ -160,8 +167,7 @@ export class GisProjectSettings {
     const pending = this.pendingNetwork;
     if (!pending || pending.change !== change) return false;
     this.pendingNetwork = null;
-    if (confirmed) this.committedNetwork = pending.settings;
-    this.applyNetwork(this.committedNetwork);
+    this.applyNetwork(confirmed ? pending.after : pending.before);
     return confirmed;
   }
 
@@ -181,12 +187,11 @@ export class GisProjectSettings {
     };
   }
 
-  private applyMeta(meta: GisProjectMeta): void {
+  private applyNetworkMeta(meta: GisProjectMeta): void {
     const field = this.field;
-    field.projectName = String(meta.projectName ?? '');
     const network = normalizeProjectNetworkType(meta.networkType);
     field.networkType = network;
-    field.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);
+    field.defaultPathLossModel = normalizeDefaultPathLossModel(meta.defaultPathLossModel, network);
     const fiveGBand = String(meta.band ?? '').trim();
     const fiveGBands =
       network === '5G+WiFi' ? ['n78', 'n79', 'n1', 'n41'] : ['n78', 'n79', 'n1', 'n41', 'n257', 'n258'];
@@ -194,8 +199,13 @@ export class GisProjectSettings {
     const wifiBand = String(meta.wifiBand ?? meta.band ?? '').trim();
     const wifiBands = ['2.4GHz', '5GHz', '6GHz', '900MHz'];
     field.wifiBand = network === '5G' ? '' : wifiBands.includes(wifiBand) ? wifiBand : '2.4GHz';
+  }
+
+  private applyMeta(meta: GisProjectMeta): void {
+    const field = this.field;
+    field.projectName = String(meta.projectName ?? '');
+    this.applyNetworkMeta(meta);
     field.fieldMapSource = meta.fieldMapSource === 'glb' ? 'glb' : 'gis';
-    this.committedNetwork = this.readNetwork();
 
     const size = meta.fieldSize ?? {};
     const height = Number(size.height);

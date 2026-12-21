@@ -144,7 +144,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly ngZone = inject(NgZone);
 
-  /** 後端回傳的 taskId（create / update / simulation 後更新） */
+  /** 目前編輯的專案版本，另存成功後切換至新 ID。 */
   get storedTaskId(): string {
     return this.taskWorkflow.projectTaskId;
   }
@@ -153,8 +153,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   retryInitialSave(): void { void this.projectAutosave.saveIfChanged(); }
   private readonly resultView = new GisResultView();
   private get displayedResultTask() { return this.resultView.task; }
-  /** 最後一次成功 storeResult 的 taskId；「運算結果」必須打這筆，不可沿用進頁快取 */
-  /** 上次成功儲存時的專案名稱，用於判斷 update vs storeAsNew */
+  /** 本版本已存有結果，才可從歷史紀錄開啟。 */
   get historyResultAvailable() { return this.taskWorkflow.hasStoredResult; }
   get isLoadingStoredResult() { return this.taskWorkflow.isRunning('readResult'); }
   onPlanningSnapshotChange(snapshot: Record<string, unknown>): void {
@@ -290,15 +289,13 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private onProjectSaved(action: StoreTaskAction, taskName: string): void {
-    if (action !== 'storeAsCopy') {
-      this.initialSaveFailed = false;
-      const name = this.projectSettings.rename(taskName);
-      if (name) {
-        this.sceneName = name;
-        this.restoreCoordInputMode();
-      }
+    this.initialSaveFailed = false;
+    const name = this.projectSettings.rename(taskName);
+    if (name) {
+      this.sceneName = name;
+      this.restoreCoordInputMode();
     }
-    if (action === 'storeAsNew') this.resultView.task = null;
+    if (action === 'storeAsNew' || action === 'storeAsCopy') this.resultView.task = null;
   }
 
   private async executeStoreTask(action: StoreTaskAction, taskNameOverride?: string, signal?: AbortSignal): Promise<string> {
@@ -352,7 +349,6 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       try {
         await this.taskWorkflow.storeResult(task, this.auth.getUserId(), signal);
         if (!isCurrent()) return;
-        this.taskWorkflow.rememberStoredResult(task.taskId);
         this.alertService.success('運算結果儲存成功。');
       } catch (error) {
         if (!isCurrent()) return;
@@ -1049,7 +1045,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       try {
         const { task, result } = await this.taskWorkflow.compute(
           this.resolveCurrentTaskName().trim(),
-          runSignal => this.projectTasks.prepare(runSignal),
+          runSignal => this.projectTasks.prepareForCompute(runSignal),
           () => this.auth.getSessionInfo(),
           signal,
           percent => this.computeProgressPercent = percent,

@@ -59,6 +59,7 @@ export function serializeSubfieldForPayload(row: SubfieldRow): TaskPayloadSubfie
     shape: {
       id: 0,
       vertices,
+      verticesRotated: true,
       radius: row.radius ?? 0,
       rotateAngle: row.rotateAngle ?? 0,
       rotateCenter,

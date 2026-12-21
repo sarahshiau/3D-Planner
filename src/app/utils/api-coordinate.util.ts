@@ -432,6 +432,7 @@ function rewriteShape(raw: unknown, ctx: ApiCoordinateContext): Record<string, u
   return {
     id: finite(source['id'] ?? source['ID']) ?? 0,
     vertices,
+    verticesRotated: source['verticesRotated'] !== false,
     radius: finite(source['radius']) ?? 0,
     rotateAngle: finite(source['rotateAngle']) ?? 0,
     rotateCenter: center,

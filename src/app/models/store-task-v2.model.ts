@@ -8,6 +8,7 @@ export type StoreTaskAction = 'create' | 'update' | 'storeAsNew' | 'storeAsCopy'
 
 export interface TaskInputShape {
   id: number;
+  verticesRotated: boolean;
   vertices: [number, number][];
   radius: number;
   rotateAngle: number;

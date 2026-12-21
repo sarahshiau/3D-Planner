@@ -81,6 +81,7 @@ export function serializeRegionalDivisionForPayload(
     shape: {
       id: shapeId,
       vertices,
+      verticesRotated: true,
       radius: row.radius ?? 0,
       rotateAngle: row.rotateAngle ?? 0,
       rotateCenter,

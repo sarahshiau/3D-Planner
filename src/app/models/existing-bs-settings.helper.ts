@@ -342,9 +342,8 @@ export function buildApParamsFromExistingBsRow(
   options?: { wifiBand?: string | null }
 ): Record<string, unknown> {
   const rc = row.radioConfig;
-  const fieldWifiBand = options?.wifiBand != null && String(options.wifiBand).trim() !== ''
-    ? normalizeWifiFieldBand(options.wifiBand)
-    : null;
+  const selectedBand = rc?.band || options?.wifiBand;
+  const fieldWifiBand = selectedBand ? normalizeWifiFieldBand(selectedBand) : null;
   const defaults = resolveWifiRadioDefaults(fieldWifiBand ?? rc?.band ?? '5GHz');
 
   const wifiOpts = getWifiBandFormOptions(
@@ -408,13 +407,14 @@ export function mapApParamsToExistingBsRow(
   params: Record<string, unknown>,
   outer?: Record<string, unknown>
 ): Partial<ExistingBsFieldRow> {
-  const frequency = Number(params['frequency'] ?? DEFAULT_WIFI_FREQUENCY);
+  const frequency = Number(params['frequency']);
+  const antenna = Array.isArray(outer?.['antenna']) ? outer['antenna'][0] : undefined;
   const bandwidth = Number(params['bandwidth'] ?? DEFAULT_WIFI_BANDWIDTH);
   const channelRaw = params['channel'];
   const channelNum =
     channelRaw != null && String(channelRaw).trim() !== ''
       ? Number(channelRaw)
-      : wifiFrequencyToChannel(frequency) ?? 36;
+      : wifiFrequencyToChannel(frequency, String(params['band'] ?? '')) ?? 36;
   const rawUnit = String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm');
   const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? 0)
     * (normalizePowerUnitForApi(rawUnit) === 'watt' ? 1000 : 1);
@@ -423,12 +423,13 @@ export function mapApParamsToExistingBsRow(
   const resolvedFrequency =
     Number.isFinite(frequency) && frequency > 0
       ? frequency
-      : resolveWifiFrequency(channelNum, DEFAULT_WIFI_FREQUENCY);
+      : resolveWifiFrequency(channelNum, DEFAULT_WIFI_FREQUENCY, String(params['band'] ?? ''));
 
   return {
     txPower,
     txPowerUnit: powerUnit,
     noiseFigure,
+    ...(antenna?.modelId != null && { antennaId: Number(antenna.modelId) }),
     wifiProtocol: String(params['wifiProtocol'] ?? DEFAULT_WIFI_PROTOCOL_LABEL),
     guardInterval: parseGuardIntervalNs(params['guardInterval']),
     wifiMimo: Number(params['wifiMimo'] ?? DEFAULT_WIFI_MIMO),
@@ -448,7 +449,7 @@ export function mapApParamsToExistingBsRow(
       selectedFrequencyId: null,
       selectedPortId: null,
       selectedPortName: '',
-      selectedPortGain: 0,
+      selectedPortGain: Number(antenna?.gain ?? 0),
     },
   };
 }

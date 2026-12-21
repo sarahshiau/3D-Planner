@@ -201,7 +201,10 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
     };
     const create = check('storeTask', 'create');
     const update = check('storeTask', 'update');
-    const copy = check('storeTask', 'storeAsCopy');
+    const saves = calls.filter(call => call.endpoint === 'storeTask');
+    assert.deepEqual(saves.map(call => call.request?.action), ['create', 'update', 'update']);
+    const draft = saves.at(-1);
+    assert.ok(draft.status >= 200 && draft.status < 300, 'Pre-compute update must succeed');
     const simulation = check(goal ? 'calculate' : 'simulation');
     if (goal) {
       assert.deepEqual(Object.keys(simulation.request.algorithm.evaluationFunc), [goal], 'Submitted planning objective');
@@ -211,12 +214,12 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
     check('getHeatmap');
     assert.ok(result.project && result.project === taskId(create.reply) && update.request.taskId === result.project,
       'Create and update must use the editor project ID');
-    assert.ok(taskId(copy.reply) && taskId(copy.reply) !== result.project && simulation.request.taskId === taskId(copy.reply),
-      'Simulation must use the saved copy ID');
-    assert.ok(result.run && result.run !== result.project && result.run === taskId(simulation.reply) && result.run === taskId(complete.reply),
+    assert.ok(draft.request.taskId === result.project && simulation.request.taskId === result.project,
+      'An unsolved project must keep its ID through update and computation');
+    assert.ok(result.run && result.run === taskId(simulation.reply) && result.run === taskId(complete.reply),
       'The result and editor must use the simulation response ID');
-    const sessionId = copy.request.sessionId;
-    assert.ok(sessionId && sessionId === simulation.request.sessionId, 'Copy and simulation must use the same test session');
+    const sessionId = draft.request.sessionId;
+    assert.ok(sessionId && sessionId === simulation.request.sessionId, 'Update and simulation must use the same test session');
     assert.ok(calls.filter(call => ['progress', 'completeCalcResult', 'getHeatmap', 'historyDetail'].includes(call.endpoint))
       .every(call => decodeURIComponent(call.requestedTask) === result.run && decodeURIComponent(call.requestedSession) === sessionId),
     'Progress and results must query the simulation ID and session');
@@ -236,13 +239,13 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
       assert.equal(input.algorithm.bs.setting.duplex.isFdd, goal === 'ue');
       if (input.field.ueScalingFactor != null) assert.ok([1, 0.8, 0.75, 0.4].includes(input.field.ueScalingFactor));
     }
-    assert.ok(copy.request.map.protocol === protocols[network], 'The saved copy must carry the selected protocol');
+    assert.ok(draft.request.map.protocol === protocols[network], 'The saved project must carry the selected protocol');
     for (const field of ['gpsBounds', 'protocol', 'coordinateSystem']) {
-      assert.ok(JSON.stringify(copy.request.map[field]) === JSON.stringify(simulation.request.map[field]), `Copy and simulation ${field} differ`);
+      assert.deepEqual(draft.request.map[field], simulation.request.map[field], `Update and simulation ${field} differ`);
     }
-    assert.ok(JSON.stringify(copy.request.solverConfig) === JSON.stringify(simulation.request.solverConfig), 'Copy and simulation solver settings differ');
+    assert.deepEqual(draft.request.solverConfig, simulation.request.solverConfig, 'Update and simulation solver settings differ');
     assert.ok(errors.length === 0, `The editor reported ${errors.length} unhandled browser errors`);
-    return { network, ...(goal && { goal }), projectName, projectTaskId: result.project, copyTaskId: taskId(copy.reply), runTaskId: result.run,
+    return { network, ...(goal && { goal }), projectName, projectTaskId: result.project, draftTaskId: draft.request.taskId, runTaskId: result.run,
       heatmapRendered: true, heatmaps: result.heatmaps, progress: result.progress, endpoints: [...new Set(calls.map(call => call.endpoint))] };
   } finally {
     clearTimeout(deadline);

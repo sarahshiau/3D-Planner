@@ -19,7 +19,7 @@ type SavedLimit = {
 };
 type SavedMetric = { activate?: boolean; ratio?: number | SavedLimit[]; expectedDelay?: number };
 type AreaPlans = PlanningSettings['observeAreaPlans'];
-type Scene = Pick<FieldDomainState, 'observes' | 'subfields'>;
+type Scene = Pick<FieldDomainState, 'observes' | 'subfields' | 'candidateBs' | 'candidateRis'>;
 
 interface SavedInput {
   algorithm?: Partial<Algorithm>;
@@ -152,13 +152,23 @@ export function restorePlanningSettings(
   input: SavedInput | null | undefined,
   scene: Scene,
 ): PlanningSettings | null {
-  const algorithm = input?.algorithm;
-  const evaluation = algorithm?.evaluationFunc;
-  // Simulation drafts also have algorithm.enabled and empty station counts.
-  if (!input || !algorithm || !evaluation) return null;
-  const { field, ue, subfield } = evaluation;
-  if (!field && !ue && !Array.isArray(subfield)) return null;
+  if (!input) return null;
+  const algorithm = input.algorithm ?? {};
+  const { field, ue, subfield } = algorithm.evaluationFunc ?? {};
+  const hasGoal = field || ue || Array.isArray(subfield);
+  // Simulation drafts also have algorithm.enabled and zero station counts.
+  // Incomplete planning drafts can already contain placements before a goal is set.
+  if (
+    !hasGoal &&
+    !scene.candidateBs?.length &&
+    !scene.candidateRis?.length &&
+    !algorithm.bs?.plannedCount &&
+    !algorithm.ris?.plannedCount &&
+    !algorithm.enabled?.bsCountOptimization &&
+    !algorithm.enabled?.risCountOptimization
+  ) return null;
   const wholeObjectives = defaultWholeObjectives();
+  if (!hasGoal) wholeObjectives.coverage.enabled = false;
   const ueObjectives = defaultUeObjectives();
   if (field) {
     restoreMetric(wholeObjectives.coverage, field.coverage);
@@ -172,7 +182,7 @@ export function restorePlanningSettings(
     restoreMetric(ueObjectives.delay, ue.latency);
   }
   return {
-    selectedPlanningMode: field ? 'whole' : ue ? 'ue' : 'area',
+    selectedPlanningMode: field || !hasGoal ? 'whole' : ue ? 'ue' : 'area',
     maxUePerTx: algorithm.bs?.setting?.maxConnections ?? 75,
     txCountMode: algorithm.enabled?.bsCountOptimization ? 'auto' : 'manual',
     txCountManual: algorithm.bs?.plannedCount ?? 0,

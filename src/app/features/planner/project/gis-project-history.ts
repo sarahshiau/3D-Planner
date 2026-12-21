@@ -1,5 +1,6 @@
 import type { CommittedMapData } from '../../../models/committed-map-data.model';
 import { readProjectStations } from '../../../models/existing-bs-defaults.helper';
+import { normalizeWifiFieldBand } from '../../../utils/radio-band-options.util';
 import {
   fieldSizeFromGpsBounds,
   readHistoryGeoBBox,
@@ -49,6 +50,22 @@ function readHistoryMap(map: any) {
   };
 }
 
+function readCalculationSettings(input: any) {
+  const threshold = input?.field?.threshold;
+  return {
+    solverConfig: input?.solverConfig,
+    defaultPathLossModel: input?.field?.defaultPathLossModel,
+    rsrpThreshold: threshold?.rsrp ?? undefined,
+    sinrThreshold: threshold?.sinr ?? undefined,
+  };
+}
+
+function readWifiBand(input: any, network: ProjectNetworkType) {
+  if (network === '5G') return '';
+  const saved = String(input?.apList?.defaultAp?.[0]?.params?.band ?? input?.wifiBand ?? '').trim();
+  return normalizeWifiFieldBand(saved || '2.4GHz');
+}
+
 export function readGisHistoryListLaunch(detail: unknown, row: { taskId: string; taskName: string }) {
   const history = normalizeCompleteCalcResultResponse(detail);
   const metadata = resolveTaskOutputMetadata(history);
@@ -61,16 +78,14 @@ export function readGisHistoryListLaunch(detail: unknown, row: { taskId: string;
     history: { ...history, taskId: metadata.taskId || row.taskId },
     meta: {
       ...parsed.meta,
+      ...readCalculationSettings(input),
       projectName: String(metadata.taskName || history?.taskName || row.taskName || '未命名專案'),
       networkType,
       band:
         networkType === 'WiFi'
           ? ''
           : String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78',
-      wifiBand:
-        networkType === '5G'
-          ? ''
-          : String(input?.apList?.defaultAp?.[0]?.params?.band ?? input?.wifiBand ?? '').trim() || '2.4GHz',
+      wifiBand: readWifiBand(input, networkType),
     },
   };
 }
@@ -79,18 +94,18 @@ export function readGisHistoryFallback(history: any) {
   const input = history?.input;
   const map = input?.map;
   const parsed = readHistoryMap(map);
+  const networkType = networkFromHistory(map?.protocol ?? input?.mapProtocol);
   return {
     committed: parsed.committed,
     meta: {
       ...parsed.meta,
       projectName:
         String(resolveTaskOutputMetadata(history).taskName || history?.taskName || '').trim() || '未命名專案',
-      networkType: networkFromHistory(map?.protocol ?? input?.mapProtocol),
+      networkType,
+      wifiBand: readWifiBand(input, networkType),
       band: String(input?.bsList?.defaultBs?.[0]?.params?.band ?? '').trim() || 'n78',
       cutHeights: parsed.meta.cutHeights.length ? parsed.meta.cutHeights : ['1.05'],
-      solverConfig: input?.solverConfig ?? null,
-      rsrpThreshold: Number(input?.field?.threshold?.rsrp),
-      sinrThreshold: Number(input?.field?.threshold?.sinr),
+      ...readCalculationSettings(input),
     },
   };
 }

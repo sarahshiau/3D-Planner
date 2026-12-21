@@ -2,9 +2,9 @@ const { installGisEditorAccess } = require('./gis-editor-browser.cjs');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fullProtocolRequestBaselines = {
-  '5G': { count: 8, digest: '637673b3c2bb57b808f08924bfb655e20b636f4058ec80aa8d64b3be282ceee3' },
-  'WiFi': { count: 8, digest: '3466f8e491b45f963862266d1920aaf584e26f64f4a6c0e0c3cdf94c3324108c' },
-  '5G+WiFi': { count: 8, digest: 'a166196ce31e8861ea6c942ddcecbee46ef7b4eec2dc16d2be2733377d322316' },
+  '5G': { count: 8, digest: '359d2e8597235be50f7803014d76749ce8ab9a1ad76839cdfdf5da59527d9584' },
+  'WiFi': { count: 8, digest: '959031fa18b90d4feadc576a9d3d9690ef51c49f0c735b13909bd28151496964' },
+  '5G+WiFi': { count: 8, digest: '71747dc2ded51ea4e5ad190631243c37e5c631d0b4ccc74f80aebd7d30df6bc7' },
 };
 const fs = require('node:fs');
 const http = require('node:http');
@@ -214,7 +214,7 @@ async function verifyWifiApFloorHeight(browser, origin) {
         }, { distance, afterRender });
         const pair = requests.slice(first).filter(item => item.body);
         assert.deepEqual(pair.map(item => [item.endpoint, item.body.action]), [
-          ['/api/storeTask', 'storeAsCopy'], ['/api/simulation', undefined],
+          ['/api/storeTask', 'update'], ['/api/simulation', undefined],
         ]);
         const enlarged = afterRender ? distance === 350 : distance === 5;
         assert.ok(enlarged ? displayedHeight > 0.9 : Math.abs(displayedHeight - 0.6) < 0.001,
@@ -224,13 +224,13 @@ async function verifyWifiApFloorHeight(browser, origin) {
     }
     const heights = cases.map(pair => pair.map(({ body }) => body.map.floorInfo[0].floorHeight));
     assert.deepEqual(heights, [[2.6, 2.6], [2.6, 2.6], [2.6, 2.6], [2.6, 2.6]],
-      'near then far, before and after rendering: copy and simulation must use the physical AP top');
+      'near then far, before and after rendering: update and simulation must use the physical AP top');
     for (const pair of cases) {
       for (const { body } of pair) assert.equal(body.apList.defaultAp[0].position.heightM, 2);
       assert.deepEqual(pair, cases[0], 'all request fields are independent of camera distance and render timing');
     }
     assert.deepEqual(errors, []);
-    console.log('GIS Wi-Fi AP: near/far before/after render, all four copy/simulation pairs use 2.6 m');
+    console.log('GIS Wi-Fi AP: near/far before/after render, all four update/simulation pairs use 2.6 m');
   } finally {
     await page.close();
   }
@@ -274,6 +274,7 @@ async function verifyProtocols(browser, origin) {
       assert.deepEqual(requests.find(item => item.endpoint === '/api/storeResult').body, {
         taskId: 'job-D', sessionId: 'fixture', userId: 'gis-test', taskName: 'GIS Renamed',
       });
+      settings.jobId = 'job-E';
       await page.evaluate(async (protocol) => {
         const editor = window.__editScene;
         editor.onBackToEditMode();
@@ -288,7 +289,10 @@ async function verifyProtocols(browser, origin) {
         if (editor.computeLoadingError) throw Error(editor.computeLoadingErrorMessage);
       }, fixture.networkType);
       const subsequentUpdate = requests.findLast(item => item.body?.action === 'update');
-      assert.equal(subsequentUpdate.body.taskId, 'project-B');
+      assert.equal(subsequentUpdate.body.taskId, 'copy-C');
+      assert.deepEqual(requests.filter(r => r.endpoint === '/api/storeTask').slice(-2)
+        .map(r => [r.body.action, r.body.taskId]), [['storeAsCopy', ''], ['update', 'copy-C']]);
+      assert.equal(await page.evaluate(() => window.__editScene.storedTaskId), 'copy-C');
       for (const body of [subsequentUpdate.body, requests.findLast(item => item.endpoint === '/api/simulation').body]) {
         assert.equal(body.bsList.defaultBs.length, fixture.networkType.includes('5G') ? 1 : 0);
         assert.equal(body.apList.defaultAp.length, fixture.networkType.includes('WiFi') ? 1 : 0);
@@ -373,9 +377,9 @@ async function verifySwitchAndRetry(browser, origin) {
   console.log('Missing ID, timeout and general failure messages, cancel/retry and project switching passed');
 }
 
-async function verifySnapshotDuringCopy(browser, origin) {
+async function verifySnapshotDuringSave(browser, origin) {
   const { page, requests, settings, errors } = await browserFixture(browser, origin);
-  let releaseCopy;
+  let releaseSave;
   try {
     settings.buildings = [{
       type: 'way', id: 201, tags: { building: 'yes', height: '9' },
@@ -392,15 +396,15 @@ async function verifySnapshotDuringCopy(browser, origin) {
       editor.spawnStandardAntennaProceduralAt(position, 'ground', true);
       editor.spawnRegionBoxAt('observeZone', window.__gisTestCoordinates.worldPoint([78, 92, 0]), 'ground');
     });
-    settings.holdCopy = new Promise(resolve => { releaseCopy = resolve; });
-    const copyRequested = page.waitForRequest(request => request.url().endsWith('/api/storeTask')
-      && request.method() === 'POST' && request.postDataJSON().action === 'storeAsCopy');
+    settings.holdUpdate = new Promise(resolve => { releaseSave = resolve; });
+    const saveRequested = page.waitForRequest(request => request.url().endsWith('/api/storeTask')
+      && request.method() === 'POST' && request.postDataJSON().action === 'update');
     await page.evaluate(() => { window.pendingCompute = window.__editScene.onStartCompute(); });
-    const originalCopy = (await copyRequested).postDataJSON();
-    assert.equal(originalCopy.bsList.defaultBs.length, 1);
-    assert.equal(originalCopy.field.subfieldList.length, 1);
-    assert.equal(originalCopy.solverConfig.maxDepth, 3);
-    const originalBuilding = originalCopy.obstacleList.find(item => item.shape === 4);
+    const originalDraft = (await saveRequested).postDataJSON();
+    assert.equal(originalDraft.bsList.defaultBs.length, 1);
+    assert.equal(originalDraft.field.subfieldList.length, 1);
+    assert.equal(originalDraft.solverConfig.maxDepth, 3);
+    const originalBuilding = originalDraft.obstacleList.find(item => item.shape === 4);
     assert.equal(originalBuilding.footprintPoints.length, 6);
     assert.equal(originalBuilding.position.heightM, 0);
     assert.equal(originalBuilding.obstHeight, 9);
@@ -418,14 +422,14 @@ async function verifySnapshotDuringCopy(browser, origin) {
       editor.fieldSettingsState.solverConfig = { maxDepth: 5, reflection: false, refraction: true, diffraction: false };
     });
     assert.equal(requests.some(item => item.endpoint === '/api/simulation'), false);
-    releaseCopy();
+    releaseSave();
     await page.evaluate(() => window.pendingCompute);
 
     const firstRun = requests.find(item => item.endpoint === '/api/simulation')?.body;
-    assert.deepEqual(firstRun?.solverConfig, originalCopy.solverConfig);
-    assert.deepEqual(firstRun?.bsList, originalCopy.bsList);
-    assert.deepEqual(firstRun?.field.subfieldList, originalCopy.field.subfieldList);
-    assert.deepEqual(firstRun?.obstacleList, originalCopy.obstacleList);
+    assert.deepEqual(firstRun?.solverConfig, originalDraft.solverConfig);
+    assert.deepEqual(firstRun?.bsList, originalDraft.bsList);
+    assert.deepEqual(firstRun?.field.subfieldList, originalDraft.field.subfieldList);
+    assert.deepEqual(firstRun?.obstacleList, originalDraft.obstacleList);
 
     settings.copyId = 'next-copy';
     settings.jobId = 'next-job';
@@ -435,26 +439,26 @@ async function verifySnapshotDuringCopy(browser, origin) {
       await editor.onStartCompute();
       if (editor.computeLoadingError) throw Error(editor.computeLoadingErrorMessage);
     });
-    const nextCopy = requests.findLast(item => item.body?.action === 'storeAsCopy').body;
+    const nextDraft = requests.findLast(item => item.body?.action === 'update').body;
     const nextRun = requests.findLast(item => item.endpoint === '/api/simulation').body;
-    assert.equal(nextCopy.bsList.defaultBs.length, 2);
-    assert.equal(nextCopy.solverConfig.maxDepth, 5);
-    assert.deepEqual(nextRun.bsList, nextCopy.bsList);
-    assert.deepEqual(nextRun.solverConfig, nextCopy.solverConfig);
-    assert.deepEqual(nextRun.field.subfieldList, nextCopy.field.subfieldList);
-    assert.deepEqual(nextRun.obstacleList, nextCopy.obstacleList);
-    const editedBuilding = nextCopy.obstacleList.find(item => item.name === originalBuilding.name);
+    assert.equal(nextDraft.bsList.defaultBs.length, 2);
+    assert.equal(nextDraft.solverConfig.maxDepth, 5);
+    assert.deepEqual(nextRun.bsList, nextDraft.bsList);
+    assert.deepEqual(nextRun.solverConfig, nextDraft.solverConfig);
+    assert.deepEqual(nextRun.field.subfieldList, nextDraft.field.subfieldList);
+    assert.deepEqual(nextRun.obstacleList, nextDraft.obstacleList);
+    const editedBuilding = nextDraft.obstacleList.find(item => item.name === originalBuilding.name);
     assert.equal(editedBuilding.position.heightM, 2);
     assert.equal(editedBuilding.obstHeight, 12);
     assert.equal(editedBuilding.footprintPoints.length, 6);
     assert.notDeepEqual(editedBuilding.footprintPoints, originalBuilding.footprintPoints);
-    assert.equal(nextCopy.field.subfieldList.length, 1);
-    assert.equal(nextCopy.field.subfieldList[0].subfieldId, originalCopy.field.subfieldList[0].subfieldId);
-    assert.notDeepEqual(nextCopy.field.subfieldList[0].shape.rotateCenter, originalCopy.field.subfieldList[0].shape.rotateCenter);
+    assert.equal(nextDraft.field.subfieldList.length, 1);
+    assert.equal(nextDraft.field.subfieldList[0].subfieldId, originalDraft.field.subfieldList[0].subfieldId);
+    assert.notDeepEqual(nextDraft.field.subfieldList[0].shape.rotateCenter, originalDraft.field.subfieldList[0].shape.rotateCenter);
     assert.deepEqual(errors, []);
-    console.log('Simulation keeps the copy snapshot during a delayed response and sees field and building edits on the next run');
+    console.log('Simulation keeps the submitted snapshot during a delayed response and sees field and building edits on the next run');
   } finally {
-    releaseCopy?.();
+    releaseSave?.();
     await page.close();
   }
 }
@@ -585,7 +589,7 @@ async function verifyExistingRisProperties(browser, origin) {
       });
       assert.deepEqual(snapshots, [expected, expected], `${action} restores or retains the RIS pose in both operation snapshots`);
       const payloads = requests.slice(start).filter(item => item.endpoint === '/api/storeTask' || item.endpoint === '/api/simulation');
-      assert.deepEqual(payloads.map(({ endpoint, body }) => body.action ?? endpoint), ['update', 'storeAsCopy', '/api/simulation']);
+      assert.deepEqual(payloads.map(({ endpoint, body }) => body.action ?? endpoint), ['update', 'update', '/api/simulation']);
       const savedRis = payloads[0].body.risList.defaultRis;
       if (!confirmed) {
         assert.deepEqual(savedRis, originalRis);
@@ -873,14 +877,6 @@ async function verifyConfirmedRequirements(browser, origin) {
     assert.deepEqual(await radioState(), radios.map(row => ({ ...row, visible: true })));
     await network.selectOption({ label: '5G' });
     assert.deepEqual(await radioState(), radios);
-    await page.evaluate(() => window.__editScene.executeStoreTask('update'));
-    const saved = requests.findLast(req => req.body?.action === 'update').body;
-    assert.deepEqual(saved.apList.defaultAp.map(row => row.id), [8, 7]);
-    const retained = saved.apList.defaultAp[0];
-    assert.deepEqual([retained.floorId, retained.color], [3, ap.color]);
-    assert.deepEqual(retained.antenna[0], { ...ap.antenna[0], angle: { thetaDeg: 0, phiDeg: 0, fixed: false } });
-    assert.deepEqual(saved.apList.defaultAp.map(row => [row.params.channel, row.params.txPower ?? row.txPower]).sort(),
-      [['36', 13], ['44', 17]]);
     await panelButton('場域設定').click();
 
     await page.evaluate(() => {
@@ -937,7 +933,17 @@ async function verifyConfirmedRequirements(browser, origin) {
     await page.evaluate(() => window.__editScene.onBackToEditMode());
     await page.getByRole('button', { name: '開始運算', exact: true }).click();
     await page.locator('app-banner').getByRole('button', { name: '儲存結果', exact: true }).waitFor();
-    assert.deepEqual(requests.findLast(req => req.endpoint === '/api/simulation').body.apList.defaultAp, []);
+    const saved = requests.findLast(req => req.endpoint === '/api/storeTask').body;
+    assert.deepEqual([saved.action, saved.taskId], ['storeAsCopy', '']);
+    assert.deepEqual(saved.apList.defaultAp.map(row => row.id), [8, 7]);
+    const retained = saved.apList.defaultAp[0];
+    assert.deepEqual([retained.floorId, retained.color], [3, ap.color]);
+    assert.deepEqual(retained.antenna[0], { ...ap.antenna[0], angle: { thetaDeg: 0, phiDeg: 0, fixed: false } });
+    assert.deepEqual(saved.apList.defaultAp.map(row => [row.params.channel, row.params.txPower ?? row.txPower]).sort(),
+      [['36', 13], ['44', 17]]);
+    const simulation = requests.findLast(req => req.endpoint === '/api/simulation').body;
+    assert.equal(simulation.taskId, 'copy-C');
+    assert.deepEqual(simulation.apList.defaultAp, []);
     assert.deepEqual(await radioState(), radios);
     assert.deepEqual(errors, []);
     console.log('PASS historical 5G visibility and retention, station and antenna GPS, obstacle hover, antenna labels and field dimensions');
@@ -1040,9 +1046,11 @@ async function verifyGisNetworkPlacement(browser, origin, enableRis) {
     await right('場域設定').click();
     const network = await openFieldNetworkSelect(page);
     const change = page.locator('.planner-modal-card').filter({ hasText: '座不相符的基站／AP' });
+    await page.evaluate(() => { window.__editScene.fieldSettingsState.defaultPathLossModel = { '5g': 27, wifi: 28 }; });
     await network.selectOption({ label: 'Wi-Fi' });
     await change.getByRole('button', { name: '取消', exact: true }).click();
     await page.waitForFunction(() => window.__editScene.fieldSettingsState.networkType === '5G+WiFi');
+    assert.deepEqual(await page.evaluate(() => window.__editScene.fieldSettingsState.defaultPathLossModel), { '5g': 27, wifi: 28 });
     assert.deepEqual(await stationState(), original);
     assert.equal(await fiveG.evaluate(button => button.classList.contains('active')), true);
     await network.selectOption({ label: 'Wi-Fi' });
@@ -1687,7 +1695,7 @@ async function run() {
     await verifyWifiApFloorHeight(browser, origin);
     await verifyConfirmedRequirements(browser, origin);
     await verifySwitchAndRetry(browser, origin);
-    await verifySnapshotDuringCopy(browser, origin);
+    await verifySnapshotDuringSave(browser, origin);
     await verifyExistingRisProperties(browser, origin);
     await verifyDeviceSettings(browser, origin);
     await verifyFddSettings(browser, origin);

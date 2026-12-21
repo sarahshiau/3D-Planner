@@ -43,6 +43,7 @@ interface SimulationPayloads {
   store: BaseTaskPayload;
   buildSimulation(): Pick<BaseTaskPayload, 'sessionid'>;
   validatePlanning?(): void;
+  onStored?(): void;
 }
 
 function readTaskId(raw: unknown): string {
@@ -196,13 +197,19 @@ export class GisTaskWorkflow {
   }
 
   restoreProject(taskId: string, taskName: string): void {
+    if (taskId.trim() !== this.savedId) this.restoreStoredResult('', '', false);
     this.savedId = taskId.trim();
     this.savedName = taskName;
   }
 
   actionFor(taskName: string): StoreTaskAction {
     if (!this.savedId) return 'create';
-    return taskName === this.savedName ? 'update' : 'storeAsNew';
+    if (taskName !== this.savedName) return 'storeAsNew';
+    return this.draftAction;
+  }
+
+  private get draftAction(): 'storeAsCopy' | 'update' {
+    return this.hasStoredResult ? 'storeAsCopy' : 'update';
   }
 
   planSave(taskName: string, existingNames: readonly string[] = []) {
@@ -246,16 +253,12 @@ export class GisTaskWorkflow {
 
   restoreStoredResult(taskId: string, sessionId: string, available: boolean): void {
     this.storedResultAvailable = available;
-    this.storedResultSessionId = sessionId;
-    if (available) this.storedResultTaskId = taskId.trim();
-  }
-
-  rememberStoredResult(taskId: string): void {
-    this.storedResultAvailable = true;
-    this.storedResultTaskId = taskId.trim();
+    this.storedResultSessionId = available ? sessionId : '';
+    this.storedResultTaskId = available ? taskId.trim() : '';
   }
 
   storedResultTarget(user: string, currentSessionId: string, displayedResult: unknown): StoredResultTarget | null {
+    if (!this.hasStoredResult) return null;
     const taskId = (this.storedResultTaskId || this.savedId).trim();
     const sessionId = (this.storedResultSessionId || displayedSessionId(displayedResult) || currentSessionId || '').trim();
     const userId = String(user ?? '').trim();
@@ -289,12 +292,16 @@ export class GisTaskWorkflow {
     taskName: string,
     build: StorePayloadBuilder,
     signal = this.lifecycle.signal,
-  ): Promise<{ action: StoreTaskAction; taskId: string; projectId: string; sessionId: string }> {
+  ): Promise<{ action: StoreTaskAction; taskId: string; projectId: string; sessionId: string; previousResultId: string }> {
     const pending = this.saveQueue.then(async () => {
       this.checkActive(signal);
       if (!taskName) throw new Error('專案名稱不可為空');
       const projectId = this.savedId;
-      const resolvedAction = action === 'create' && projectId ? this.actionFor(taskName) : action;
+      const previousResultId = this.storedResultTaskId;
+      // Re-evaluate queued draft writes after earlier saves have changed the active version.
+      let resolvedAction = action;
+      if (projectId && action === 'create') resolvedAction = this.actionFor(taskName);
+      if (action === 'update' || action === 'storeAsCopy') resolvedAction = this.draftAction;
       if (resolvedAction !== 'create' && !projectId) {
         throw new Error('找不到已儲存的專案 ID，請先儲存專案');
       }
@@ -320,12 +327,9 @@ export class GisTaskWorkflow {
       if (resolvedAction !== 'update' && projectId && taskId === projectId) {
         throw new Error('儲存回應沿用原專案 ID');
       }
-      if (resolvedAction !== 'storeAsCopy') this.restoreProject(taskId, taskName);
-      if (resolvedAction === 'storeAsNew') {
-        this.storedResultAvailable = false;
-        this.storedResultTaskId = '';
-      }
-      return { action: resolvedAction, taskId, projectId, sessionId };
+      if (taskId === previousResultId) throw new Error('儲存回應沿用原結果 ID');
+      this.restoreProject(taskId, taskName);
+      return { action: resolvedAction, taskId, projectId, sessionId, previousResultId };
     });
     this.saveQueue = pending.then(() => undefined, () => undefined);
     return pending;
@@ -341,7 +345,7 @@ export class GisTaskWorkflow {
   ): Promise<{ task: SimulationTask; result: ReturnType<typeof normalizeCompleteCalcResultResponse> }> {
     let prepared!: SimulationPayloads;
     const planning = mode === 'planning';
-    const copy = await this.save('storeAsCopy', taskName, async runSignal => {
+    const saved = await this.save(this.actionFor(taskName), taskName, async runSignal => {
       prepared = await prepare(runSignal);
       validateTaskComputeInput(prepared.store, planning);
       if (planning) prepared.validatePlanning?.();
@@ -349,22 +353,24 @@ export class GisTaskWorkflow {
     }, signal);
     const checkProject = () => {
       this.checkActive(signal);
-      if (this.savedId !== copy.projectId) throw new Error('運算期間專案已變更');
-      if (currentSessionId().trim() !== copy.sessionId) throw new Error('運算期間登入狀態已變更');
+      if (this.savedId !== saved.taskId) throw new Error('運算期間專案已變更');
+      if (currentSessionId().trim() !== saved.sessionId) throw new Error('運算期間登入狀態已變更');
     };
 
     checkProject();
-    const { sessionId } = copy;
+    prepared.onStored?.();
+    const { sessionId } = saved;
     const payload = planning ? prepared.store : prepared.buildSimulation();
     if (payload.sessionid?.trim() !== sessionId) throw new Error('運算期間登入狀態已變更');
-    const options = { taskId: copy.taskId, sessionId, taskName };
+    const options = { taskId: saved.taskId, sessionId, taskName };
     const response = await this.request(planning ? this.simulationApi.postCalculation(payload, options)
       : this.simulationApi.postSimulation(payload, options), signal);
     checkProject();
     const taskId = responseTaskId(response);
     const label = planning ? '規劃' : '模擬';
     if (!taskId) throw new Error(label + '回應缺少任務 ID');
-    if (taskId === copy.projectId) throw new Error(label + '回應使用了編輯專案 ID');
+    if (saved.action !== 'update' && taskId === saved.projectId) throw new Error(label + '回應使用了原專案 ID');
+    if (taskId === saved.previousResultId) throw new Error(label + '回應使用了原結果 ID');
 
     await this.poll(taskId, sessionId, signal, (percent) => {
       checkProject();
@@ -387,8 +393,12 @@ export class GisTaskWorkflow {
     };
   }
 
-  storeResult(task: SimulationTask, userId: string, signal = this.lifecycle.signal) {
-    return this.request(this.taskApi.postStoreResult({ ...task, userId }), signal);
+  async storeResult(task: SimulationTask, userId: string, signal = this.lifecycle.signal) {
+    const projectId = this.savedId;
+    const result = await this.request(this.taskApi.postStoreResult({ ...task, userId }), signal);
+    if (this.savedId !== projectId) throw new Error('專案已變更');
+    this.restoreStoredResult(task.taskId, task.sessionId, true);
+    return result;
   }
 
   private async poll(
