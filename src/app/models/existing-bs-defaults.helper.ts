@@ -88,9 +88,9 @@ export function getDefaultRadioConfig(fiveGBandRaw?: string | null): ExistingBsR
     noiseFigure: DEFAULT_NOISE_FIGURE,
     band,
     duplex: {
-      isTdd: true,
-      isFdd: false,
-      tddParam: {
+      isTdd: band !== 'n1',
+      isFdd: band === 'n1',
+      [band === 'n1' ? 'fddParam' : 'tddParam']: {
         frameRatio: DEFAULT_FRAME_RATIO,
         dl: {
           frequency: radio.frequency,
@@ -100,7 +100,7 @@ export function getDefaultRadioConfig(fiveGBandRaw?: string | null): ExistingBsR
           mimo: radio.dlLayers,
         },
         ul: {
-          frequency: radio.frequency,
+          frequency: band === 'n1' ? 1950 : radio.frequency,
           bandwidth: radio.bandwidth,
           scs: radio.subcarrierSpacing,
           mcsTable: radio.ulModulation,
@@ -132,7 +132,7 @@ export function getDefaultAntennaRuntime(
 
 export function defaultCenterFrequencyForFiveGBand(bandRaw?: string | null): number {
   const band = normalizeFiveGFieldBand(bandRaw ?? DEFAULT_BAND);
-  return isFr2FiveGBand(band) ? 28000 : 3600;
+  return { n1: 2140, n41: 2600, n78: 3600, n79: 4700, n257: 28000, n258: 26000 }[band];
 }
 
 export function resolveFiveGRadioDefaults(fiveGBandRaw?: string | null): {
@@ -146,8 +146,8 @@ export function resolveFiveGRadioDefaults(fiveGBandRaw?: string | null): {
   dlModulation: string;
 } {
   const band = normalizeFiveGFieldBand(fiveGBandRaw ?? DEFAULT_BAND);
-  const opts = getNrBandFormOptions(band);
   const preferredScs = isFr2FiveGBand(band) ? 120 : 30;
+  const opts = getNrBandFormOptions(band, preferredScs);
   const preferredBw = isFr2FiveGBand(band) ? 100 : 50;
   const preferredLayers = 1;
 

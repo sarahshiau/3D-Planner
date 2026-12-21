@@ -18,6 +18,7 @@ export function readGisResultPoint(
   const x = rel.x;
   const y = rel.y;
   const z = Number(rel?.z);
-  const id = row?.id ?? row?.ID ?? row?.bsID ?? row?.risID ?? idx + 1;
-  return { x, y, z: Number.isFinite(z) ? z : 0, label: `${prefix}${id}` };
+  const id = row?.stationId ?? row?.id ?? row?.ID ?? row?.bsID ?? row?.risID ?? idx + 1;
+  const label = row?.kind === 'das' ? `BS${id} + ANT${row.antennaId}` : `${prefix}${id}`;
+  return { x, y, z: Number.isFinite(z) ? z : 0, label };
 }

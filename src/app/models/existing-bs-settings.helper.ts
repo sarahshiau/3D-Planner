@@ -1,4 +1,4 @@
-import type { ExistingBsFieldRow } from './field-domain.model';
+import type { ExistingBsDuplexFddParam, ExistingBsDuplexTddParam, ExistingBsFieldRow } from './field-domain.model';
 import {
   DEFAULT_DL_MCS_TABLE,
   DEFAULT_FRAME_RATIO,
@@ -11,6 +11,8 @@ import {
   DEFAULT_WIFI_MIMO,
   DEFAULT_WIFI_PROTOCOL_LABEL,
   isWifiExistingBsProtocol,
+  getDefaultRadioConfig,
+  resolveFiveGRadioDefaults,
   resolveWifiRadioDefaults,
 } from './existing-bs-defaults.helper';
 import {
@@ -42,6 +44,9 @@ export interface ExistingBsSettingsConfirmPayload {
   manufacturer: string;
 
   centerFrequency?: number;
+  ulFrequency?: number;
+  ulSubcarrierSpacing?: number;
+  ulBandwidth?: number;
   subcarrierSpacing?: number;
   bandwidth?: number;
   ulLayers?: number;
@@ -106,10 +111,8 @@ function normalizePowerUnitForUi(unit: string | undefined): TxPowerUnitUi {
 
 function readCellularDuplex(row: ExistingBsFieldRow) {
   const duplex = row.radioConfig?.duplex;
-  const tdd = duplex?.tddParam;
-  const dl = tdd?.dl;
-  const ul = tdd?.ul;
-  return { duplex, tdd, dl, ul };
+  const active = duplex?.isFdd ? duplex.fddParam as ExistingBsDuplexFddParam : duplex?.tddParam;
+  return { dl: active?.dl, ul: active?.ul };
 }
 
 /** 天線類型代碼／文案 → 表單顯示用標籤 */
@@ -192,6 +195,10 @@ export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): Existing
   const { dl, ul } = readCellularDuplex(row);
   return {
     ...base,
+    fiveGBand: rc?.band,
+    ulFrequency: Number(ul?.frequency ?? 1950),
+    ulSubcarrierSpacing: Number(ul?.scs ?? DEFAULT_SCS),
+    ulBandwidth: Number(ul?.bandwidth ?? 50),
     centerFrequency: Number(row.centerFrequency ?? dl?.frequency ?? ul?.frequency ?? 3600),
     subcarrierSpacing: Number(row.subcarrierSpacing ?? dl?.scs ?? ul?.scs ?? DEFAULT_SCS),
     bandwidth: Number(row.bandwidth ?? dl?.bandwidth ?? ul?.bandwidth ?? 100),
@@ -277,6 +284,7 @@ export function buildExistingBsSettingsPatch(
   const dlModulation = payload.dlModulation ?? DEFAULT_DL_MCS_TABLE;
   const frameRatio =
     beforeRow?.radioConfig?.duplex?.tddParam?.frameRatio ?? DEFAULT_FRAME_RATIO;
+  const previous = beforeRow && readCellularDuplex(beforeRow);
   const fiveGBand =
     String(payload.fiveGBand ?? '').trim() ||
     String(beforeRow?.radioConfig?.band ?? '').trim() ||
@@ -297,28 +305,23 @@ export function buildExistingBsSettingsPatch(
       noiseFigure: payload.noiseFigure,
       band: fiveGBand,
       duplex: {
-        isTdd: beforeRow?.radioConfig?.duplex?.isTdd ?? true,
-        isFdd: beforeRow?.radioConfig?.duplex?.isFdd ?? false,
-        tddParam: {
-          frameRatio,
+        isTdd: fiveGBand !== 'n1',
+        isFdd: fiveGBand === 'n1',
+        [fiveGBand === 'n1' ? 'fddParam' : 'tddParam']: {
+          ...(fiveGBand !== 'n1' && { frameRatio }),
           dl: {
-            frequency: centerFrequency,
-            bandwidth,
-            scs: subcarrierSpacing,
-            mcsTable: dlModulation,
-            mimo: dlLayers,
+            ...previous?.dl,
+            frequency: centerFrequency, bandwidth, scs: subcarrierSpacing,
+            mcsTable: dlModulation, mimo: dlLayers,
           },
           ul: {
-            frequency: centerFrequency,
-            bandwidth,
-            scs: subcarrierSpacing,
-            mcsTable: ulModulation,
-            mimo: ulLayers,
+            ...previous?.ul,
+            frequency: fiveGBand === 'n1' ? Number(payload.ulFrequency ?? previous?.ul?.frequency ?? 1950) : centerFrequency,
+            bandwidth: fiveGBand === 'n1' ? Number(payload.ulBandwidth ?? previous?.ul?.bandwidth ?? bandwidth) : bandwidth,
+            scs: fiveGBand === 'n1' ? Number(payload.ulSubcarrierSpacing ?? previous?.ul?.scs ?? subcarrierSpacing) : subcarrierSpacing,
+            mcsTable: ulModulation, mimo: ulLayers,
           },
         },
-        ...(beforeRow?.radioConfig?.duplex?.isFdd
-          ? { fddParam: beforeRow.radioConfig.duplex.fddParam }
-          : {}),
       },
     },
     antennaRuntime: {
@@ -412,11 +415,11 @@ export function mapApParamsToExistingBsRow(
     channelRaw != null && String(channelRaw).trim() !== ''
       ? Number(channelRaw)
       : wifiFrequencyToChannel(frequency) ?? 36;
-  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? 0);
+  const rawUnit = String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm');
+  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? 0)
+    * (normalizePowerUnitForApi(rawUnit) === 'watt' ? 1000 : 1);
   const noiseFigure = Number(params['noiseFigure'] ?? 0);
-  const powerUnit = normalizePowerUnitForUi(
-    String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')
-  );
+  const powerUnit = normalizePowerUnitForUi(rawUnit);
   const resolvedFrequency =
     Number.isFinite(frequency) && frequency > 0
       ? frequency
@@ -435,7 +438,7 @@ export function mapApParamsToExistingBsRow(
     centerFrequency: resolvedFrequency,
     radioConfig: {
       txPower,
-      powerUnit: normalizePowerUnitForApi(String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')),
+      powerUnit: normalizePowerUnitForApi(powerUnit),
       noiseFigure,
       band: String(params['band'] ?? deriveWifiApiBand(channelNum, undefined, String(params['wifiProtocol'] ?? ''))),
       duplex: { isTdd: false, isFdd: false, fddParam: {} },
@@ -453,33 +456,27 @@ export function mapApParamsToExistingBsRow(
 /** 由 API `defaultBs` 還原至 store row 欄位（txPower / powerUnit 在外層） */
 export function mapBsParamsToExistingBsRow(
   params: Record<string, unknown>,
-  outer?: Record<string, unknown>
+  outer?: Record<string, unknown>,
+  fieldBand = 'n78'
 ): Partial<ExistingBsFieldRow> {
-  const duplex =
-    params['duplex'] && typeof params['duplex'] === 'object'
-      ? (params['duplex'] as Record<string, unknown>)
-      : {};
-  const tddParam =
-    duplex['tddParam'] && typeof duplex['tddParam'] === 'object'
-      ? (duplex['tddParam'] as Record<string, unknown>)
-      : {};
-  const dl =
-    tddParam['dl'] && typeof tddParam['dl'] === 'object'
-      ? (tddParam['dl'] as Record<string, unknown>)
-      : {};
-  const ul =
-    tddParam['ul'] && typeof tddParam['ul'] === 'object'
-      ? (tddParam['ul'] as Record<string, unknown>)
-      : {};
+  const duplex = (params['duplex'] ?? {}) as Record<string, unknown>;
+  const band = String(params['band'] ?? (duplex['isFdd'] ? 'n1' : fieldBand));
+  const defaults = resolveFiveGRadioDefaults(band);
+  const isFdd = Boolean(duplex['isFdd'] ?? (band === 'n1'));
+  const active = isFdd
+    ? (duplex['fddParam'] ?? getDefaultRadioConfig(band).duplex.fddParam) as ExistingBsDuplexFddParam
+    : duplex['tddParam'] as ExistingBsDuplexTddParam | undefined;
+  const dl = active?.dl;
+  const ul = active?.ul;
+  const centerFrequency = Number(dl?.frequency ?? ul?.frequency ?? defaults.frequency);
+  const subcarrierSpacing = Number(dl?.scs ?? ul?.scs ?? defaults.subcarrierSpacing);
+  const bandwidth = Number(dl?.bandwidth ?? ul?.bandwidth ?? defaults.bandwidth);
+  const antenna = Array.isArray(outer?.['antenna']) ? outer['antenna'][0] : undefined;
 
-  const centerFrequency = Number(dl['frequency'] ?? ul['frequency'] ?? 3600);
-  const subcarrierSpacing = Number(dl['scs'] ?? ul['scs'] ?? DEFAULT_SCS);
-  const bandwidth = Number(dl['bandwidth'] ?? ul['bandwidth'] ?? 100);
-
-  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? DEFAULT_TX_POWER);
-  const powerUnit = normalizePowerUnitForUi(
-    String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')
-  );
+  const rawUnit = String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm');
+  const powerUnit = normalizePowerUnitForUi(rawUnit);
+  const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? DEFAULT_TX_POWER)
+    * (normalizePowerUnitForApi(rawUnit) === 'watt' ? 1000 : 1);
 
   return {
     txPower,
@@ -488,20 +485,20 @@ export function mapBsParamsToExistingBsRow(
     centerFrequency,
     subcarrierSpacing,
     bandwidth,
-    ulLayers: Number(ul['mimo'] ?? 1),
-    dlLayers: Number(dl['mimo'] ?? 1),
-    ulModulation: String(ul['mcsTable'] ?? DEFAULT_UL_MCS_TABLE),
-    dlModulation: String(dl['mcsTable'] ?? DEFAULT_DL_MCS_TABLE),
+    ...(antenna?.modelId != null && { antennaId: Number(antenna.modelId) }),
+    ulLayers: Number(ul?.mimo ?? 1),
+    dlLayers: Number(dl?.mimo ?? 1),
+    ulModulation: String(ul?.mcsTable ?? DEFAULT_UL_MCS_TABLE),
+    dlModulation: String(dl?.mcsTable ?? DEFAULT_DL_MCS_TABLE),
     radioConfig: {
       txPower,
-      powerUnit: normalizePowerUnitForApi(String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm')),
+      powerUnit: normalizePowerUnitForApi(powerUnit),
       noiseFigure: Number(params['noiseFigure'] ?? DEFAULT_NOISE_FIGURE),
-      band: String(params['band'] ?? 'n79'),
+      band,
       duplex: {
-        isTdd: duplex['isTdd'] !== false,
-        isFdd: !!duplex['isFdd'],
-        tddParam: tddParam as any,
-        fddParam: duplex['fddParam'] as any,
+        isTdd: Boolean(duplex['isTdd'] ?? !isFdd),
+        isFdd,
+        ...(isFdd ? { fddParam: active } : { tddParam: active as ExistingBsDuplexTddParam | undefined }),
       },
     },
     antennaRuntime: {
@@ -509,7 +506,7 @@ export function mapBsParamsToExistingBsRow(
       selectedFrequencyId: null,
       selectedPortId: null,
       selectedPortName: '',
-      selectedPortGain: 0,
+      selectedPortGain: Number(antenna?.gain ?? 0),
     },
   };
 }

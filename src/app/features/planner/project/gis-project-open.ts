@@ -131,7 +131,12 @@ export class GisProjectOpen {
         view.configure(launch);
         workflow.restoreProject(launch.taskId, tasks.taskName);
         workflow.restoreStoredResult(launch.taskId, launch.sessionId, launch.historyResultAvailable);
-        includeBuildings = !history?.input || String(settings.field.fieldMapSource).toLowerCase() === 'gis';
+        // [] is an intentional empty scene. Only old projects without a
+        // snapshot need the building service as a fallback.
+        includeBuildings =
+          !history?.input ||
+          (!Array.isArray(history.input.obstacleList) &&
+            String(settings.field.fieldMapSource).toLowerCase() === 'gis');
         view.loading();
         validateGisHistoryInput(history?.input);
         settings.field.slice = history?.input?.slice ? readTaskSlices(history.input.slice) : undefined;

@@ -55,7 +55,8 @@ async function verify(page, settings, requests, origin) {
   await page.waitForFunction(() => window.__editScene.resultScene.hasResult && !!window.__editScene.heatmapPresentation.hoverZ);
 
   const tip = page.locator('.heatmap-tooltip');
-  for (const [role, label, gps] of [['pole', '基站位置', '24.77409, 121.04509'], ['panel', '天線 1 位置', '24.77413, 121.04513']]) {
+  const antennaLabel = `天線 ${station.antenna[0].id} 位置`;
+  for (const [role, label, gps] of [['pole', '基站位置', '24.77409, 121.04509'], ['panel', antennaLabel, '24.77413, 121.04513']]) {
     const { x, y } = await aimAt(page, { role });
     for (const dx of [0, 1, -1]) {
       await page.mouse.move(x + dx, y);

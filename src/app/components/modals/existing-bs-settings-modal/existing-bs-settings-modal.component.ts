@@ -26,6 +26,7 @@ import {
   antennaModeToProperty,
   ensureOptionValue,
   getNrBandFormOptions,
+  nrFrequencyRange,
   getWifiBandFormOptions,
   matchesAntennaNetworkKind,
   normalizeFiveGFieldBand,
@@ -45,6 +46,7 @@ export interface AntennaSelectOption {
   manufacturer: string;
   typeLabel: string;
   property?: string;
+  network?: string;
 }
 
 @Component({
@@ -61,7 +63,25 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   /** 場域設定 Wi-Fi 頻段：2.4GHz / 5GHz / 6GHz / 900MHz */
   @Input() wifiBand = '5GHz';
-  /** 場域設定 5G 頻段：n78 / n79 / n257 / n258 */
+  get activeBand() { return normalizeFiveGFieldBand(this.row?.radioConfig?.band || this.fiveGBand); }
+  get isFdd() { return this.activeBand === 'n1'; }
+  get dlRange() { return nrFrequencyRange(this.activeBand); }
+  get ulRange() { return nrFrequencyRange(this.activeBand, true); }
+  ulBandwidthOptions: SelectOptionNumber[] = [];
+  get carrierError(): string {
+    if (this.isWifiMode) return '';
+    const raw = this.form.getRawValue();
+    for (const up of this.isFdd ? [false, true] : [false]) {
+      const [min, max] = up ? this.ulRange : this.dlRange;
+      const frequency = Number(up ? raw.ulFrequency : raw.centerFrequency);
+      const label = this.isFdd ? (up ? '上行' : '下行') : '';
+      if (!(frequency >= min && frequency <= max)) return this.activeBand + ' ' + label + '中心頻率須介於 ' + min + '–' + max + ' MHz';
+      const options = up ? this.ulBandwidthOptions : this.filteredBandwidthOptions;
+      if (!options.some(o => o.value === Number(up ? raw.ulBandwidth : raw.bandwidth))) return label + '請選擇有效的子載波間距與頻寬';
+    }
+    return '';
+  }
+
   @Input() fiveGBand = 'n78';
 
   @Input() antennaOptions: AntennaSelectOption[] = [];
@@ -102,6 +122,9 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       txPower: [24, [Validators.required, Validators.min(0)]],
       txPowerUnit: ['dBm', [Validators.required]],
 
+      ulFrequency: [1950],
+      ulSubcarrierSpacing: [30],
+      ulBandwidth: [50],
       centerFrequency: [3600, [Validators.required, Validators.min(1)]],
       subcarrierSpacing: [30, [Validators.required]],
       bandwidth: [50, [Validators.required]],
@@ -137,6 +160,9 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       this.refreshFilteredAntennaOptions(true);
     });
 
+    for (const key of ['subcarrierSpacing', 'ulSubcarrierSpacing']) {
+      this.form.get(key)?.valueChanges.subscribe(() => this.refreshBandDependentOptions(true));
+    }
     this.form.get('wifiProtocol')?.valueChanges.subscribe(() => {
       if (!this.isWifiMode) return;
       this.refreshWifiProtocolDependentOptions(true);
@@ -189,7 +215,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   }
 
   onConfirm(): void {
-    if (this.form.invalid || !this.row) {
+    if (this.form.invalid || !this.row || this.carrierError) {
       this.form.markAllAsTouched();
       return;
     }
@@ -207,7 +233,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       antennaTypeLabel: raw.antennaTypeLabel ?? '',
       manufacturer: raw.manufacturer ?? '',
       wifiBand: normalizeWifiFieldBand(this.wifiBand),
-      fiveGBand: normalizeFiveGFieldBand(this.fiveGBand),
+      fiveGBand: this.activeBand,
     };
 
     if (this.isWifiMode) {
@@ -218,6 +244,11 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       payload.guardInterval = Number(raw.guardInterval);
       payload.wifiModulation = raw.wifiModulation;
     } else {
+      if (this.isFdd) {
+        payload.ulFrequency = Number(raw.ulFrequency);
+        payload.ulSubcarrierSpacing = Number(raw.ulSubcarrierSpacing);
+        payload.ulBandwidth = Number(raw.ulBandwidth);
+      }
       payload.centerFrequency = Number(raw.centerFrequency);
       payload.subcarrierSpacing = Number(raw.subcarrierSpacing);
       payload.bandwidth = Number(raw.bandwidth);
@@ -246,6 +277,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
             manufacturer: String(row.vendor ?? (row as any).manufacturer ?? ''),
             typeLabel: resolveAntennaTypeLabel(row.type),
             property: row.property,
+          network: row.network,
           }));
           this.antennaOptions = this.allAntennaOptions;
           this.loadingAntennaOptions = false;
@@ -274,6 +306,9 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
         antennaName: values.antennaName,
         antennaTypeLabel: values.antennaTypeLabel,
         manufacturer: values.manufacturer,
+        ulFrequency: values.ulFrequency ?? 1950,
+        ulSubcarrierSpacing: values.ulSubcarrierSpacing ?? 30,
+        ulBandwidth: values.ulBandwidth ?? 50,
         centerFrequency: values.centerFrequency ?? 3600,
         subcarrierSpacing: values.subcarrierSpacing ?? 30,
         bandwidth: values.bandwidth ?? 50,
@@ -291,7 +326,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       { emitEvent: false }
     );
 
-    this.refreshBandDependentOptions(true);
+    this.refreshBandDependentOptions(this.isWifiMode);
 
     const currentChannel = Number(this.form.get('wifiChannel')?.value);
     if (
@@ -331,7 +366,8 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       return;
     }
 
-    const nrOpts = getNrBandFormOptions(this.fiveGBand);
+    const nrOpts = getNrBandFormOptions(this.activeBand, Number(this.form.get('subcarrierSpacing')?.value));
+    this.ulBandwidthOptions = getNrBandFormOptions(this.activeBand, Number(this.form.get('ulSubcarrierSpacing')?.value)).bandwidths;
     this.subcarrierSpacingOptions = nrOpts.subcarrierSpacings;
     this.filteredBandwidthOptions = nrOpts.bandwidths;
     this.layerOptions = nrOpts.layers;
@@ -340,6 +376,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     if (clampCurrentValues) {
       this.form.patchValue(
         {
+          ulBandwidth: ensureOptionValue(Number(this.form.get('ulBandwidth')?.value), this.ulBandwidthOptions),
           subcarrierSpacing: ensureOptionValue(
             Number(this.form.get('subcarrierSpacing')?.value),
             this.subcarrierSpacingOptions
@@ -428,7 +465,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     this.filteredAntennaOptions = this.allAntennaOptions.filter((opt) => {
       const property = String(opt.property ?? 'customized').trim().toLowerCase();
       if (property !== targetProperty) return false;
-      return matchesAntennaNetworkKind(opt.name, this.isWifiMode);
+      return matchesAntennaNetworkKind(opt.name, this.isWifiMode, opt.network);
     });
 
     const currentId = this.form.get('antennaId')?.value;

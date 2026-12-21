@@ -3,7 +3,7 @@
  *
  * Bloodline (see repo sample `completeCalcResult.txt` → `5GOutput.subfieldStatistics`):
  * - Row key: numeric `ID` aligns with payload/store `subfieldID` (not slice label strings).
- * - `coverage`: backend percent (e.g. 100); may also appear as 0~1 ratio in older mocks.
+ * - `coverage`: backend percent. Only coverageRatio is fractional.
  * - `signalQualityAvg`: average SINR (dB).
  * - `signalStrengthAvg`: average RSRP (dBm); optional alias `rsrpAvg`.
  * - `dlTptAvg` / `ulTptAvg`: average DL/UL throughput (Mbps in sampled response).
@@ -19,14 +19,8 @@ function firstFinite(...vals: unknown[]): number | null {
   return null;
 }
 
-/**
- * Same semantics as RightSidebarComponent.normalizePct: ratio 0~1 → 0~100 display scale;
- * values already in 0~100 stay as-is (field / subfield statistics bloodline).
- */
 export function normalizeSubfieldCoverage(raw: unknown): number | null {
-  const n = firstFinite(raw);
-  if (n == null) return null;
-  return n <= 1 ? n * 100 : n;
+  return firstFinite(raw);
 }
 
 /**
@@ -77,7 +71,8 @@ export interface SubfieldMetricsExtracted {
  * Conservative: unknown shapes → null (no guessing across field/UE summaries).
  */
 export function extractSubfieldMetricsFromStat(stat: any): SubfieldMetricsExtracted {
-  const coverage = normalizeSubfieldCoverage(stat?.coverage ?? stat?.coverageRatio);
+  const ratio = firstFinite(stat?.coverageRatio);
+  const coverage = normalizeSubfieldCoverage(stat?.coverage) ?? (ratio == null ? null : ratio * 100);
   const coverageSignalStrength = normalizeSubfieldCoverage(
     stat?.coverageSignalStrength ?? stat?.coverageHigh,
   );

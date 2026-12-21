@@ -3,7 +3,7 @@
 
     <div class="modal-header">
       <div class="modal-title">{{ '編輯自訂無線衰減模型' | translate }}</div>
-      <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
+      <button [disabled]="updating" class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
     </div>
 
     <div class="modal-body">
@@ -18,21 +18,21 @@
         <div class="form-row">
           <div class="label-cell">{{ '模型名稱' | translate }}</div>
           <div class="field-cell">
-            <input class="text-input" type="text" [(ngModel)]="draft.name" />
+            <input class="text-input" type="text" [disabled]="updating" [(ngModel)]="draft.name" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="label-cell">{{ '距離功率損耗係數' | translate }}</div>
           <div class="field-cell">
-            <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.distancePowerLoss" />
+            <input class="text-input text-input--sm" [disabled]="updating || !!draft.file" type="text" [(ngModel)]="draft.distancePowerLoss" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="label-cell">{{ '場域耗損係數' | translate }}</div>
           <div class="field-cell">
-            <input class="text-input text-input--sm" type="text" [(ngModel)]="draft.floorPenetrationLoss" />
+            <input class="text-input text-input--sm" [disabled]="updating || !!draft.file" type="text" [(ngModel)]="draft.floorPenetrationLoss" />
           </div>
         </div>
 
@@ -53,7 +53,7 @@
               (change)="onFileSelected($event)"
             />
 
-            <button class="view-btn" type="button" (click)="fileInput.click()">
+            <button [disabled]="updating" class="view-btn" type="button" (click)="fileInput.click()">
               {{ '更換檔案' | translate }}
             </button>
 
@@ -66,8 +66,8 @@
     </div>
 
     <div class="modal-footer modal-footer--right">
-      <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
+      <button [disabled]="updating" class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
+      <button [disabled]="updating" class="primary-btn" type="button" (click)="onConfirm()">{{ '確定' | translate }}</button>
     </div>
 
   </div>

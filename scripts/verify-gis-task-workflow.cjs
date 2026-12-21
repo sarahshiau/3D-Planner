@@ -139,7 +139,7 @@ function createWorkflow(overrides = {}) {
   };
   const flow = new GisTaskWorkflow({
     postStoreTask: (_, opts) => record('save', [opts], body({
-      taskId: { create: 'project-a', update: opts.taskId, storeAsNew: 'project-b', storeAsCopy: 'copy-c' }[opts.action],
+      taskId: { create: opts.taskName === 'Project B' ? 'project-b' : 'project-a', update: opts.taskId, storeAsNew: opts.taskId, storeAsCopy: 'copy-c' }[opts.action],
     })),
     postStoreResult: (request) => record('store-result', [request], {}),
   }, {
@@ -305,7 +305,7 @@ test('create, update, save as, copy, submission, polling and saved result use th
   const { task } = await run();
   assert.equal(flow.projectTaskId, 'project-b');
   assert.deepEqual(calls.filter(c => c[0] === 'save').map(([, r]) => [r.action, r.taskId]), [
-    ['create', ''], ['update', 'project-a'], ['storeAsNew', 'project-a'], ['storeAsCopy', ''],
+    ['create', ''], ['update', 'project-a'], ['create', ''], ['storeAsCopy', ''],
   ]);
   assert.equal(calls.find(c => c[0] === 'submit')[1].taskId, 'copy-c');
   assert.deepEqual(calls.filter(c => ['poll', 'result', 'heatmap'].includes(c[0])), [
@@ -342,7 +342,7 @@ test('GIS editor operations remain exclusive when a cancelled computation finish
 test('save requests are serialized while a delayed create is pending', async () => {
   const heldCreate = new Subject();
   const { flow, calls } = createWorkflow({
-    save: (opts) => opts.action === 'create' ? heldCreate : undefined,
+    save: (opts) => opts.action === 'create' && opts.taskName === 'Project A' ? heldCreate : undefined,
   });
   const create = flow.save('create', 'Project A', buildSave);
   const secondCreate = flow.save('create', 'Project A', buildSave);
@@ -352,7 +352,7 @@ test('save requests are serialized while a delayed create is pending', async () 
   heldCreate.next(body({ taskId: 'project-a' }));
   await Promise.all([create, secondCreate, saveAs]);
   assert.deepEqual(calls.map(([, r]) => [r.action, r.taskId]), [
-    ['create', ''], ['update', 'project-a'], ['storeAsNew', 'project-a'],
+    ['create', ''], ['update', 'project-a'], ['create', ''],
   ]);
   assert.equal(flow.projectTaskId, 'project-b');
 });
@@ -360,7 +360,7 @@ test('save requests are serialized while a delayed create is pending', async () 
 test('missing and mismatched identifiers never advance to an unrelated operation', async () => {
   for (const action of ['create', 'storeAsNew', 'storeAsCopy']) {
     const { flow, calls, run } = createWorkflow({
-      save: (options) => options.action === action ? of(body({ result: 1 })) : undefined,
+      save: (options) => options.action === (action === 'storeAsNew' ? 'create' : action) ? of(body({ result: 1 })) : undefined,
     });
     if (action !== 'create') flow.restoreProject('project-a', 'Project A');
     await assert.rejects(action === 'storeAsCopy' ? run() : flow.save(action, 'Next', buildSave), /缺少任務 ID/);
@@ -466,73 +466,126 @@ test('progress retries request timeouts and unreadable legacy progress, and term
   assert.equal(gateway.flow.projectTaskId, 'project-a');
 });
 
-test('simulation progress stops after 200 attempts without another interval or a result request', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
-  const timestamps = [];
-  const { flow, calls, run } = createWorkflow({
-    poll: () => {
-      timestamps.push(Date.now());
-      return of({ pathLoss: { progress: 50 } });
-    },
+for (const mode of ['planning', 'simulation']) {
+  test(mode + ' accepts completion on poll 201 without resubmitting the job', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    let polls = 0;
+    const { flow, calls, run } = createWorkflow({
+      poll: () => of({ pathLoss: { progress: 100 }, rayTracing: { progress: ++polls === 201 ? 100 : 0 } }),
+    });
+    flow.restoreProject('project-a', 'Project A');
+    const pending = run(new AbortController(), [], mode);
+    for (let i = 1; i <= 200; i++) {
+      await new Promise(setImmediate);
+      assert.equal(polls, i);
+      assert.equal(calls.at(-1)[0], 'poll');
+      t.mock.timers.tick(3000);
+    }
+    await pending;
+    assert.equal(polls, 201);
+    assert.equal(calls.filter(c => ['calculate', 'submit'].includes(c[0])).length, 1);
+    assert.deepEqual(calls.slice(-2).map(c => c[0]), ['result', 'heatmap']);
   });
-  flow.restoreProject('project-a', 'Project A');
-  const finished = assert.rejects(run(), /progress polling timeout/);
-  await until(() => timestamps.length === 1);
-  for (let attempt = 1; attempt < 200; attempt++) {
-    await new Promise(setImmediate);
-    t.mock.timers.tick(3000);
-  }
-  await finished;
-  assert.deepEqual(timestamps.map(time => time - timestamps[0]), Array.from({ length: 200 }, (_, i) => i * 3000));
-  assert.equal(calls.at(-1)[0], 'poll');
-});
 
-test('planning polls immediately and every three seconds for 60 minutes while ray tracing is pending', async (t) => {
+  test(mode + ' polls immediately and every three seconds for 60 minutes while ray tracing is pending', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const timestamps = [];
+    const { flow, calls, run } = createWorkflow({
+      poll: () => {
+        timestamps.push(Date.now());
+        return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 0 } });
+      },
+    });
+    flow.restoreProject('project-a', 'Project A');
+    const startedAt = Date.now();
+    const finished = run(new AbortController(), [], mode).catch(error => ({ error, time: Date.now() }));
+    for (let i = 0; i < 1200; i++) {
+      await new Promise(setImmediate);
+      assert.equal(timestamps[i], startedAt + i * 3000, mode + ' poll ' + (i + 1));
+      t.mock.timers.tick(3000);
+    }
+    const { error, time } = await finished;
+    assert.equal(time, startedAt + 3_600_000);
+    assert.match(error.message, /progress polling timeout/);
+    assert.match(flow.classifyComputeFailure(error, mode === 'planning').message, /60 分鐘/);
+    assert.equal(timestamps.length, 1200);
+    assert.equal(calls.at(-1)[0], 'poll');
+  });
+
+  test(mode + ' stops an outstanding progress request at the one-hour deadline even after just two polls', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const lastRequest = new Subject();
+    let polls = 0;
+    const { flow, calls, run } = createWorkflow({
+      poll: () => ++polls === 1 ? of({ pathLoss: { progress: 40 }, rayTracing: null }) : lastRequest,
+    });
+    flow.restoreProject('project-a', 'Project A');
+    const finished = assert.rejects(run(new AbortController(), [], mode), /progress polling timeout/);
+    await new Promise(setImmediate);
+    // Resume a suspended tab one second before the deadline.
+    t.mock.timers.tick(3_599_000);
+    await new Promise(setImmediate);
+    assert.ok(lastRequest.observed);
+    t.mock.timers.tick(1000);
+    assert.equal(lastRequest.observed, false);
+    await finished;
+    assert.equal(polls, 2);
+    assert.equal(calls.at(-1)[0], 'poll');
+  });
+}
+
+test('planning keeps the same job after a progress gateway timeout at minute ten', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const timestamps = [];
   const { flow, calls, run } = createWorkflow({
     poll: () => {
       timestamps.push(Date.now());
-      return of({ pathLoss: { progress: 100 }, rayTracing: { progress: 0 } });
+      if (Date.now() === 600_000) return throwError(() => ({ status: 504 }));
+      if (Date.now() === 603_000) return throwError(() => ({ status: 408 }));
+      return of({ pathLoss: { progress: 100 }, rayTracing: { progress: Date.now() > 603_000 ? 100 : 0 } });
     },
   });
   flow.restoreProject('project-a', 'Project A');
-  const startedAt = Date.now();
-  let timedOutAt;
-  const finished = assert.rejects(run(new AbortController(), [], 'planning'), error => {
-    timedOutAt = Date.now();
-    return /progress polling timeout/.test(error.message);
+  let failure;
+  const pending = run(new AbortController(), [], 'planning').catch(error => {
+    failure = flow.classifyComputeFailure(error, true);
   });
-  for (let i = 0; i < 1200; i++) {
+  for (let i = 0; i <= 201; i++) {
     await new Promise(setImmediate);
-    assert.equal(timestamps[i], startedAt + i * 3000, 'planning poll ' + (i + 1));
+    assert.equal(timestamps[i], i * 3000);
+    assert.equal(failure, undefined, 'planning ended at ' + Date.now() + 'ms');
+    assert.equal(calls.at(-1)[0], 'poll');
     t.mock.timers.tick(3000);
   }
-  await new Promise(setImmediate);
-  assert.equal(timedOutAt, startedAt + 3_600_000);
-  await finished;
-  assert.equal(timestamps.length, 1200);
-  assert.equal(calls.at(-1)[0], 'poll');
+  await pending;
+  assert.equal(timestamps.at(-1), 606_000);
+  assert.equal(calls.filter(c => c[0] === 'calculate').length, 1);
+  assert.ok(calls.filter(c => c[0] === 'poll').every(c => c[1] === 'run-d'));
+  assert.deepEqual(calls.slice(-2).map(c => c[0]), ['result', 'heatmap']);
 });
 
-test('planning stops an outstanding progress request at the one-hour deadline', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
-  const lastRequest = new Subject();
-  let polls = 0;
+test('a planning engine TIMEOUT stops polling and identifies the backend, not the browser deadline', async () => {
   const { flow, calls, run } = createWorkflow({
-    poll: () => ++polls === 1 ? of({ pathLoss: { progress: 40 }, rayTracing: null }) : lastRequest,
+    poll: () => of({ pathLoss: { progress: -1, error: { code: 'TIMEOUT', msg: 'computation exceeded its time limit' } }, rayTracing: null }),
   });
   flow.restoreProject('project-a', 'Project A');
-  const finished = assert.rejects(run(new AbortController(), [], 'planning'), /progress polling timeout/);
-  await new Promise(setImmediate);
-  // Resume a suspended tab one second before the deadline.
-  t.mock.timers.tick(3_599_000);
-  await new Promise(setImmediate);
-  assert.ok(lastRequest.observed);
-  t.mock.timers.tick(1000);
-  assert.equal(lastRequest.observed, false);
-  await finished;
-  assert.equal(calls.at(-1)[0], 'poll');
+  await assert.rejects(run(new AbortController(), [], 'planning'), error => {
+    assert.match(flow.classifyComputeFailure(error, true).message ?? '', /後端.*TIMEOUT/);
+    return true;
+  });
+  assert.deepEqual(calls.map(c => c[0]), ['save', 'calculate', 'poll']);
+});
+
+test('planning never retries calculate, invalid sessions or result reads on a progress retry policy', async () => {
+  for (const [phase, status] of [['calculate', 504], ['poll', 401], ['poll', 404], ['result', 504]]) {
+    const { flow, calls, run } = createWorkflow({
+      poll: () => of({ pathLoss: { progress: 100 }, rayTracing: null }),
+      [phase]: () => throwError(() => ({ status })),
+    });
+    flow.restoreProject('project-a', 'Project A');
+    await assert.rejects(run(new AbortController(), [], 'planning'), { status });
+    assert.equal(calls.filter(c => c[0] === phase).length, 1);
+  }
 });
 
 test('cancellation or editor teardown ignores delayed responses, and retry stays with the new run', async () => {

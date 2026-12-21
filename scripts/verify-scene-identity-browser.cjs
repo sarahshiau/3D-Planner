@@ -702,6 +702,10 @@ async function verifyGlbRadioSync(page, kind) {
       select(copy);
       const drag = editor.interaction.moveBehavior;
       const beforeMove = rowById(copy.id);
+      if (kind === 'intelligentPanel') {
+        check(beforeMove.angle === 35 && beforeMove.installHorizontalAngle === 35 && beforeMove.insHorizontal === 35,
+          'RIS yaw updates both horizontal installation fields before dragging');
+      }
       drag.onDragStartObservable.notifyObservers({});
       clone.position.addInPlace(new Vector(2, 0.5, -1));
       check(rowById(copy.id) === beforeMove, 'movement defers committing until drop');
@@ -712,9 +716,9 @@ async function verifyGlbRadioSync(page, kind) {
         && moved.angle === beforeMove.angle && (kind === 'ue' ? moved.rxGain === 7 : moved.radioConfig === copy.radioConfig)
         && near(world(clone), [moved.x, moved.z, moved.y]), 'drag writes world position and preserves settings');
       if (kind === 'intelligentPanel') {
-        check(moved.installHorizontalAngle === 23 && moved.installVerticalAngle === 7
-          && moved.insHorizontal === 23 && moved.insVertical === 7 && moved.risId === 50 && moved.profileId === 51,
-        'RIS drag and scene yaw keep the radio installation angles and configuration');
+        check(moved.installHorizontalAngle === 35 && moved.installVerticalAngle === 7
+          && moved.insHorizontal === 35 && moved.insVertical === 7 && moved.risId === 50 && moved.profileId === 51,
+          'RIS drag preserves the updated yaw, vertical angle, model and profile');
       }
       expectWrites(0, () => drag.onDragEndObservable.notifyObservers({}), 'replayed drag completion');
 

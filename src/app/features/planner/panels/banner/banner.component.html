@@ -231,7 +231,7 @@
     <input type="checkbox"
       [(ngModel)]="viewFilters.showSuggestedBsInstalls"
       (change)="onViewFilterChange()">
-    <span>{{ '顯示建議候選基站安裝位置' | translate }}</span>
+    <span>{{ (resultProtocol === '5G' ? '顯示建議基站及加裝天線位置' : '顯示建議 AP 位置') | translate }}</span>
   </label>
 
   <label class="checkbox-item" *ngIf="showSuggestedInstallOption">

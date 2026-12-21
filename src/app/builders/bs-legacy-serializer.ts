@@ -508,13 +508,15 @@ export function buildStoreTaskAntennaInBsFromRow(
   const angle = row?.placementConfig?.angle ?? { theta: 0, phi: 0, fixed: false };
   const gain = Number(row?.antennaRuntime?.selectedPortGain ?? 0);
   const freq = resolveAntennaCarrierFrequency(row, 4850);
+  const fdd = row.radioConfig?.duplex.isFdd
+    ? row.radioConfig.duplex.fddParam as import('../models/field-domain.model').ExistingBsDuplexFddParam : null;
   return {
     id: resolveRowAntennaApiId(row, antennaIndex + 1),
     floorId: 1,
-    position: { coordinate: [...pos], installation: STORE_TASK_INSTALLATION },
+    position: { coordinate: [...pos], installation: row.placementConfig?.installation ?? STORE_TASK_INSTALLATION },
     gain,
-    ulFrequency: freq,
-    dlFrequency: freq,
+    ulFrequency: Number(fdd?.ul?.frequency ?? freq),
+    dlFrequency: Number(fdd?.dl?.frequency ?? freq),
     angle: { theta: Number(angle.theta ?? 0), phi: Number(angle.phi ?? 0), fixed: !!angle.fixed },
   };
 }
@@ -658,6 +660,12 @@ export function buildStoreTaskDefaultBsItemFromRow(
     };
   }
 
+  // The catalog's selected frequency describes the antenna pattern. Each
+  // antenna in a cellular station transmits on that station's active carriers.
+  const antennas = row.restoredAntennas ?? [buildStoreTaskAntennaInBsFromRow(row)];
+  const fdd = isFdd
+    ? duplexSrc?.fddParam as import('../models/field-domain.model').ExistingBsDuplexFddParam | undefined
+    : undefined;
   return pickStrictStoreTaskDefaultBsItem({
     id: parseRowId(row, index),
     floorId: 1,
@@ -671,7 +679,11 @@ export function buildStoreTaskDefaultBsItemFromRow(
       band,
       duplex,
     }),
-    antenna: row.restoredAntennas ?? [buildStoreTaskAntennaInBsFromRow(row)],
+    antenna: antennas.map(antenna => ({
+      ...antenna,
+      dlFrequency: Number(fdd?.dl?.frequency ?? frequency),
+      ulFrequency: Number(fdd?.ul?.frequency ?? frequency),
+    })),
   });
 }
 
@@ -731,7 +743,7 @@ export function buildStoreTaskDefaultApItemFromRow(
     params: sanitizeStoreTaskApParams(
       buildApParamsFromExistingBsRow(row, { wifiBand: options?.wifiBand })
     ),
-    antenna: [buildStoreTaskAntennaInBsFromRow(wifiRow)],
+    antenna: row.restoredAntennas ?? [buildStoreTaskAntennaInBsFromRow(wifiRow)],
   };
 }
 

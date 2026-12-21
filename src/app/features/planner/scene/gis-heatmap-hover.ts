@@ -544,12 +544,19 @@ export class GisHeatmapHover {
     const locations = stationGpsLocations(saved ?? row ?? scenePosition, state.gpsAnchor);
     // One antenna model represents all antenna entries mounted on this station.
     const radioCoordinates =
-      hit.kind === 'antenna' && locations.antennas.length
-        ? locations.antennas.map((value, i) => ({
-            label: this.localize('天線 {{id}} 位置', { id: i + 1 }),
-            value,
-          }))
-        : [{ label: hit.kind === 'antenna' ? '天線位置' : '基站位置', value: locations.station }];
+      suggestedPick?.kind === 'das'
+        ? [
+            {
+              label: this.localize('天線 {{id}} 位置', { id: suggestedPick.antennaId }),
+              value: stationGpsLocations(scenePosition, state.gpsAnchor).station,
+            },
+          ]
+        : hit.kind === 'antenna' && locations.antennas.length
+          ? locations.antennas.map((value, i) => ({
+              label: this.localize('天線 {{id}} 位置', { id: locations.antennaIds[i] }),
+              value,
+            }))
+          : [{ label: hit.kind === 'antenna' ? '天線位置' : '基站位置', value: locations.station }];
     this.publish({
       visible: true,
       screenX: screen.x,
@@ -558,7 +565,8 @@ export class GisHeatmapHover {
       radioCoordinates,
       ueContentKind: null,
       objectName: suggested
-        ? this.localize('建議基站安裝位置 {{id}}', { id: suggestedPick?.seq ?? '' }).trim()
+        ? (suggestedPick?.title ??
+          this.localize('建議基站安裝位置 {{id}}', { id: suggestedPick?.seq ?? '' }).trim())
         : hit.kind === 'antenna'
           ? '天線'
           : '基站',

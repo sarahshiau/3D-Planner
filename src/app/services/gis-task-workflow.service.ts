@@ -12,10 +12,11 @@ import { ResultApiService } from './result-api.service';
 import { SimulationApiService } from './simulation-api.service';
 import { TaskApiService } from './task-api.service';
 
-const SIMULATION_PROGRESS_MAX_ATTEMPTS = 200;
-const PLANNING_PROGRESS_TIMEOUT_MS = 60 * 60 * 1000;
+const PROGRESS_TIMEOUT_MS = 60 * 60 * 1000;
 const PROGRESS_POLL_INTERVAL_MS = 3000;
 const PROGRESS_POLL_REQUEST_TIMEOUT_MS = 10000;
+
+class ProgressPollingTimeoutError extends Error {}
 
 export interface SimulationTask {
   taskId: string;
@@ -29,7 +30,7 @@ export function requiresRayTracingTerminal(canUseRayTracing: boolean, terminalCo
 
 type EditorOperationKind = 'save' | 'compute' | 'readResult' | 'storeResult';
 type ComputeAvailability = 'ready' | 'inactive' | 'busy' | 'no-station' | 'needs-terminal';
-type ComputeFailure = { kind: 'timeout' } | { kind: 'failure'; message?: string };
+type ComputeFailure = { kind: 'timeout'; message: string } | { kind: 'failure'; message?: string };
 interface StoredResultTarget {
   taskId: string;
   sessionId: string;
@@ -87,6 +88,7 @@ function readProgress(response: unknown, planning: boolean, rayTracingSeen: bool
     if (pathLoss === -1 || rayTracing === -1) {
       if (!planning) throw new Error('Simulation progress reported error (progress: -1)');
       const reason = pathLoss === -1 ? data?.pathLoss?.error : data?.rayTracing?.error;
+      if (reason?.code === 'TIMEOUT') throw new Error('規劃失敗，後端運算已逾時（TIMEOUT）');
       const label = pathLoss === -1 ? '規劃失敗' : '規劃失敗（射線追蹤）';
       const message = reason?.code === 'PLAN_NO_ANSWER' ? '找不到符合目標的部署方案' : reason?.msg;
       const info = [reason?.code, reason?.detail?.terminationReason].filter(Boolean).join(' / ');
@@ -111,6 +113,11 @@ function isLegacyMalformedProgress(error: unknown): boolean {
   const failure = error as { error?: { text?: string } | string } | null;
   const text = typeof failure?.error === 'string' ? failure.error : failure?.error?.text ?? '';
   return text.includes('"progress":,"index":-1') || text.includes('\\"progress\\":,\\"index\\":-1');
+}
+
+function isHttpTimeout(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 408 || status === 504;
 }
 
 function displayedSessionId(raw: unknown): string {
@@ -161,12 +168,18 @@ export class GisTaskWorkflow {
   classifyComputeFailure(error: unknown, planning = false): ComputeFailure {
     if (error instanceof TaskInputError) return { kind: 'failure', message: error.message };
     const detail = error as { status?: unknown; name?: unknown; message?: unknown } | null | undefined;
-    if (Number(detail?.status) === 504 || error instanceof TimeoutError || detail?.name === 'TimeoutError') {
-      return { kind: 'timeout' };
-    }
-
     const message = String(detail?.message ?? '').trim();
-    if (message.includes('timeout') || message.includes('Timeout')) return { kind: 'timeout' };
+    if (error instanceof ProgressPollingTimeoutError) {
+      return {
+        kind: 'timeout',
+        message: planning ? '前端已等待規劃進度 60 分鐘，已停止查詢。' : '前端已等待模擬進度 60 分鐘，已停止查詢。',
+      };
+    }
+    if (planning && message.startsWith('規劃失敗')) return { kind: 'failure', message };
+    if (isHttpTimeout(error) || error instanceof TimeoutError || detail?.name === 'TimeoutError'
+      || message.includes('timeout') || message.includes('Timeout')) {
+      return { kind: 'timeout', message: planning ? '規劃流程中的單次請求逾時，請稍後再試。' : '運算逾時，請再試一次' };
+    }
 
     if (planning && Number(detail?.status) === 409) return { kind: 'failure', message: '規劃任務忙碌中，請稍後再試' };
     if (planning && Number(detail?.status) === 422) {
@@ -290,9 +303,12 @@ export class GisTaskWorkflow {
       const sessionId = payload.sessionid?.trim();
       if (!sessionId) throw new Error('儲存缺少 sessionId，請重新登入後再試');
       if (this.savedId !== projectId) throw new Error('專案已變更');
-      const requestId = resolvedAction === 'create' || resolvedAction === 'storeAsCopy' ? '' : projectId;
+      // SAV-02 keeps the original project and results. API storeAsNew moves the
+      // original task, so a UI Save As must create an independent task instead.
+      const apiAction = resolvedAction === 'storeAsNew' ? 'create' : resolvedAction;
+      const requestId = apiAction === 'create' || apiAction === 'storeAsCopy' ? '' : projectId;
       const response = await this.request(this.taskApi.postStoreTask(payload, {
-        action: resolvedAction, taskId: requestId, taskName,
+        action: apiAction, taskId: requestId, taskName,
       }), signal);
       if (this.savedId !== projectId) throw new Error('專案已變更');
       const returnedId = responseTaskId(response);
@@ -382,10 +398,9 @@ export class GisTaskWorkflow {
     onProgress: (percent: number) => void,
     planning: boolean,
   ): Promise<void> {
-    const deadline = planning ? Date.now() + PLANNING_PROGRESS_TIMEOUT_MS : Infinity;
-    const maxAttempts = planning ? Infinity : SIMULATION_PROGRESS_MAX_ATTEMPTS;
+    const deadline = Date.now() + PROGRESS_TIMEOUT_MS;
     let rayTracingSeen = false;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    for (;;) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
       try {
@@ -402,13 +417,16 @@ export class GisTaskWorkflow {
         if (progress.value != null) onProgress(Math.min(95, Math.max(0, Math.round(progress.value))));
       } catch (error) {
         this.checkActive(signal);
-        const retryable = error instanceof TimeoutError || (!planning && isLegacyMalformedProgress(error));
+        // Only retry the progress GET. A timeout on one read does not terminate or restart the job.
+        const retryable = error instanceof TimeoutError ||
+          (planning ? isHttpTimeout(error) : isLegacyMalformedProgress(error));
         if (!retryable) throw error;
       }
       const delayMs = Math.min(PROGRESS_POLL_INTERVAL_MS, deadline - Date.now());
-      if (attempt < maxAttempts && delayMs > 0) await this.request(timer(delayMs), signal);
+      if (delayMs <= 0) break;
+      await this.request(timer(delayMs), signal);
     }
-    throw new Error(planning ? 'Planning progress polling timeout' : 'Simulation progress polling timeout');
+    throw new ProgressPollingTimeoutError((planning ? 'Planning' : 'Simulation') + ' progress polling timeout');
   }
 
   private checkActive(signal: AbortSignal): void {

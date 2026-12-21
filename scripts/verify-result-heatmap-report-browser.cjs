@@ -826,29 +826,39 @@ async function verifyPlanningGoalResults(browser, origin) {
     { actual: 20, wifi: 99, expected: expected('20%', '未達標') },
     { actual: 99, wifi: 20, expected: expected('99%', '達標') },
     { actual: null, wifi: 99, expected: expected('—', '無法判定') },
+    { actual: 1, wifi: 99, expected: expected('1%', '未達標'), statsOnly: true },
     { actual: 0, wifi: 99, expected: expected('0%', '未達標') },
     { actual: 95, wifi: 20, expected: expected('95%', '達標') },
   ];
   try {
     await openEditor(page, origin, '5G+WiFi', 'Planning goals fixture');
     const displayed = [];
-    for (const { actual, wifi } of cases) {
-      await page.evaluate(async ({ actual, wifi }) => {
+    for (const { actual, wifi, statsOnly } of cases) {
+      await page.evaluate(async ({ actual, wifi, statsOnly }) => {
         const editor = window.__editScene;
         editor.goalMode = 'planning';
         editor.onPlanningSnapshotChange({ selectedPlanningMode: 'whole', wholeObjectives: { coverage: { enabled: true, ratio: 0.95 } } });
         const coverage = value => value === null ? {} : { evaluationResult: { field: { coverage: { ratio: value / 100 } } } };
+        const nr = statsOnly ? {
+          fieldStatisticsAnalysis: { avg: { coverage: actual } },
+          chosenBsList: {
+            defaultBs: [{ id: 7, antenna: [
+              { id: 4, position: [5, 10, 3] }, { id: 9, candidateId: 202, position: [20, 20, 3] },
+            ] }],
+            plannedBs: [{ id: 21, antenna: [{ id: 8, candidateId: 101, position: [12, 18, 3] }] }],
+          },
+        } : coverage(actual);
         const result = {
           input: { evaluationFunc: { field: { coverage: { activate: true, ratio: 0.95 } } } },
-          '5GOutput': coverage(actual),
+          '5GOutput': nr,
           WiFiOutput: coverage(wifi),
-          output: { pathLoss: { '5G': coverage(actual), 'Wi-Fi': coverage(wifi) } },
+          output: { pathLoss: { '5G': nr, 'Wi-Fi': coverage(wifi) } },
         };
         await editor.resultScene.activate(result, null, '5G+WiFi', editor.taskWorkflow.signal);
         editor.onResultProtocolChange('5G');
         editor.cdr.detectChanges();
         window.ng.getComponent(document.querySelector('app-right-sidebar')).activeResult.set('setting');
-      }, { actual, wifi });
+      }, { actual, wifi, statsOnly });
       const gis = await readGoal();
       if (actual !== null && actual !== 0 && actual !== 95) {
         await page.evaluate(async () => {
@@ -872,9 +882,13 @@ async function verifyPlanningGoalResults(browser, origin) {
       // Each page is mounted in the report iframe immediately before it is rasterized into the PDF.
       await page.evaluate(() => {
         const printed = (window.goalReportRows = []);
+        window.installReportLabels = new Set();
         window.goalReportProbe = setInterval(() => {
           const report = document.querySelector('iframe[aria-hidden="true"]')?.contentDocument;
           if (!report) return;
+          for (const label of ['基站 7 加裝天線 9', '天線 9 位置', '建議基站 21', '天線 8 位置']) {
+            if (report.body?.textContent.includes(label)) window.installReportLabels.add(label);
+          }
           for (const table of report.querySelectorAll('table')) {
             const heading = table.querySelector('thead')?.textContent ?? '';
             for (const row of table.querySelectorAll('tbody tr')) {
@@ -898,6 +912,10 @@ async function verifyPlanningGoalResults(browser, origin) {
         clearInterval(window.goalReportProbe);
         return window.goalReportRows;
       });
+      if (statsOnly) {
+        const labels = await page.evaluate(() => Array.from(window.installReportLabels));
+        assert.equal(labels.length, 4, JSON.stringify(labels));
+      }
       assert.ok(written.some(row => JSON.stringify(row.slice(2)) === JSON.stringify(gis)), JSON.stringify(written));
       assert.ok(written.some(row => row[0] === '規劃目標' && row[1].endsWith(`(${gis[1]})`)), JSON.stringify(written));
       assert.ok(written.some(row => row[0] === '設定條件' && row[1] === gis[0]), JSON.stringify(written));

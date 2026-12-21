@@ -11,7 +11,7 @@ import {
 } from '@babylonjs/core';
 import type { Subscription } from 'rxjs';
 import type { AntennaApiDto } from '../../../models/antenna/antenna.api.dto';
-import { isWifiAntennaName } from '../../../utils/radio-band-options.util';
+import { matchesAntennaNetworkKind } from '../../../utils/radio-band-options.util';
 import type {
   CandidateBsFieldRow,
   CandidateRisFieldRow,
@@ -73,7 +73,9 @@ export class GisRadioScenePlacement {
       next: (ants) => {
         this.antennas = ants ?? [];
         this.planningAntennas = this.antennas
-          .filter((a) => Number(a.antennaID) > 0 && !isWifiAntennaName(a.antennaName))
+          .filter(
+            (a) => Number(a.antennaID) > 0 && matchesAntennaNetworkKind(a.antennaName, false, a.protocol),
+          )
           .map((a) => ({ value: String(a.antennaID), label: a.antennaName }));
       },
       error: () => {
@@ -468,15 +470,9 @@ export class GisRadioScenePlacement {
       placedOn,
       blocksSignal: true,
     };
-    const childMeshes = risMesh.getChildMeshes ? risMesh.getChildMeshes() : [];
-    attachMeshesToOwner(risMesh, childMeshes);
-    reparentLooseChildrenToOwner(this.objects, owner, (mesh) => {
-      const meta = (mesh as any)?.metadata ?? {};
-      const meshName = (mesh?.name ?? '').toLowerCase();
-      return (
-        meta.ownerMeshUniqueId === owner.uniqueId || meshName.includes(`ris_panel_${timestamp}`.toLowerCase())
-      );
-    });
+    // The grid face of the model points along +Z. At zero editor yaw its
+    // normal must point east (+X). Keep the assembly under a single pivot.
+    risMesh.rotation.y = Math.PI / 2;
     const risScale = RIS_PANEL_WIDTH_M / RIS_PANEL_MODEL_WIDTH;
     owner.scaling.setAll(risScale);
     owner.metadata.visualBaseScale = risScale;

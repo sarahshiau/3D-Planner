@@ -740,7 +740,7 @@ export function formatSiteCoordinate(
   return '—';
 }
 
-export function stationGpsLocations(row: unknown, anchor: GpsAnchor | null, localize: UiText = sourceText): { station: string; antennas: string[] } {
+export function stationGpsLocations(row: unknown, anchor: GpsAnchor | null, localize: UiText = sourceText): { station: string; antennas: string[]; antennaIds: number[] } {
   const station = formatSiteCoordinate(row, 'gps', anchor, false, localize);
   const antenna = asRecord(row)?.['antenna'];
   const mounted = Array.isArray(antenna) ? antenna : antenna ? [antenna] : [];
@@ -751,5 +751,9 @@ export function stationGpsLocations(row: unknown, anchor: GpsAnchor | null, loca
     const location = formatSiteCoordinate(item, 'gps', anchor, false, localize);
     return location === '—' ? station : location;
   });
-  return { station, antennas };
+  const antennaIds = mounted.map((item, index) => {
+    const data = asRecord(item);
+    return finite(data?.['id'] ?? data?.['ID']) ?? index + 1;
+  });
+  return { station, antennas, antennaIds };
 }

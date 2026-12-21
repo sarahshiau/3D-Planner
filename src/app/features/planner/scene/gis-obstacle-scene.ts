@@ -1368,13 +1368,13 @@ export class GisObstacleScene {
     patch: Record<string, unknown>,
     apiName: string,
   ): void {
-    if (fieldFootprint.length < 3) return;
+    if (fieldFootprint.length < 3) throw new Error('無法重建建物外框 ' + apiName);
 
     const startHeight = Number(patch['startHeight'] ?? 0);
     const height = Math.max(0.1, Number(patch['height'] ?? 1));
     const sceneVerts = this.resolveFootprintSceneVertices(fieldFootprint);
 
-    if (sceneVerts.length < 3) return;
+    if (sceneVerts.length < 3) throw new Error('無法重建建物外框 ' + apiName);
 
     const mesh = this.createPolygonBuilding(
       `building_history_${apiName || Date.now()}`,
@@ -1382,7 +1382,7 @@ export class GisObstacleScene {
       height,
       startHeight,
     );
-    if (!mesh) return;
+    if (!mesh) throw new Error('無法重建建物外框 ' + apiName);
 
     const sceneFootprint = (mesh.metadata?.footprintVertices ?? []).map((v: any) => ({
       x: this.roundFootprintCoord(Number(v?.x)),

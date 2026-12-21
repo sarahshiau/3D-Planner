@@ -1,3 +1,4 @@
+import { buildStoreTaskAntennaInBsFromRow } from '../../../builders/bs-legacy-serializer';
 import type { CandidateBsFieldRow, ExistingBsFieldRow } from '../../../models/field-domain.model';
 import {
   buildExistingBsSettingsPatch,
@@ -15,6 +16,7 @@ type Installation = 'custom' | 'ceiling' | 'wall';
 const installationNames = { custom: 'Customized', ceiling: 'Ceiling', wall: 'Hanging' };
 
 export interface AntennaSettingsConfirmPayload {
+  antennaNo?: number;
   rowId: string;
   installation: Installation;
   theta: number;
@@ -45,30 +47,74 @@ export function applyExistingBsSettings(
   field.updateExistingBs(change.rowId, buildExistingBsSettingsPatch(change, row));
 }
 
+// In legacy rows id was the catalog model. Public payloads carry a separate
+// antenna id, scoped to the transmitter. Never renumber a restored antenna.
+function stationAntennas(row: ExistingBsFieldRow) {
+  const saved = row.restoredAntennas ?? row.restoredAp?.['antenna'];
+  const entries: Record<string, unknown>[] =
+    Array.isArray(saved) && saved.length ? saved : [buildStoreTaskAntennaInBsFromRow(row)];
+  return entries.map((entry, index) => ({
+    ...entry,
+    id: Number(entry['modelId'] == null ? index + 1 : (entry['id'] ?? index + 1)),
+    modelId: Number(entry['modelId'] ?? entry['id'] ?? row.antennaId),
+  }));
+}
+
+export function antennaChoices(row: ExistingBsFieldRow) {
+  return stationAntennas(row).map((entry: Record<string, unknown>) => {
+    const angle = entry['angle'] as Record<string, unknown> | undefined;
+    const position = entry['position'] as Record<string, unknown> | undefined;
+    return {
+      number: Number(entry['id']),
+      installation: String(entry['installation'] ?? position?.['installation'] ?? 'Customized'),
+      antennaGain: Number(entry['gain'] ?? 0),
+      antennaTheta: Number(angle?.['thetaDeg'] ?? angle?.['theta'] ?? 0),
+      antennaPhi: Number(angle?.['phiDeg'] ?? angle?.['phi'] ?? 0),
+      antennaAngleMode: angle?.['fixed'] ? ('custom' as const) : ('system' as const),
+    };
+  });
+}
+
 export function applyFieldAntennaSettings(
   field: FieldDomainStoreService,
   change: AntennaSettingsConfirmPayload,
 ): void {
   const row = field.snapshot.existingBs.find((item) => item.id === change.rowId);
-  field.updateExistingBs(change.rowId, {
-    placementConfig: {
-      installation:
-        installationNames[change.installation] ?? row?.placementConfig?.installation ?? 'Customized',
-      angle: {
-        theta: Number(change.theta),
-        phi: Number(change.phi),
-        fixed: row?.placementConfig?.angle?.fixed ?? false,
-      },
-    },
-    antennaRuntime: {
-      ...(row?.antennaRuntime ?? {
+  if (!row) return;
+  const items = stationAntennas(row);
+  const id = change.antennaNo ?? items[0].id;
+  const index = items.findIndex((item) => item.id === id);
+  const installation = installationNames[change.installation];
+  const angle = {
+    theta: Number(change.theta),
+    phi: Number(change.phi),
+    fixed: change.angleMode === 'custom',
+  };
+  const gain = Number(change.gain);
+  const antenna = {
+    ...(index >= 0 ? items[index] : buildStoreTaskAntennaInBsFromRow(row)),
+    id,
+    modelId: (items[index] ?? items[0]).modelId,
+    installation,
+    angle,
+    gain,
+  };
+  if (index >= 0) items[index] = antenna;
+  else items.push(antenna);
+  field.updateExistingBs(row.id, {
+    restoredAntennas: items,
+    ...(row.restoredAp && { restoredAp: { ...row.restoredAp, antenna: items } }),
+    ...(index === 0 && {
+      placementConfig: { installation, angle },
+      antennaRuntime: {
         selectedFrequency: null,
         selectedFrequencyId: null,
         selectedPortId: null,
         selectedPortName: '',
-      }),
-      selectedPortGain: Number(change.gain),
-    },
+        ...row.antennaRuntime,
+        selectedPortGain: gain,
+      },
+    }),
   });
 }
 
@@ -106,6 +152,16 @@ export function applySceneRisSettings(
   field.updateCandidateRis(change.rowId, {
     ...risConfiguration(change),
     installation: installation ?? candidate.installation ?? 'Hanging',
+    insHorizontal:
+      change.installation === 'custom'
+        ? change.installHorizontalAngle
+        : (candidate.angle ?? candidate.insHorizontal ?? 0),
+    insVertical:
+      change.installation === 'ceiling'
+        ? 90
+        : change.installation === 'wall'
+          ? 0
+          : change.installVerticalAngle,
   });
 }
 
@@ -132,54 +188,33 @@ export function applyZonePathLossSettings(
   for (const { rowId, pathLossModelId } of changes) field.updateZone(rowId, { pathLossModelId });
 }
 
-type AntennaDraft = Pick<AntennaSettingsConfirmPayload, 'installation' | 'angleMode' | 'gain'>;
-
 export class SceneAntennaSettings {
-  private readonly drafts = new Map<string, { nextNo: number; entries: Record<number, AntennaDraft> }>();
-
   constructor(private readonly field: FieldDomainStoreService) {}
 
-  read(row: ExistingBsFieldRow | CandidateBsFieldRow, antennaNo: number) {
-    const number = Number.isFinite(antennaNo) && antennaNo > 0 ? Math.floor(antennaNo) : 1;
-    const draft = this.drafts.get(row.id)?.entries[number];
-    return {
-      number,
-      row: draft
-        ? {
-            ...row,
-            antennaInstallation: draft.installation,
-            antennaGain: draft.gain,
-            antennaAngleMode: draft.angleMode,
-          }
-        : row,
-      variant: this.field.snapshot.candidateBs.some((item) => item.id === row.id)
-        ? ('placeable' as const)
-        : ('full' as const),
-    };
+  read(row: ExistingBsFieldRow | CandidateBsFieldRow, antennaNo = 0) {
+    if (row.category === 'candidateBs') return { number: 1, row, variant: 'placeable' as const };
+    const choices = antennaChoices(row);
+    const number = antennaNo || choices[0].number;
+    const selected = choices.find((item) => item.number === number);
+    return { number, row: { ...row, ...selected, addingAntenna: !selected }, variant: 'full' as const };
   }
 
   reserveNumber(rowId: string): number {
-    const state = this.drafts.get(rowId) ?? { nextNo: 1, entries: {} };
-    state.nextNo++;
-    this.drafts.set(rowId, state);
-    return state.nextNo;
+    const row = this.field.snapshot.existingBs.find((item) => item.id === rowId);
+    const ids = new Set(row ? stationAntennas(row).map((item) => item.id) : []);
+    let next = Math.max(0, ...ids) + 1;
+    if (next > 2147483647) {
+      next = 1;
+      while (ids.has(next)) next++;
+    }
+    return next;
   }
 
   apply(change: AntennaSettingsConfirmPayload, antennaNo: number): void {
     if (this.field.snapshot.candidateBs.some((row) => row.id === change.rowId)) {
-      this.field.updateCandidateBs(change.rowId, {
-        installation: installationNames[change.installation] ?? 'Customized',
-      });
+      this.field.updateCandidateBs(change.rowId, { installation: installationNames[change.installation] });
       return;
     }
-    const state = this.drafts.get(change.rowId) ?? { nextNo: 1, entries: {} as Record<number, AntennaDraft> };
-    state.entries[antennaNo] = {
-      installation:
-        change.installation === 'ceiling' || change.installation === 'wall' ? change.installation : 'custom',
-      angleMode: change.angleMode === 'custom' ? 'custom' : 'system',
-      gain: Number(change.gain) || 0,
-    };
-    if (antennaNo > state.nextNo) state.nextNo = antennaNo;
-    this.drafts.set(change.rowId, state);
+    applyFieldAntennaSettings(this.field, { ...change, antennaNo: change.antennaNo ?? antennaNo });
   }
 }

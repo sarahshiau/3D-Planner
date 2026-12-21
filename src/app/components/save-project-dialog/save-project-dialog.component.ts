@@ -4,7 +4,6 @@ import { NgIf } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 
 export type SaveProjectDialogData = {
@@ -21,7 +20,7 @@ export type SaveProjectDialogResult = {
   selector: 'app-save-project-dialog',
   standalone: true,
   host: { class: 'planner-dialog-host' },
-  imports: [TranslateModule, PlannerDialogFrameComponent, NgIf, FormsModule, MatIconModule],
+  imports: [TranslateModule, PlannerDialogFrameComponent, NgIf, FormsModule],
   templateUrl: './save-project-dialog.component.html',
   styleUrls: ['./save-project-dialog.component.scss'],
 })

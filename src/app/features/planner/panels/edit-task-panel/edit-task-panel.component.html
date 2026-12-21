@@ -348,7 +348,7 @@
                   <input
                     type="number"
                     [(ngModel)]="tddConfig.centerFreqMHz"
-                    (ngModelChange)="onPlanningFieldChanged()" />
+                    (ngModelChange)="refreshCarrier('tdd'); onPlanningFieldChanged()" />
                   <span class="suffix">MHz</span>
                 </div>
               </div>
@@ -362,7 +362,7 @@
                     <input
                       type="number"
                       [(ngModel)]="fddConfig.ulCenterFreqMHz"
-                      (ngModelChange)="onPlanningFieldChanged()" />
+                      (ngModelChange)="refreshCarrier('ul'); onPlanningFieldChanged()" />
                     <span class="suffix">MHz</span>
                   </div>
                 </div>
@@ -374,7 +374,7 @@
                     <input
                       type="number"
                       [(ngModel)]="fddConfig.dlCenterFreqMHz"
-                      (ngModelChange)="onPlanningFieldChanged()" />
+                      (ngModelChange)="refreshCarrier('dl'); onPlanningFieldChanged()" />
                     <span class="suffix">MHz</span>
                   </div>
                 </div>
@@ -401,8 +401,8 @@
                   <select
                     class="field-select"
                     [(ngModel)]="tddConfig.scsKHz"
-                    (ngModelChange)="onScsChange($event); onPlanningFieldChanged()">
-                    <option *ngFor="let n of scsKHzOptions" [value]="n">{{ n }}</option>
+                    (ngModelChange)="refreshCarrier('tdd'); onPlanningFieldChanged()">
+                    <option *ngFor="let n of scsKHzOptions" [ngValue]="n">{{ n }}</option>
                   </select>
                 </div>
               </div>
@@ -411,7 +411,7 @@
                 <div class="cfg-control">
                   <div class="select-group">
                     <select class="field-select" [(ngModel)]="tddConfig.bandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
-                      <option *ngFor="let n of bandwidthMHzOptionsFiltered" [value]="n">{{ n }}</option>
+                      <option *ngFor="let n of bandwidthMHzOptionsFiltered" [ngValue]="n">{{ n }}</option>
                     </select>
                     <span class="unit">MHz</span>
                   </div>
@@ -427,8 +427,8 @@
                     <select
                       class="field-select"
                       [(ngModel)]="fddConfig.ulScsKHz"
-                      (ngModelChange)="onUlScsChange($event); onPlanningFieldChanged()">
-                      <option *ngFor="let n of scsKHzOptions" [value]="n">{{ n }}</option>
+                      (ngModelChange)="refreshCarrier('ul'); onPlanningFieldChanged()">
+                      <option *ngFor="let n of ulScsKHzOptions" [ngValue]="n">{{ n }}</option>
                     </select>
                     <span class="unit">kHz</span>
                   </div>
@@ -438,7 +438,7 @@
                 <span class="cfg-label">{{ '上行頻寬(MHz)' | translate }}</span>
                 <div class="cfg-control">
                   <select class="field-select" [(ngModel)]="fddConfig.ulBandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
-                    <option *ngFor="let n of ulBandwidthMHzOptionsFiltered" [value]="n">{{ n }}</option>
+                    <option *ngFor="let n of ulBandwidthMHzOptionsFiltered" [ngValue]="n">{{ n }}</option>
                   </select>
                 </div>
               </div>
@@ -449,8 +449,8 @@
                     <select
                       class="field-select"
                       [(ngModel)]="fddConfig.dlScsKHz"
-                      (ngModelChange)="onDlScsChange($event); onPlanningFieldChanged()">
-                      <option *ngFor="let n of scsKHzOptions" [value]="n">{{ n }}</option>
+                      (ngModelChange)="refreshCarrier('dl'); onPlanningFieldChanged()">
+                      <option *ngFor="let n of dlScsKHzOptions" [ngValue]="n">{{ n }}</option>
                     </select>
                     <span class="unit">kHz</span>
                   </div>
@@ -460,7 +460,7 @@
                 <span class="cfg-label">{{ '下行頻寬(MHz)' | translate }}</span>
                 <div class="cfg-control">
                   <select class="field-select" [(ngModel)]="fddConfig.dlBandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
-                    <option *ngFor="let n of dlBandwidthMHzOptionsFiltered" [value]="n">{{ n }}</option>
+                    <option *ngFor="let n of dlBandwidthMHzOptionsFiltered" [ngValue]="n">{{ n }}</option>
                   </select>
                 </div>
               </div>

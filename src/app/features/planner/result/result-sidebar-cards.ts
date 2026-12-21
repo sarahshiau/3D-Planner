@@ -189,7 +189,20 @@ interface RadioDirection {
 
 interface RadioDuplex {
   tddParam?: { dl?: RadioDirection; ul?: RadioDirection };
-  fddParam?: unknown;
+  fddParam?: { dl?: RadioDirection; ul?: RadioDirection };
+}
+
+interface RadioParams {
+  duplex?: RadioDuplex;
+  txPower?: unknown;
+  dlFrequency?: unknown;
+  ulFrequency?: unknown;
+  scs?: unknown;
+  bandwidth?: unknown;
+  dlMcsTable?: unknown;
+  ulMcsTable?: unknown;
+  dlMimo?: unknown;
+  ulMimo?: unknown;
 }
 
 interface ResultBsInputRow {
@@ -197,16 +210,17 @@ interface ResultBsInputRow {
   ID?: unknown;
   txPower?: unknown;
   power?: unknown;
-  params?: { duplex?: RadioDuplex; txPower?: unknown };
+  params?: RadioParams;
 }
 
 interface ResultBsCardData {
   localize?: UiText;
   protocol: ResultProtocolKey;
-  input: { bsSetting?: { duplex?: RadioDuplex }; txPower?: unknown } | null;
+  input: { bsSetting?: RadioParams; txPower?: unknown } | null;
   inputRows: readonly ResultBsInputRow[];
   location(): string;
   antennaLocations?: string[];
+  antennaIds?: number[];
 }
 
 export function asFiniteNumber(value: unknown): number | null {
@@ -409,66 +423,30 @@ function resolveRisElementSizeText(row: any): string {
   return '—';
 }
 
-function resolveBsRadioSource(row: any, data: ResultBsCardData): RadioDuplex | null {
-  const fromRow = row?.params?.duplex;
-  if (fromRow && (fromRow.tddParam || fromRow.fddParam)) {
-    return fromRow;
-  }
+function resolveBsRadio(row: ResultBsInputRow, data: ResultBsCardData) {
   const id = resolveBsId(row);
-  if (id != null) {
-    const inputBs = findInputDefaultBsById(id, data.inputRows);
-    const fromInput = inputBs?.params?.duplex;
-    if (fromInput && (fromInput.tddParam || fromInput.fddParam)) {
-      return fromInput;
+  const input = id == null ? null : findInputDefaultBsById(id, data.inputRows);
+
+  function direction(key: 'dl' | 'ul') {
+    const radio: RadioDirection = {};
+    // A chosen station can carry flat fields, whereas saved input uses duplex.
+    for (const params of [row.params, input?.params, data.input?.bsSetting]) {
+      if (!params) continue;
+      const nested = (params.duplex?.tddParam ?? params.duplex?.fddParam)?.[key];
+      radio.frequency ??= nested?.frequency ?? params[`${key}Frequency`];
+      radio.scs ??= nested?.scs ?? params.scs;
+      radio.bandwidth ??= nested?.bandwidth ?? params.bandwidth;
+      radio.mcsTable ??= nested?.mcsTable ?? params[`${key}McsTable`];
+      radio.mimo ??= nested?.mimo ?? params[`${key}Mimo`];
     }
+    return radio;
   }
-  return data.input?.bsSetting?.duplex ?? null;
+  return { dl: direction('dl'), ul: direction('ul') };
 }
 
-function resolveBsTddDl(row: any, data: ResultBsCardData): RadioDirection | undefined {
-  return resolveBsRadioSource(row, data)?.tddParam?.dl;
-}
-
-function resolveBsTddUl(row: any, data: ResultBsCardData): RadioDirection | undefined {
-  return resolveBsRadioSource(row, data)?.tddParam?.ul;
-}
-
-function resolveBsCenterFrequency(row: any, data: ResultBsCardData): string {
-  const dl = resolveBsTddDl(row, data);
-  const ul = resolveBsTddUl(row, data);
-  const freq = dl?.frequency ?? ul?.frequency;
-  const n = asFiniteNumber(freq);
-  if (n !== null) return `${n} MHz`;
-  if (typeof freq === 'string' && freq.trim() !== '') return `${freq.trim()} MHz`;
-  return '—';
-}
-
-function resolveBsScs(row: any, data: ResultBsCardData): string {
-  const dl = resolveBsTddDl(row, data);
-  const ul = resolveBsTddUl(row, data);
-  const v = dl?.scs ?? ul?.scs;
-  if (v === null || v === undefined || v === '') return '—';
-  const n = asFiniteNumber(v);
-  if (n !== null) return `${n} KHz`;
-  return `${String(v).trim()} KHz`;
-}
-
-function resolveBsBandwidth(row: any, data: ResultBsCardData): string {
-  const dl = resolveBsTddDl(row, data);
-  const ul = resolveBsTddUl(row, data);
-  const v = dl?.bandwidth ?? ul?.bandwidth;
-  if (v === null || v === undefined || v === '') return '—';
-  const n = asFiniteNumber(v);
-  if (n !== null) return `${n} MHz`;
-  return `${String(v).trim()} MHz`;
-}
-
-function resolveBsUlMcs(row: any, data: ResultBsCardData): string {
-  return safeText(resolveBsTddUl(row, data)?.mcsTable, '—');
-}
-
-function resolveBsDlMcs(row: any, data: ResultBsCardData): string {
-  return safeText(resolveBsTddDl(row, data)?.mcsTable, '—');
+function radioValue(value: unknown, unit: string): string {
+  const text = safeText(value);
+  return text === '—' ? text : `${text} ${unit}`;
 }
 
 function resolveBsTxPower(row: any, data: ResultBsCardData): unknown {
@@ -502,9 +480,11 @@ export function buildBsObjectRowVm(
   const isWifi = row?.protocol === 'Wi-Fi' || row?.params?.wifiProtocol != null || data.protocol === 'Wi-Fi';
   const localize = data.localize ?? sourceText;
   const locations = [
-    { label: '基站位置', value: data.location() },
+    ...(row.installKind === 'das' ? [] : [{ label: '基站位置', value: data.location() }]),
     ...(data.antennaLocations ?? []).map((value, index) => ({
-      label: localize('天線 {{id}} 位置', { id: index + 1 }),
+      label: localize('天線 {{id}} 位置', {
+        id: data.antennaIds?.[index] ?? row.antenna?.[index]?.id ?? index + 1,
+      }),
       value,
     })),
   ];
@@ -551,6 +531,7 @@ export function buildBsObjectRowVm(
     };
   }
 
+  const { dl, ul } = resolveBsRadio(row, data);
   return {
     id: idNum,
     rowId:
@@ -570,13 +551,13 @@ export function buildBsObjectRowVm(
     items: [
       ...locations,
       { label: L.power, value: formatWithUnit(resolveBsTxPower(row, data), 'dBm') },
-      { label: L.centerFrequency, value: resolveBsCenterFrequency(row, data) },
-      { label: L.scs, value: resolveBsScs(row, data) },
-      { label: L.bandwidth, value: resolveBsBandwidth(row, data) },
-      { label: L.ulMcs, value: resolveBsUlMcs(row, data) },
-      { label: L.dlMcs, value: resolveBsDlMcs(row, data) },
-      { label: L.ulMimo, value: formatBsMimoLayer(resolveBsTddUl(row, data)?.mimo) },
-      { label: L.dlMimo, value: formatBsMimoLayer(resolveBsTddDl(row, data)?.mimo) },
+      { label: L.centerFrequency, value: radioValue(dl.frequency ?? ul.frequency, 'MHz') },
+      { label: L.scs, value: radioValue(dl.scs ?? ul.scs, 'KHz') },
+      { label: L.bandwidth, value: radioValue(dl.bandwidth ?? ul.bandwidth, 'MHz') },
+      { label: L.ulMcs, value: safeText(ul.mcsTable) },
+      { label: L.dlMcs, value: safeText(dl.mcsTable) },
+      { label: L.ulMimo, value: formatBsMimoLayer(ul.mimo) },
+      { label: L.dlMimo, value: formatBsMimoLayer(dl.mimo) },
     ],
   };
 }

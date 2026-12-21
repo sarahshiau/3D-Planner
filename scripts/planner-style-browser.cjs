@@ -1,9 +1,57 @@
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { browserFixture, startEditorServer, stopEditorServer } = require('./verify-gis-task-workflow-browser.cjs');
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+// Material can leave its opening class in place after the transition has ended.
+async function waitForDialog(card) {
+  await card.waitFor();
+  await card.page().waitForFunction(el => {
+    if (!el.offsetWidth || Math.abs(el.getBoundingClientRect().width - el.offsetWidth) > 0.5) return false;
+    for (let node = el; node; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) < 0.999) return false;
+      if (node.getAnimations().some(a => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity)) return false;
+    }
+    return true;
+  }, await card.elementHandle());
+}
+
+// Check the initial layout before focus, click or screenshot can scroll a clipped button into view.
+async function checkDialogActions(card, footerSelector, name) {
+  const layout = await card.evaluate((el, selector) => {
+    const footer = el.querySelector(selector);
+    const style = getComputedStyle(footer);
+    const bounds = footer.getBoundingClientRect();
+    const buttons = [...footer.querySelectorAll('button')];
+    const rects = buttons.map(b => b.getBoundingClientRect());
+    const panel = el.closest('.cdk-overlay-pane, .modal-overlay')?.getBoundingClientRect();
+    const inside = (r, box) => r.left >= box.left - 1 && r.top >= box.top - 1 &&
+      r.right <= box.right + 1 && r.bottom <= box.bottom + 1;
+    const box = el.getBoundingClientRect();
+    const actions = [...buttons, ...el.querySelectorAll('.close-btn, .dt-close-btn')];
+    const clipped = actions.filter(b => {
+      const r = b.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !r.width || !r.height || !inside(r, box) || (!b.disabled && !b.contains(hit));
+    });
+    return {
+      display: style.display, justify: style.justifyContent,
+      visible: inside(box, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }) && (!panel || inside(box, panel)),
+      clipped: clipped.map(b => b.getAttribute('aria-label') || b.textContent.trim()),
+      inFooter: rects.every(r => inside(r, bounds)),
+      rightGap: bounds.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) - rects.at(-1)?.right,
+      gaps: rects.slice(1).map((r, i) => r.left - rects[i].right),
+    };
+  }, footerSelector);
+  const message = name + ' at ' + card.page().viewportSize().width + 'px ' + JSON.stringify(layout);
+  assert.equal(layout.display, 'flex', message);
+  assert.match(layout.justify, /^(flex|flow)-end$/, message);
+  assert.ok(layout.visible && layout.inFooter && !layout.clipped.length, message);
+  assert.ok(Math.abs(layout.rightGap) <= 1 && layout.gaps.every(gap => Math.abs(gap - 10) <= 1), message);
+}
 
 async function openCatalog(page, origin, label, kind) {
   await page.goto(origin + '/project/new');
@@ -36,7 +84,7 @@ async function atBothWidths(check, { scene = false, ...options } = {}) {
         try {
           await fixture.page.setViewportSize(viewport);
           results.push(await check(fixture, origin, viewport));
-          require('node:assert/strict').deepEqual(fixture.errors, []);
+          assert.deepEqual(fixture.errors, []);
         } finally {
           await fixture.page.close();
         }
@@ -76,4 +124,4 @@ async function openGlb(page) {
   await page.locator('app-glbmap .loading-overlay').waitFor({ state: 'hidden' });
 }
 
-module.exports = { atBothWidths, button, openCatalog, capture, gisHistory, openGis, openGlb };
+module.exports = { atBothWidths, button, waitForDialog, checkDialogActions, openCatalog, capture, gisHistory, openGis, openGlb };

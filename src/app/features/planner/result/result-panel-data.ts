@@ -1,3 +1,4 @@
+import { installTitle, stationInstalls } from './station-installs';
 import { computed, type Signal } from '@angular/core';
 import { sourceText, type UiText } from '../../../utils/ui-text';
 import {
@@ -214,7 +215,21 @@ export class ResultPanelData {
         out?.chosenApList?.plannedAp ?? out?.chosenApList?.candidateAp ?? out?.chosenBsList?.candidateBs ?? []
       );
     }
-    return out?.chosenBsList?.plannedBs ?? out?.chosenBsList?.candidateBs ?? [];
+    const rows = this.source.fieldDomainState()?.candidateBs ?? [];
+    return stationInstalls(out?.chosenBsList).map((install) => {
+      const { station, stationId, antennas, kind } = install;
+      const candidateId = antennas[0]?.candidateId ?? station.candidateId;
+      const candidate = rows.find((row) => (row.candidateId ?? row.seq) === candidateId);
+      return {
+        ...station,
+        id: stationId,
+        seq: stationId,
+        rowId: candidate?.id ?? (candidateId == null ? undefined : 'candidate-' + candidateId),
+        installKind: kind,
+        antenna: antennas,
+        title: installTitle(install, this.localize),
+      };
+    });
   });
 
   readonly objectInputDefaultRis = computed<any[]>(() => {
@@ -287,8 +302,7 @@ export class ResultPanelData {
 
   private formatPct(value: number | null | undefined): string {
     if (value == null || !Number.isFinite(value)) return '—';
-    const pct = value <= 1 ? value * 100 : value;
-    return `${pct.toFixed(2)}%`;
+    return `${value.toFixed(2)}%`;
   }
 
   private formatDb(value: number | null | undefined, unit: string): string {
@@ -910,6 +924,7 @@ export class ResultPanelData {
       inputRows: this.objectInputBsByProtocol(),
       location: () => locations.station,
       antennaLocations: locations.antennas,
+      antennaIds: locations.antennaIds,
       localize: this.localize,
     });
   }
@@ -971,7 +986,9 @@ export class ResultPanelData {
         .sort((a, b) => a.id - b.id);
     }
 
-    const picks = this.selection().suggestedInstalls.filter((pick) => pick.kind === 'bs');
+    const picks = this.selection().suggestedInstalls.filter(
+      (pick) => pick.kind === 'bs' || (pick.kind === 'das' && this.selection().protocol === '5G'),
+    );
     if (!picks.length) return [];
     const pickById = new Map(picks.map((pick) => [pick.fieldRowId, pick]));
     const storeRows = this.source.fieldDomainState()?.candidateBs ?? [];
@@ -979,11 +996,19 @@ export class ResultPanelData {
       .filter((row) => pickById.has(row.id))
       .map((row) => {
         const pick = pickById.get(row.id)!;
+        const isAddition = pick.kind === 'das';
+        const antenna = pick.antennaId == null ? [] : [{ id: pick.antennaId, position: row }];
         return this.buildBsObjectRowVm(
           {
             ...row,
             seq: pick.seq,
-            title: this.localize('建議基站 {{id}}', { id: pick.seq }),
+            rowId: row.id,
+            installKind: pick.kind,
+            antenna,
+            title:
+              isAddition && pick.antennaId != null
+                ? this.localize('基站 {{id}} 加裝天線 {{antenna}}', { id: pick.seq, antenna: pick.antennaId })
+                : (pick.title ?? this.localize('建議基站 {{id}}', { id: pick.seq })),
             txPower: pick.txPowerDbm,
           },
           'candidate',
@@ -1203,7 +1228,7 @@ export class ResultPanelData {
 
     return [
       {
-        title: '場域平均',
+        title: this.localize('場域平均（全格點）'),
         accent: false,
         items: this.buildFieldAnalysisFiveItems({
           c,
@@ -1257,7 +1282,7 @@ export class ResultPanelData {
 
   private normalizePct(v: number | null | undefined): number | null {
     if (v == null || !Number.isFinite(v)) return null;
-    return v <= 1 ? v * 100 : v;
+    return v;
   }
 
   private isForbiddenBsAnalysisCardTitle(text: string): boolean {

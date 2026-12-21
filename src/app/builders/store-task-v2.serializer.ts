@@ -12,7 +12,8 @@ import {
 } from '../utils/default-path-loss-model.util';
 import { normalizePublicSolverConfig } from '../utils/solver-config.util';
 import { validateComputeRegionShapes } from '../utils/regional-division-shape.util';
-import { prepareComputeMap, readTaskSlices, validateTaskEntityIds } from '../utils/task-input-compatibility';
+import { getNrBandFormOptions, normalizeFiveGFieldBand, nrFrequencyRange, planningWidths } from '../utils/radio-band-options.util';
+import { TaskInputError, prepareComputeMap, readTaskSlices, validateTaskEntityIds } from '../utils/task-input-compatibility';
 import type {
   SimulationRequestOptions,
   StoreTaskAction,
@@ -339,9 +340,45 @@ function buildMapSection(
   });
 }
 
+export function validateNrCarriers(src: Record<string, unknown>, planning: boolean): void {
+  function check(params: Record<string, unknown>, label: string, candidate: boolean) {
+    const duplex = asRecord(params['duplex']);
+    const fdd = duplex['isFdd'] === true;
+    const band = normalizeFiveGFieldBand(String(params['band']));
+    if (!candidate && (params['band'] !== band || (band === 'n1') !== fdd || duplex['isTdd'] !== !fdd)) {
+      throw new TaskInputError(label + '請檢查頻段與雙工模式，n1 使用 FDD，其餘頻段使用 TDD');
+    }
+    const active = asRecord(duplex[fdd ? 'fddParam' : 'tddParam']);
+    for (const direction of ['dl', 'ul']) {
+      const carrier = asRecord(active[direction]);
+      const freq = Number(carrier['frequency']);
+      const scs = Number(carrier['scs']);
+      const width = Number(carrier['bandwidth']);
+      const prefix = label + (direction === 'dl' ? '下行' : '上行');
+      const [low, high] = nrFrequencyRange(band, direction === 'ul');
+      if (!candidate && !(freq >= low && freq <= high)) {
+        throw new TaskInputError(prefix + '中心頻率須介於 ' + low + '–' + high + ' MHz');
+      }
+      if (candidate && !Object.keys(planningWidths(freq)).length) {
+        throw new TaskInputError(prefix + '中心頻率須介於 410–7125 或 24250–71000 MHz');
+      }
+      const allowed = candidate ? planningWidths(freq)[scs] : getNrBandFormOptions(band, scs).bandwidths.map(o => o.value);
+      if (!allowed?.includes(width)) throw new TaskInputError(prefix + '子載波間距與頻寬不符合頻段設定');
+    }
+  }
+  const sites = asRecord(src['bsList'])['defaultBs'];
+  if (Array.isArray(sites)) for (const site of sites) {
+    const params = asRecord(site.params);
+    if (params['duplex'] || params['band']) check(params, '基站 ' + site.id + ' ', false);
+  }
+  const setting = asRecord(asRecord(asRecord(src['algorithm'])['bs'])['setting']);
+  if (planning && setting['duplex']) check(setting, '候選基站', true);
+}
+
 export function validateTaskComputeInput(payload: unknown, planning: boolean): void {
   const src = asRecord(payload);
   validateTaskEntityIds(src, planning);
+  validateNrCarriers(src, planning);
   validateComputeRegionShapes(src);
   prepareComputeMap(buildMapSection(src, ''));
   readTaskSlices(src['slice'], true);

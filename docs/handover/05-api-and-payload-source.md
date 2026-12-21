@@ -14,7 +14,7 @@
 |-----|----------------|--------|---------|-------------|---------------|----------------|----------------|--------------|
 | 1 | `/api/storeTask` | POST | 儲存任務（模擬前置） | `task-api.service.ts` | `postStoreTask(payload)` | `BaseTaskPayloadBuilder.build()` → `demoPayload` | 解析 `taskid` 供後續使用 | Content-Type: text/plain；body = JSON.stringify |
 | 2 | `/api/simulation` | POST | 觸發模擬計算 | `simulation-api.service.ts` | `postSimulation(payload)` | 同 storeTask 的 `demoPayload` | 確認模擬啟動，進入 progress 輪詢 | Content-Type: text/plain |
-| 3 | `/api/progress/:taskId/:sessionId` | GET | 輪詢模擬進度 | `EditScene.component.ts` | `pollSimulationProgress()` | path params（taskId, sessionId） | progress === 1 時繼續；否則等待 | inline `this.http.get`；最多 40 次，每次 3 s，逾時 10 s |
+| 3 | `/api/progress/:taskId/:sessionId` | GET | 查詢規劃與模擬進度 | `gis-task-workflow.service.ts` | `GisTaskWorkflow.poll()` | taskId、sessionId | 所需引擎均完成才取結果 | 間隔 3 秒，單次最多 10 秒，總計最多 60 分鐘 |
 | 4 | `/api/completeCalcResult/:taskId/:sessionId` | GET | 取得完整計算結果 | `result-api.service.ts` | `getCompleteCalcResult()` | path params（taskId, sessionId） | `ResultDataService.setResultData()` | 回應體可能數 MB；欄位名稱為後端合約 |
 | 5 | `/api/history/:userId/:session` | GET | 取得歷史任務列表 | `new-project.component.ts` | `loadHistoryProjects()` | `auth.id` + `auth.session`（path params） | 顯示歷史記錄下拉 | **⚠ Need Verification**：inline HTTP call，未封裝成 service |
 | 6 | `/api/getAntenna/:session` | GET | 取得天線列表 | `antenna.service.ts` | `getAntennas()` / `getAntennasAsDto()` | session（path param） | 天線選擇 UI；存入 Signal | — |
@@ -45,7 +45,6 @@
 | 31 | `/api/auth/logout` | POST | 登出 | `logout-api.service.ts` | `logout()` | 無 body | 不使用（錯誤被吞） | **⚠ Stub 實作**；失敗時返回 `{ ok: false, stub: true }`；session token 仍有效 |
 | 32 | `https://nominatim.openstreetmap.org/search` | GET | 地名 / 地址搜尋 | `map-picker.component.ts` | `onSearchSubmit()` | `?format=json&limit=6&addressdetails=1&q=:query`（URL encoded） | lat/lon → 地圖中心定位 | 外部服務；使用 `fetch()`（非 HttpClient）；無 API Key；Rate limit: 1 req/s |
 | 33 | `https://overpass-api.de/api/interpreter`（+ 2 備援） | POST | 取得 OSM 建物邊界資料 | `map-generator.service.ts` | `getOSMData()` | `data=:overpassQL`（application/x-www-form-urlencoded） | 轉為 BabylonJS Mesh | 外部服務；3 站點輪詢；bbox > 0.02 度易 504 |
-| E1 | `/api/progress/:taskId/:sessionId` | GET | 模擬進度（EditScene 直呼） | `EditScene.component.ts` L17487 | `pollSimulationProgress()` | taskId + sessionId（URL encode） | p === 1 → 'completed'；malformed → 'fallback_result' | inline `this.http.get`；10 s timeout per request |
 
 ---
 
@@ -94,23 +93,11 @@
 #### progress（輪詢）
 
 - **Endpoint:** `GET /api/progress/:taskId/:sessionId`
-- **Method:** `EditScene.component.ts` `pollSimulationProgress(taskId, sessionId)` L17480（private，未封裝成 service）
-- **Trigger:** simulation API 回應後立即開始輪詢
-- **Request Parameters:** taskId + sessionId（path params，URL encoded）
-- **Request Body:** 無
-- **Response Shape:** JSON `{ percent?: number, progress?: number, status?: string }`（透過 `extractProgressValue()` 正規化）
-- **Response Usage:**
-  - `extractProgressValue(res) === 1` → 返回 `'completed'`，繼續取 completeCalcResult
-  - malformed response → 返回 `'fallback_result'`（仍繼續取 completeCalcResult）
-  - TimeoutError（10 s）→ 繼續下一次嘗試
-  - 其他錯誤 → 拋出，中止流程
-- **Polling Config:** 最多 40 次、每次間隔 3000 ms、每次請求 timeout 10000 ms
-- **Related State / Service:** 直接使用 `this.http`（inject 至 EditScene）
-- **Error Handling:** try/catch per attempt；TimeoutError 繼續；malformed response 轉 fallback_result；exhausted（40 次後）拋出 `'Simulation progress polling timeout'`
-- **Risk / Need Verification:**
-  - **⚠ 未封裝成 service**，bypasses 所有 service 層
-  - 超時後無使用者提示（僅 console.error）
-  - fallback_result 行為需確認是否符合後端預期
+
+1. `/calculate` 或 `/simulation` 回傳運算編號後，`GisTaskWorkflow.poll()` 立即透過 `ResultApiService.getProgress()` 查詢該任務。網址帶入 `taskId` 和 `sessionId`，無請求本文。
+2. 每次查詢結束後若仍在運算，等 3 秒再查，沒有次數限制。從首次查詢起共等待 60 分鐘，包含請求耗時。單次請求最多等待 10 秒，若剩餘時間不足 10 秒則以剩餘時間為準。
+3. `pathLoss.progress` 與已啟用的 `rayTracing.progress` 都達 100 才取得結果。若 `rayTracing` 明確為 `null` 且未曾回報進度，只檢查 `pathLoss`。
+4. 單次查詢超過前端設定的等待時間時，繼續查詢同一任務。規劃模式遇到 HTTP 408 或 504 也會重試。引擎回報 -1、使用者取消或滿 60 分鐘即停止，不讀取結果。
 
 ---
 
@@ -118,7 +105,7 @@
 
 - **Endpoint:** `GET /api/completeCalcResult/:taskId/:sessionId`
 - **Method:** `ResultApiService.getCompleteCalcResult(taskId, sessionId)` → 呼叫端 `EditScene.component.ts` L18891
-- **Trigger:** progress 返回 `'completed'` 或 `'fallback_result'` 後
+- 前端確認所需引擎完成後，同時呼叫 `completeCalcResult` 與 `getHeatmap`。
 - **Request Parameters:** taskId + sessionId（path params）
 - **Response Shape:** 大型巢狀 JSON，關鍵結構：
   ```
@@ -465,10 +452,9 @@
             │    └─ 確認 HTTP 200，不解析 body
             │
             ├─ Step 6: GET /api/progress/:taskId/:sessionId（輪詢）
-            │    ├─ 最多 40 次，每 3000 ms，每次 timeout 10 s
-            │    ├─ progress === 1 → 'completed' → 繼續
-            │    ├─ malformed response → 'fallback_result' → 繼續
-            │    └─ 超時 → throw → flow 中止
+            │    ├─ 立即查詢，之後間隔 3 秒，單次最多 10 秒
+            │    ├─ 所需引擎均完成後取結果
+            │    └─ 未完成時最多等待 60 分鐘，不限查詢次數
             │
             ├─ Step 7: GET /api/completeCalcResult/:taskId/:sessionId
             │    └─ 取得完整計算結果
@@ -750,7 +736,7 @@
 |-----|---------------|--------------|------------------|------|
 | `storeTask` | 外層 try/catch（EditScene） | **無**（僅 console.error） | 無；flow 中止 | 使用者不知失敗原因 |
 | `simulation` | 外層 try/catch（EditScene） | **無** | 無；flow 中止 | 同上 |
-| `progress` | per-attempt try/catch | **無** | TimeoutError → continue；malformed → 'fallback_result'；其他 → throw | 超時後 flow 中止，無提示 |
+| `progress` | 區分單次請求逾時與整體等待上限 | 等待滿 60 分鐘時提示 | 單次請求逾時後繼續查詢 | 停止查詢不代表後端已取消任務 |
 | `completeCalcResult` | `completeRes` 為空 → resetToEdit() | **無** | 還原至編輯模式 | 使用者不知計算失敗 |
 | `getRis` | `catchError` | **無**（靜默） | 返回 `of([])` | RIS 列表空白但無錯誤訊息 |
 | `addRis` | 無顯式 catchError | 不確定（Need Verification） | 無 | — |

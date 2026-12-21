@@ -36,6 +36,7 @@ import { readGisSceneFieldOrigin } from 'src/app/features/planner/scene/gis-scen
 import { GisPlacement, type GisPlacementSurface } from 'src/app/features/planner/scene/gis-placement';
 import { GisRadioScenePlacement, DEFAULT_ANTENNA_ROT } from 'src/app/features/planner/scene/gis-radio-scene-placement';
 import { GisProjectOpen } from 'src/app/features/planner/project/gis-project-open';
+import { restorePlanningSettings } from 'src/app/builders/planning-history';
 import { GisSceneTargets } from 'src/app/features/planner/scene/gis-scene-targets';
 import { GisSceneSelection } from 'src/app/features/planner/scene/gis-scene-selection';
 import { GisSceneObjects } from 'src/app/features/planner/scene/gis-scene-objects';
@@ -526,7 +527,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  openAntennaSettings(row: ExistingBsFieldRow | CandidateBsFieldRow, antennaNo = 1): void {
+  openAntennaSettings(row: ExistingBsFieldRow | CandidateBsFieldRow, antennaNo = 0): void {
     const view = this.sceneAntennaSettings.read(row, antennaNo);
     this.antennaSettingsAntennaNo = view.number;
     this.antennaSettingsTarget = view.row;
@@ -606,7 +607,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         const { rowId } = this.resolveContextMenuTarget();
         const add = action === 'addAntenna';
         const row = add ? this.sceneTargets.existingStation(rowId) : this.sceneTargets.stationForAntennaSettings(rowId);
-        if (row) this.openAntennaSettings(row, add ? this.sceneAntennaSettings.reserveNumber(row.id) : 1);
+        if (row) this.openAntennaSettings(row, add ? this.sceneAntennaSettings.reserveNumber(row.id) : 0);
         return;
       }
       case 'risParams': {
@@ -1060,7 +1061,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (signal.aborted) return;
         console.error('[SIM_API] flow failed', error);
         const failure = this.taskWorkflow.classifyComputeFailure(error, mode === 'planning');
-        this.showComputeFailure(failure.kind === 'timeout' ? '運算逾時，請再試一次' : failure.message);
+        this.showComputeFailure(failure.message);
       }
     });
   }
@@ -1558,6 +1559,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       mountEditor: (ground, signal) => this.mountEditorScene(ground, signal),
       loading: () => this.setLoading(true, '載入中...'),
       ready: () => {
+        this.planningGoalSnapshot = restorePlanningSettings(launch.history?.input, this.fieldDomainStore.snapshot);
+        this.goalMode = this.planningGoalSnapshot ? 'planning' : 'simulation';
         this.setLoading(false);
         this.projectAutosave.start(this.fieldSettingsState.fieldMapSource === 'gis');
       },

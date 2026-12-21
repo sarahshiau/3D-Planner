@@ -1231,26 +1231,15 @@ async function verifyBuildingHistory(page, state, { edited, input }) {
   await page.waitForSelector('app-new-project');
   await page.evaluate(() => window.ng.getComponent(document.querySelector('app-new-project'))
     .onEditHistoryTask({ taskId: 'historic-map-project', taskName: 'Map export fixture' }));
-  await page.waitForFunction(() => {
-    const host = document.querySelector('app-edit-scene');
-    return host && window.ng.getComponent(host).loadingError;
-  }).catch(async error => {
-    const status = await page.evaluate(() => ({
-      url: location.pathname,
-      title: window.__editScene?.fieldSettingsState.projectName,
-      error: window.__editScene?.loadingErrorMessage,
-      taskId: window.__editScene?.storedTaskId,
-    }));
-    throw new Error(`Historical opening did not pause for retry: ${JSON.stringify({ status, queries: state.queries.length - queriesBeforeHistory, unusedFailures: state.fail })}`, { cause: error });
-  });
-  await page.locator('app-edit-scene .loading-overlay').getByRole('button', { name: '再試一次', exact: true }).click();
+  // A saved footprint list is authoritative even when the building service is offline.
   await page.waitForFunction(id => {
     const c = window.__editScene;
     return c?.floorMesh && !c.loading && c.sceneObjectRegistry.get(id)?.ownerNode;
   }, edited.id);
-  assert.equal(state.stores.length, savedTasks, 'history retry never creates a different project');
+  assert.equal(state.stores.length, savedTasks, 'history restoration never creates a different project');
   assert.equal(await page.evaluate(() => window.__editScene.storedTaskId), 'historic-map-project');
-  assert.deepEqual(state.queries.at(-1), state.queries.at(-2), 'history retry uses the original bbox');
+  assert.equal(state.queries.length, queriesBeforeHistory, 'history does not query the building service');
+  state.fail = 0;
   const restored = await page.evaluate(id => {
     const c = window.__editScene;
     const row = c.fieldDomainStore.snapshot.obstacles.find(row => row.id === id);

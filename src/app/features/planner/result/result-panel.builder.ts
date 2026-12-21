@@ -59,6 +59,14 @@ function display(value: number | null, unit: string): string {
   return Number(value.toFixed(2)) + ' ' + unit;
 }
 
+// The engine decides before rounding the displayed ratio. A metric verdict
+// applies to the entire group, not to every threshold within that group.
+function engineStatus(metric: RecordValue): ResultStatus | undefined {
+  if (metric['goal'] === 'achieved') return 'passed';
+  if (metric['goal'] === 'unachieved') return 'failed';
+  return undefined;
+}
+
 function makeCard(
   key: string,
   order: number,
@@ -68,8 +76,8 @@ function makeCard(
   target: number | null,
   actual: number | null,
   suffix = '',
+  status = matchStatus(actual, target, op),
 ): ResultCardVm {
-  const status = matchStatus(actual, target, op);
   const actualValueText = display(actual, unit);
   const messagePrefix = suffix ? subject : subject + ' =';
   return {
@@ -115,6 +123,8 @@ function wholeGroups(
         : fromSnapshotMetric(scope, metric, record(objectives)[metric === 'latency' ? 'delay' : metric]);
     if (!goals.length) return [];
     const key = scope + '-' + metric;
+    const evaluated = record(record(record(output['evaluationResult'])[scope])[metric]);
+    const status = engineStatus(evaluated);
     const directionIndexes = { UL: 0, DL: 0 };
     const cards = goals.map((goal, index) => {
       const filter = goal.threshold;
@@ -131,9 +141,25 @@ function wholeGroups(
         filter && metric !== 'coverage'
           ? [direction, filter.op, display(filter.value, units[metric])].filter(Boolean).join(' ')
           : '';
-      return makeCard(key, index + 1, localize(subject), '>=', '%', goal.target, actual, suffix);
+      return makeCard(
+        key,
+        index + 1,
+        localize(subject),
+        '>=',
+        '%',
+        goal.target,
+        actual,
+        suffix,
+        goals.length === 1 ? status : undefined,
+      );
     });
-    return [summarizeGroup(key, localize(title), cards)];
+    const label =
+      scope === 'field' && metric === 'coverage' && evaluated['ratio'] != null
+        ? '整體場域訊號覆蓋率（取樣格點）'
+        : title;
+    const group = summarizeGroup(key, localize(label), cards);
+    if (status) group.status = status;
+    return [group];
   });
 }
 
@@ -172,6 +198,11 @@ function areaGroups(
       const goal: AreaGoal = { metric, op: compare(input['op']), target };
       const actual = statRows.map((row) => areaActual(goal, row)).find((value) => value !== null) ?? null;
       const key = 'subfield-' + id + '-' + index;
+      const evaluatedRow =
+        subfield && Array.isArray(evaluated)
+          ? record(resolveSubfieldStatRow(evaluated, subfield.subfieldID))
+          : {};
+      const status = metric === 'coverage' ? engineStatus(record(evaluatedRow['coverage'])) : undefined;
       return [
         summarizeGroup(key, localize('強化{{name}}{{metric}}', { name, metric: localize(title) }), [
           makeCard(
@@ -182,6 +213,8 @@ function areaGroups(
             metric === 'coverage' ? '%' : units[metric],
             goal.target,
             actual,
+            '',
+            status,
           ),
         ]),
       ];
@@ -202,12 +235,18 @@ function submittedAreaGroups(
     const result = record(resolveSubfieldStatRow(results, id));
     const name = subfields.find((item) => item.subfieldID === id)?.name || localize('觀測區域{{id}}', { id });
     const indices = new Map<string, number>();
-    return rows(area['func']).flatMap((raw, i) => {
+    const goals = rows(area['func']);
+    return goals.flatMap((raw, i) => {
       const goal = record(raw);
       const type = String(goal['type']);
       const speed = type === 'ulThroughput' || type === 'dlThroughput';
       const metric = speed ? 'throughput' : type;
       const actual = record(result[metric]);
+      const sameMetric = goals.filter((entry) => {
+        const other = record(entry)['type'];
+        return speed ? other === 'ulThroughput' || other === 'dlThroughput' : other === type;
+      });
+      const status = sameMetric.length === 1 ? engineStatus(actual) : undefined;
       const target = ratio(goal['areaRatio']);
       if (target === null) return [];
       const index = indices.get(metric) ?? 0;
@@ -236,7 +275,7 @@ function submittedAreaGroups(
               .join(' ');
       return [
         summarizeGroup(key, localize('強化{{name}}{{metric}}', { name, metric: localize(title) }), [
-          makeCard(key, 1, localize('場域內面積'), '>=', '%', target, share, suffix),
+          makeCard(key, 1, localize('場域內面積'), '>=', '%', target, share, suffix, status),
         ]),
       ];
     });

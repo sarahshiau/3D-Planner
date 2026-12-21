@@ -50,8 +50,9 @@ export function enrichIntelligentPanelRowForStoreTask<T extends PanelRow>(
     finitePositiveId(row.risID ?? row.risId) ?? libraryDefaults?.risId ?? null;
   const profileId =
     finitePositiveId(row.profileID ?? row.profileId) ?? libraryDefaults?.profileId ?? null;
-  const insHorizontal = row.insHorizontal ?? row.installHorizontalAngle ?? 0;
-  const insVertical = row.insVertical ?? row.installVerticalAngle ?? 0;
+  const insHorizontal = row.insHorizontal ?? row.installHorizontalAngle ?? row.angle ?? 0;
+  const insVertical = row.insVertical ?? row.installVerticalAngle ??
+    (row.category === 'candidateRis' && row.installation === 'Ceiling' ? 90 : 0);
 
   return {
     ...row,
@@ -98,6 +99,9 @@ export class RisSerializerBuilder {
     const insHorizontal = this.asNum(row.insHorizontal ?? row.installHorizontalAngle ?? 0);
     const insVertical = this.asNum(row.insVertical ?? row.installVerticalAngle ?? 0);
 
+    if (insVertical === null || insVertical < -90 || insVertical > 90) {
+      throw new Error('RIS ' + row.seq + ' 安裝垂直角須介於 −90° 與 90° 之間');
+    }
     const x = this.asNum(row.position?.x ?? row.x);
     const y = this.asNum(row.position?.y ?? row.y);
     const z = this.asNum(row.position?.z ?? row.z);

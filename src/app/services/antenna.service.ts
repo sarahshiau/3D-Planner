@@ -125,7 +125,7 @@ export class AntennaService {
       raw.model ?? '-';
 
     const protocol =
-      raw.protocol ?? raw.network ?? '5G';
+      raw.protocol ?? raw.network ?? '';
 
     // band: prefer raw.band ([start,end]) else derive from freqStart/freqEnd
     let band: any = raw.band;

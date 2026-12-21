@@ -107,6 +107,8 @@ export class NewProjectComponent implements OnInit {
   fiveGBandOptions: BandOption[] = [
     { value: 'n78', label: 'n78' },
     { value: 'n79', label: 'n79' },
+    { value: 'n1', label: 'n1' },
+    { value: 'n41', label: 'n41' },
     { value: 'n257', label: 'n257' },
     { value: 'n258', label: 'n258' },
   ];
@@ -114,6 +116,8 @@ export class NewProjectComponent implements OnInit {
   mixedFiveGBandOptions: BandOption[] = [
     { value: 'n78', label: 'n78' },
     { value: 'n79', label: 'n79' },
+    { value: 'n1', label: 'n1' },
+    { value: 'n41', label: 'n41' },
   ];
 
   wifiBandOptions: BandOption[] = [

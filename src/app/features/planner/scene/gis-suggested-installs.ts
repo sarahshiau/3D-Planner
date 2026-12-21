@@ -14,6 +14,7 @@ import type { GpsAnchor } from '../../../utils/gps-coordinate.util';
 import { readRisInstallationAngles } from '../../../utils/api-coordinate.util';
 import type { ResultProtocolKey } from '../../../utils/result-payload.util';
 import { readCandidatePoolRows } from '../project/gis-project-history';
+import { stationInstallPoints } from '../result/station-installs';
 import { readGisResultPoint } from '../result/gis-result-point';
 import { PLACEABLE_MARKER_STEM_HEIGHT_M, PLACEABLE_MARKER_BASE_RADIUS_M } from './gis-radio-scene-placement';
 import type { GisSceneObjects, RegistryCategory } from './gis-scene-objects';
@@ -63,16 +64,11 @@ export class GisSuggestedInstalls {
     const out = selection.output;
     const isWifi = selection.protocol === 'Wi-Fi';
     const bs = isWifi ? (out?.chosenApList ?? out?.chosenBsList) : out?.chosenBsList;
-    const plannedBs = isWifi ? bs?.plannedAp : bs?.plannedBs;
-    const plannedAntennas = Array.isArray(plannedBs)
-      ? stationAntennas(plannedBs)
-      : readCandidatePoolRows(isWifi ? (bs?.candidateAp ?? bs?.candidateBs) : bs?.candidateBs);
-    const chosenBs =
-      !isWifi && Array.isArray(bs?.defaultBs)
-        ? plannedAntennas.concat(
-            stationAntennas(bs.defaultBs).filter((antenna) => antenna.candidateId != null),
-          )
-        : plannedAntennas;
+    const chosenBs = !isWifi
+      ? stationInstallPoints(bs)
+      : Array.isArray(bs?.plannedAp)
+        ? stationAntennas(bs.plannedAp)
+        : readCandidatePoolRows(bs?.candidateAp ?? bs?.candidateBs);
     const chosenRis = readCandidatePoolRows(
       out?.chosenRisList?.plannedRis ?? out?.chosenRisList?.candidateRis,
     );
@@ -102,9 +98,12 @@ export class GisSuggestedInstalls {
         used.add(row.id);
         const power = Number(item?.txPower ?? item?.params?.txPower);
         const pick: SuggestedInstallPick = {
-          kind: category === 'candidateBs' ? 'bs' : 'ris',
+          kind: category === 'candidateRis' ? 'ris' : item.kind === 'das' ? 'das' : 'bs',
           fieldRowId: row.id,
-          seq: index + 1,
+          seq: item.stationId ?? item.id ?? index + 1,
+          candidateId: item.candidateId,
+          antennaId: item.antennaId,
+          title: item.title,
           txPowerDbm: category === 'candidateBs' && Number.isFinite(power) ? power : null,
           ...(category === 'candidateRis'
             ? {
@@ -165,7 +164,11 @@ export class GisSuggestedInstalls {
 
   setVisible(kind: 'bs' | 'ris', visible: boolean): void {
     const category: RegistryCategory = kind === 'bs' ? 'candidateBs' : 'candidateRis';
-    const selected = new Set(this.picks.filter((pick) => pick.kind === kind).map((pick) => pick.fieldRowId));
+    const selected = new Set(
+      this.picks
+        .filter((pick) => (pick.kind === 'ris' ? 'ris' : 'bs') === kind)
+        .map((pick) => pick.fieldRowId),
+    );
     for (const entry of this.objects.values()) {
       if (entry.category !== category || !selected.has(entry.rowId)) continue;
       entry.ownerNode?.setEnabled?.(visible);
@@ -183,9 +186,9 @@ export class GisSuggestedInstalls {
     const scene = this.runtime.scene;
     if (!scene) return;
 
-    const isBs = pick.kind === 'bs';
+    const isBs = pick.kind !== 'ris';
     const color = isBs ? Color3.FromHexString('#FFB020') : Color3.FromHexString('#E040FB');
-    const tag = `${pick.kind}_${pick.seq}`;
+    const tag = `${isBs ? 'bs' : 'ris'}_${pick.seq}_${pick.fieldRowId}`;
 
     this.forEachPlaceableMaterial(owner, (mat) => {
       if (!this.suggestedMarkerMaterialBaseline.has(mat)) {
@@ -241,7 +244,7 @@ export class GisSuggestedInstalls {
 
     const label = this.createSuggestedLabel(
       tag,
-      isBs ? `建議基站 ${pick.seq}` : `建議 RIS ${pick.seq}`,
+      pick.title ?? (isBs ? `建議基站 ${pick.seq}` : `建議 RIS ${pick.seq}`),
       isBs ? '#FFB020' : '#E040FB',
       isBs ? '#1a1200' : '#ffffff',
     );

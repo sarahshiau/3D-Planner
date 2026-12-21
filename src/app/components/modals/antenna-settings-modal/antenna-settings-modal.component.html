@@ -23,6 +23,14 @@
 
     <div class="modal-body">
       <form class="form-grid" [formGroup]="form">
+        <div class="form-row" *ngIf="choices.length > 1">
+          <div class="label-cell">{{ '天線編號' | translate }}</div>
+          <div class="field-cell">
+            <select class="select-input" [value]="selectedNumber" (change)="selectAntenna(+$any($event.target).value)">
+              <option *ngFor="let option of choices" [value]="option.number">{{ option.number }}</option>
+            </select>
+          </div>
+        </div>
         <div class="form-row">
           <div class="label-cell">{{ '安裝方式' | translate }}</div>
           <div class="field-cell">
@@ -53,6 +61,13 @@
             </label>
           </div>
         </div>
+        <ng-container *ngIf="variant === 'full' && form.get('angleMode')?.value === 'custom'">
+          <div class="form-row" *ngFor="let axis of ['theta', 'phi']">
+            <label class="label-cell" [for]="'antenna-' + axis">{{ axis === 'theta' ? 'θ' : 'φ' }} (°)</label>
+            <div class="field-cell"><input type="number" class="text-input text-input--sm"
+              [id]="'antenna-' + axis" [formControlName]="axis" /></div>
+          </div>
+        </ng-container>
 
         <div class="form-row" *ngIf="variant === 'full'">
           <div class="label-cell">{{ '發射增益' | translate }}</div>

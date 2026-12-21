@@ -188,7 +188,8 @@ export class GisProjectSettings {
     field.networkType = network;
     field.defaultPathLossModel = buildDefaultPathLossModelForNetwork(network);
     const fiveGBand = String(meta.band ?? '').trim();
-    const fiveGBands = network === '5G+WiFi' ? ['n78', 'n79'] : ['n78', 'n79', 'n257', 'n258'];
+    const fiveGBands =
+      network === '5G+WiFi' ? ['n78', 'n79', 'n1', 'n41'] : ['n78', 'n79', 'n1', 'n41', 'n257', 'n258'];
     field.band = network === 'WiFi' ? '' : fiveGBands.includes(fiveGBand) ? fiveGBand : 'n78';
     const wifiBand = String(meta.wifiBand ?? meta.band ?? '').trim();
     const wifiBands = ['2.4GHz', '5GHz', '6GHz', '900MHz'];

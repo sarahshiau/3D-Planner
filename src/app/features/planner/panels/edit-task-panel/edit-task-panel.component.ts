@@ -1,3 +1,4 @@
+import { planningWidths } from '../../../../utils/radio-band-options.util';
 import {
   Component,
   DestroyRef,
@@ -40,29 +41,15 @@ import type {
   PlanningModeType,
 } from 'src/app/features/planner/editing/editor-events';
 
-/** Task Panel 內部用的型別 */
-type ObjectiveTargetState = {
-  enabled: boolean;
-  ratio: number;
-  threshold?: number;
-  ulMbps?: number;
-  dlMbps?: number;
-  rows?: unknown[];
-};
-
-type WholeObjectivesState = {
-  coverage: ObjectiveTargetState;
-  sinr: ObjectiveTargetState;
-  rsrp: ObjectiveTargetState;
-  throughput: ObjectiveTargetState;
-};
-
-type UeObjectivesState = {
-  coverage: ObjectiveTargetState;
-  sinr: ObjectiveTargetState;
-  throughput: ObjectiveTargetState;
-  delay: ObjectiveTargetState;
-};
+import {
+  defaultWholeObjectives,
+  defaultUeObjectives,
+  defaultTddConfig,
+  defaultFddConfig,
+  type ObjectiveTargetState,
+  type WholeObjectivesState,
+  type UeObjectivesState,
+} from 'src/app/models/planning-settings';
 
 @Component({
   selector: 'app-edit-task-panel',
@@ -112,26 +99,11 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     risCountManual: 0,
   };
 
-  wholeObjectives: WholeObjectivesState = {
-    coverage: { enabled: true, ratio: 0.95 },
-    sinr: { enabled: false, ratio: 0.95, threshold: 15 },
-    rsrp: { enabled: false, ratio: 0.95, threshold: -90 },
-    throughput: { enabled: false, ratio: 0.95, ulMbps: 250, dlMbps: 350 },
-  };
+  wholeObjectives = defaultWholeObjectives();
 
-  ueObjectives: UeObjectivesState = {
-    coverage: { enabled: false, ratio: 0.95 },
-    sinr: { enabled: false, ratio: 0.95, threshold: 15 },
-    throughput: { enabled: false, ratio: 0.95, ulMbps: 5, dlMbps: 5 },
-    delay: { enabled: false, ratio: 0.95, threshold: 5 },
-  };
+  ueObjectives = defaultUeObjectives();
 
-  areaObjectives: WholeObjectivesState = {
-    coverage: { enabled: true, ratio: 0.95 },
-    sinr: { enabled: false, ratio: 0.95, threshold: 15 },
-    rsrp: { enabled: false, ratio: 0.95, threshold: -90 },
-    throughput: { enabled: false, ratio: 0.95, ulMbps: 250, dlMbps: 350 },
-  };
+  areaObjectives = defaultWholeObjectives();
 
   observeAreaPlans: Record<string, ObserveAreaGoalRow[]> = {};
 
@@ -247,6 +219,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
 
     if (clone.observeAreaPlans && typeof clone.observeAreaPlans === 'object') {
       this.observeAreaPlans = clone.observeAreaPlans;
+      if (this.selectedPlanningMode === 'area') this.syncAreaObjectivesFromPlans();
     }
 
     if (clone.tddConfig) {
@@ -367,56 +340,9 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
 
   /* -------------------- 5G TDD 基站參數設定 -------------------- */
 
-  tddConfig = {
-    duplexMode: 'TDD' as 'TDD' | 'FDD',
-    bsTypeDistributed: true,
-    antenna: 'ITRI_omni_FR1',
-    ulDlRatio: 'D:U=7:3',
-    txPowerMin: 10,
-    txPowerMax: 24,
-    txPowerUnit: 'dBm' as 'dBm' | 'mW',
-    centerFreqMHz: 3600,
-    spreadFactor: 1,
-    scsKHz: 30,
-    bandwidthMHz: 100,
-    ulLayers: 1,
-    dlLayers: 1,
-    ulMcsTable: '64QAM-table',
-    dlMcsTable: '256QAM-table',
-    noiseFigure: 0,
-    txGain: 0,
-    avgPowerW: 0,
-    bsCost: 0,
-  };
+  tddConfig = defaultTddConfig();
 
-  fddConfig = {
-    duplexMode: 'FDD' as 'TDD' | 'FDD',
-
-    // 上下行中心頻率
-    ulCenterFreqMHz: 3500,
-    dlCenterFreqMHz: 3700,
-
-    // 上下行各自的 SCS / BW
-    ulScsKHz: 30,
-    dlScsKHz: 30,
-    ulBandwidthMHz: 100,
-    dlBandwidthMHz: 100,
-
-    // 其餘共用欄位
-    antenna: 'ITRI_omni_FR1',
-    txPowerMin: 10,
-    txPowerMax: 24,
-    txPowerUnit: 'dBm' as 'dBm' | 'mW',
-    spreadFactor: 1,
-    ulLayers: 1,
-    dlLayers: 1,
-    ulMcsTable: '64QAM-table',
-    dlMcsTable: '256QAM-table',
-    noiseFigure: 0,
-    txGain: 0,
-    avgPowerW: 0,
-    bsCost: 0,
-  };
+  fddConfig = defaultFddConfig();
 
   antennaOptions = [
     { value: 'ITRI_omni_FR1', label: '工研院 FR1 全向天線' },
@@ -430,13 +356,9 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     )?.label;
   }
 
-  scsKHzOptions = [15, 30, 60];
-
-  private readonly bandwidthByScs: Record<number, number[]> = {
-    15: [5, 10, 15, 20, 25, 30, 40, 50],
-    30: [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100],
-    60: [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100],
-  };
+  scsKHzOptions: number[] = [];
+  ulScsKHzOptions: number[] = [];
+  dlScsKHzOptions: number[] = [];
 
   bandwidthMHzOptionsFiltered: number[] = [];
   ulBandwidthMHzOptionsFiltered: number[] = [];
@@ -471,53 +393,35 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     this.emitSnapshotAfterInputCheck();
   }
 
-  // SCS 變更處理
-  onScsChange(scs: number): void {
-    // 1) 更新頻寬候選清單
-    this.bandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
-
-    // 2) 防呆：若目前頻寬不在新清單內，改成第一個合法值
-    const currBw = this.tddConfig.bandwidthMHz;
-    const ok = this.bandwidthMHzOptionsFiltered.includes(currBw);
-
-    if (!ok) {
-      const fallback = this.bandwidthMHzOptionsFiltered[0] ?? null;
-      this.tddConfig.bandwidthMHz = fallback as any;
-    }
-  }
-
   onDuplexModeChange(mode: 'TDD' | 'FDD'): void {
-    if (mode === 'TDD') {
-      // 初始化/刷新 TDD 的頻寬候選
-      this.onScsChange(this.tddConfig.scsKHz);
+    if (mode === 'TDD') this.refreshCarrier('tdd');
+    else {
+      this.refreshCarrier('ul');
+      this.refreshCarrier('dl');
+    }
+  }
+
+  refreshCarrier(direction: 'tdd' | 'ul' | 'dl'): void {
+    const tdd = this.tddConfig;
+    const fdd = this.fddConfig;
+    const freq = direction === 'tdd' ? tdd.centerFreqMHz : fdd[`${direction}CenterFreqMHz`];
+    const table = planningWidths(Number(freq));
+    const spacings = Object.keys(table).map(Number);
+    const current = Number(direction === 'tdd' ? tdd.scsKHz : fdd[`${direction}ScsKHz`]);
+    const scs = spacings.includes(current) ? current : (spacings[0] ?? current);
+    const options = table[scs] ?? [];
+    const bw = Number(direction === 'tdd' ? tdd.bandwidthMHz : fdd[`${direction}BandwidthMHz`]);
+    const width = options.includes(bw) ? bw : (options[0] ?? bw);
+    if (direction === 'tdd') {
+      this.scsKHzOptions = spacings;
+      this.bandwidthMHzOptionsFiltered = options;
+      tdd.scsKHz = scs;
+      tdd.bandwidthMHz = width;
     } else {
-      // 初始化/刷新 FDD 上下行的頻寬候選
-      this.onUlScsChange(this.fddConfig.ulScsKHz);
-      this.onDlScsChange(this.fddConfig.dlScsKHz);
-    }
-  }
-
-  onUlScsChange(scs: number): void {
-    this.ulBandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
-
-    const currBw = this.fddConfig.ulBandwidthMHz;
-    const ok = this.ulBandwidthMHzOptionsFiltered.includes(currBw);
-
-    if (!ok) {
-      const fallback = this.ulBandwidthMHzOptionsFiltered[0] ?? null;
-      this.fddConfig.ulBandwidthMHz = fallback as any;
-    }
-  }
-
-  onDlScsChange(scs: number): void {
-    this.dlBandwidthMHzOptionsFiltered = this.bandwidthByScs[scs] ?? [];
-
-    const currBw = this.fddConfig.dlBandwidthMHz;
-    const ok = this.dlBandwidthMHzOptionsFiltered.includes(currBw);
-
-    if (!ok) {
-      const fallback = this.dlBandwidthMHzOptionsFiltered[0] ?? null;
-      this.fddConfig.dlBandwidthMHz = fallback as any;
+      this[`${direction}ScsKHzOptions`] = spacings;
+      this[`${direction}BandwidthMHzOptionsFiltered`] = options;
+      fdd[`${direction}ScsKHz`] = scs;
+      fdd[`${direction}BandwidthMHz`] = width;
     }
   }
 

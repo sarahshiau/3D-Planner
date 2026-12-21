@@ -8,7 +8,7 @@ import {
 
 type FieldOrigin = Pick<SceneCoord3D, 'x' | 'z'>;
 type FieldPose = MathCoord3D & { angle?: number };
-type FieldRowPose = FieldPose & { height?: number };
+type FieldRowPose = FieldPose & { height?: number; category?: string; insVertical?: number };
 
 // Babylon's world matrix can round the position to float32.
 const POSITION_EPSILON_METERS = 0.0001;
@@ -30,6 +30,12 @@ export function readFieldScenePose(owner: TransformNode, origin?: FieldOrigin): 
 }
 
 export function applyFieldScenePose(owner: TransformNode, row: FieldRowPose, origin?: FieldOrigin): void {
+  if (row.category === 'intelligentPanel') {
+    const panel = owner.getChildren().find((child) => child.metadata?.risType === 'panel_assembly');
+    if (panel instanceof TransformNode) {
+      panel.rotation.x = ((row.insVertical ?? 0) * Math.PI) / 180;
+    }
+  }
   const angle = Number(row.angle);
   if (Number.isFinite(angle)) {
     const yaw = (angle * Math.PI) / 180;

@@ -259,7 +259,7 @@ export class FieldDomainStoreService {
       id,
       seq,
       category: 'intelligentPanel',
-      ...data,
+      ...this.syncRisPose(data),
       entityId: this.availableEntityId(this.snapshot.intelligentPanels, seq),
     };
 
@@ -326,7 +326,7 @@ export class FieldDomainStoreService {
       id,
       seq,
       category: 'candidateRis',
-      ...data,
+      ...this.syncRisPose(data),
       candidateId: this.availableEntityId(this.snapshot.candidateRis, seq),
     };
 
@@ -891,16 +891,18 @@ export class FieldDomainStoreService {
       const axes = ['x', 'y', 'z'] as const;
       const moved = axes.some(axis => previous[axis] !== row[axis]);
       const edited = buildStoreTaskAntennaInBsFromRow(row);
+      const before = buildStoreTaskAntennaInBsFromRow(previous);
+      const carrierChanged = edited['ulFrequency'] !== before['ulFrequency'] || edited['dlFrequency'] !== before['dlFrequency'];
       row.restoredAntennas = row.restoredAntennas.map((antenna, i) => {
         const pos = antenna['position'] as { coordinate: number[]; installation?: string };
         const changes = i === 0 ? {
           ...(patch.antennaId != null && { modelId: row.antennaId }),
           ...(patch.placementConfig && { angle: edited['angle'], installation: row.placementConfig?.installation }),
-          ...(patch.antennaRuntime && { gain: edited['gain'] }),
-          ...((patch.antennaRuntime || patch.centerFrequency != null) &&
-            { ulFrequency: edited['ulFrequency'], dlFrequency: edited['dlFrequency'] }),
+          ...(patch.antennaRuntime && before['gain'] !== edited['gain'] && { gain: edited['gain'] }),
         } : {};
-        return { ...antenna, ...changes, ...(moved && { position: {
+        return { ...antenna, ...changes,
+          ...(carrierChanged && { ulFrequency: edited['ulFrequency'], dlFrequency: edited['dlFrequency'] }),
+          ...(moved && { position: {
           ...pos, coordinate: axes.map((axis, n) => pos.coordinate[n] + row[axis] - previous[axis]),
         } }) };
       });
@@ -908,7 +910,20 @@ export class FieldDomainStoreService {
     this.setState({ ...state, existingBs });
   }
 
+  // The GIS yaw and the editor azimuth are clockwise from east.
+  private syncRisPose<T extends Partial<IntelligentPanelFieldRow | CandidateRisFieldRow>>(patch: T): T {
+    const horizontal = patch.angle ?? patch.insHorizontal ?? patch.installHorizontalAngle;
+    const vertical = patch.insVertical ?? patch.installVerticalAngle;
+    if (horizontal == null && vertical == null) return patch;
+    return {
+      ...patch,
+      ...(horizontal != null && { angle: horizontal, insHorizontal: horizontal, installHorizontalAngle: horizontal }),
+      ...(vertical != null && { insVertical: vertical, installVerticalAngle: vertical }),
+    };
+  }
+
   updateIntelligentPanel(id: string, patch: Partial<IntelligentPanelFieldRow>): void {
+    patch = this.syncRisPose(patch);
     const state = this.snapshot;
     const { position } = patch;
     if (position) {
@@ -929,6 +944,7 @@ export class FieldDomainStoreService {
   }
 
   updateCandidateRis(id: string, patch: Partial<CandidateRisFieldRow>): void {
+    patch = this.syncRisPose(patch);
     const state = this.snapshot;
     const candidateRis = this.changedRowsById(state.candidateRis, id, patch);
     if (candidateRis !== state.candidateRis) this.setState({ ...state, candidateRis });

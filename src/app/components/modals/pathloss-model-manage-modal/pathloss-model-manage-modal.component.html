@@ -102,6 +102,7 @@
   *ngIf="editOpen && editTarget"
   [zIndexBase]="3030"
   [row]="editTarget"
+  [updating]="updating"
   (close)="closeEdit()"
   (confirm)="onEditConfirm($event)"
 ></app-pathloss-model-edit-modal>

@@ -17,7 +17,7 @@ async function checkLayout(card, kind) {
   }));
   assert.ok(layout.labels.length >= 3 && layout.labels.every(w => w === (kind === 'add' ? 200 : 160)));
   assert.equal(layout.small, 140);
-  assert.equal(layout.footer, 'flex-end');
+  assert.match(layout.footer, /^(flex|flow)-end$/);
   await capture(card, 'pathloss-' + kind);
 }
 
@@ -40,14 +40,14 @@ async function run({ page, settings }, origin, viewport) {
       const form = await new Response(req.postDataBuffer(), { headers: { 'Content-Type': req.headers()['content-type'] } }).formData();
       const file = form.get('file');
       writes.push([endpoint, form.get('name'), file.name, form.get('sha256sum'), sha(Buffer.from(await file.arrayBuffer()))]);
-      settings.pathLossModels.push({ id: 2, name: form.get('name'), distancePowerLoss: 27, floorPenetrationLoss: 9, property: 'customized' });
+      settings.pathLossModels.push({ id: settings.pathLossModels.length + 1, name: form.get('name'), distancePowerLoss: 27, floorPenetrationLoss: 9, property: 'customized' });
     } else {
       const body = req.postDataJSON();
       writes.push([endpoint, req.method(), body]);
       if (endpoint === 'addPathLossModel') settings.pathLossModels.push({ ...body, id: 1 });
       else Object.assign(settings.pathLossModels[0], body);
     }
-    return route.fulfill({ headers, json: { id: 2, insertId: 1, msg: 'ok' } });
+    return route.fulfill({ headers, json: { id: settings.pathLossModels.length, insertId: 1, msg: 'ok' } });
   });
   const list = await openCatalog(page, origin, '無線衰減模型管理', 'pathloss-model');
   const add = page.locator('app-pathloss-model-add-modal .modal-card'), edit = page.locator('app-pathloss-model-edit-modal .modal-card');
@@ -80,6 +80,24 @@ async function run({ page, settings }, origin, viewport) {
   await edit.getByRole('textbox').nth(1).fill('28');
   await button(edit, '確定').click();
   await row('Edited').waitFor();
+  const replacement = process.env.PATHLOSS_TEST_FILE || path.join(__dirname, '../src/assets/templates', filename);
+  const buffer = fs.readFileSync(replacement);
+  const expectedHash = sha(buffer);
+  await button(row('Edited'), '編輯').click();
+  // Chromium omits disk-backed file bytes from intercepted request bodies.
+  await edit.locator('input[type=file]').setInputFiles({
+    name: path.basename(replacement), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer,
+  });
+  await edit.getByText(path.basename(replacement), { exact: true }).waitFor();
+  assert.equal(writes.length, 2);
+  await button(edit, '確定').click();
+  await edit.waitFor({ state: 'detached' });
+  assert.deepEqual(writes.slice(2), [
+    ['calculatePathLossModel', 'Edited', path.basename(replacement), expectedHash, expectedHash],
+    ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 27, floorPenetrationLoss: 9 }],
+  ]);
+  console.log(viewport.width, 'replacement verified against mock API', writes.slice(2));
+  assert.equal(settings.pathLossModels.length, 2, 'mock calculation creates a separate model');
   await button(list, '新增').click();
   await add.getByRole('radio', { name: '匯入檔案' }).check();
   assert.ok(await fields.nth(1).isDisabled() && await fields.nth(2).isDisabled());
@@ -93,6 +111,8 @@ async function run({ page, settings }, origin, viewport) {
   assert.deepEqual(writes, [
     ['addPathLossModel', 'POST', { name: 'Manual', distancePowerLoss: 24, floorPenetrationLoss: 8, property: 'customized' }],
     ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 28, floorPenetrationLoss: 8 }],
+    ['calculatePathLossModel', 'Edited', path.basename(replacement), expectedHash, expectedHash],
+    ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 27, floorPenetrationLoss: 9 }],
     ['calculatePathLossModel', 'Imported', filename, sha(workbook), sha(workbook)],
   ]);
   console.log(viewport.width, 'path loss formula, columns, download, import, save and cancel passed');

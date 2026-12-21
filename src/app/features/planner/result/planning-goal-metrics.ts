@@ -23,6 +23,13 @@ export function ratio(value: unknown): number | null {
   return n === null || n < 0 || n > 100 ? null : n > 1 ? n / 100 : n;
 }
 
+// Statistics already use percent, even for very low coverage. Evaluation
+// results carry fractions in explicit ratio fields.
+function statisticsRatio(value: unknown): number | null {
+  const percent = asFiniteNumber(value);
+  return percent === null || percent < 0 || percent > 100 ? null : percent / 100;
+}
+
 function ratioMetric(value: unknown): number | null {
   const node = record(value);
   return ratio(node['ratio']) ?? ratio(node['areaRatio']) ?? ratio(node['countRatio']) ?? ratio(value);
@@ -170,16 +177,16 @@ export function wholeActual(
     const total = rows(output['uePerformanceAnalysis'])
       .map(record)
       .find((row) => row['floorId'] === -1 || row['floorName'] === 'Total');
-    return ratio(output['ueCoverage'] ?? total?.['coverage']);
+    return statisticsRatio(output['ueCoverage'] ?? total?.['coverage']);
   }
 
   const stats = fieldSummary(output);
-  if (metric === 'coverage') return ratio(stats['coverage']);
+  if (metric === 'coverage') return statisticsRatio(stats['coverage']);
   if (goal.threshold?.op !== '>=') return null;
   if (metric === 'sinr' && goal.threshold?.value === 15)
-    return ratio(stats['coverageSignalQuality'] ?? stats['coverageQuality']);
+    return statisticsRatio(stats['coverageSignalQuality'] ?? stats['coverageQuality']);
   if (metric === 'rsrp' && goal.threshold?.value === -90)
-    return ratio(stats['coverageSignalStrength'] ?? stats['coverageHigh']);
+    return statisticsRatio(stats['coverageSignalStrength'] ?? stats['coverageHigh']);
   return null;
 }
 
@@ -188,7 +195,10 @@ export function areaActual(goal: AreaGoal, row: unknown): number | null {
   const avg = record(stat['avg'] ?? stat);
   switch (goal.metric) {
     case 'coverage':
-      return ratioMetric(record(stat['coverage'])['ratio'] ?? avg['coverage'] ?? avg['coverageRatio']);
+      return (
+        ratioMetric(record(stat['coverage'])['ratio'] ?? avg['coverageRatio']) ??
+        statisticsRatio(avg['coverage'])
+      );
     case 'sinr':
       return asFiniteNumber(
         record(stat['signalQuality'])['avg'] ??

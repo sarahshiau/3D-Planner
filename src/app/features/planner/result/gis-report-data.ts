@@ -14,6 +14,7 @@ import {
 import { readCandidatePoolRows } from '../project/gis-project-history';
 import { serializeGisTaskObstacle, type GisTaskObstacleMeasurement } from '../project/gis-task-obstacle';
 import type { createGisReportSceneContext, ReportSceneCapture } from '../scene/report-scene-capture';
+import { stationInstallPoints } from './station-installs';
 import { readGisResultPoint } from './gis-result-point';
 import { buildGisReportSnapshot } from './gis-report-snapshot';
 import type { ResultPanelDataSource } from './result-panel-data-source';
@@ -49,10 +50,15 @@ export function exportGisProjectReport(
   return exporter.run(async (signal) => {
     const protocols = [...request.protocols];
     const includeRay = request.rayTracingAllowed && isRayTracingOutputAvailable(request.result);
-    const snapshot = structuredClone(
-      buildGisReportSnapshot(request.panelDataSource, request.selection, request.result, protocols),
+    const { ray, ...panel } = buildGisReportSnapshot(
+      request.panelDataSource,
+      request.selection,
+      request.result,
+      protocols,
     );
-    if (!includeRay) snapshot.ray = null;
+    // Ray chart options are built for this export and contain ECharts formatter functions.
+    // Keep them outside structuredClone, which only accepts serializable values.
+    const snapshot = { ...structuredClone(panel), ray: includeRay ? ray : null };
     const report = {
       projectName: request.projectName,
       generatedAt: new Date(),
@@ -140,7 +146,7 @@ export function prepareGisReportData(input: GisReportInput) {
       const existing = (isWifi ? (chosen?.defaultAp ?? chosen?.defaultBs) : chosen?.defaultBs) ?? [];
       const candidates = isWifi
         ? (chosen?.plannedAp ?? chosen?.candidateAp ?? chosen?.candidateBs)
-        : (chosen?.plannedBs ?? chosen?.candidateBs);
+        : stationInstallPoints(chosen);
       const inputExisting = (isWifi ? resultInput.apList?.defaultAp : resultInput.bsList?.defaultBs) ?? [];
       const prefix = isWifi ? 'AP' : 'BS';
       return {

@@ -1,5 +1,5 @@
 import { AntennaApiDto } from '../models/antenna/antenna.api.dto';
-import { isWifiAntennaName } from './radio-band-options.util';
+import { matchesAntennaNetworkKind } from './radio-band-options.util';
 
 export function positiveResourceId(value: unknown): number | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null;
@@ -20,7 +20,7 @@ export function firstResourceId(rows: unknown[], ...keys: string[]): number | nu
 
 export function selectDefaultAntenna(list: AntennaApiDto[], preferWifi?: boolean): AntennaApiDto | null {
   const candidates = list.filter(a => a && positiveResourceId(a.antennaID) !== null);
-  const matched = preferWifi === undefined ? [] : candidates.filter(a => isWifiAntennaName(a.antennaName) === preferWifi);
-  const pool = matched.length ? matched : candidates;
+  const pool = preferWifi === undefined ? candidates
+    : candidates.filter(a => matchesAntennaNetworkKind(a.antennaName, preferWifi, a.protocol));
   return pool.find(a => a.property === 'default' || ['default', 'system'].includes(String(a.user).toLowerCase())) ?? pool[0] ?? null;
 }

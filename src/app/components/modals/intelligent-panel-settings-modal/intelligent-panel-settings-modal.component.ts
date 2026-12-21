@@ -71,6 +71,8 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
   profileOptions: RisProfileSelectOption[] = [];
   loadingRisOptions = false;
   loadingProfileOptions = false;
+  private profileRequest = 0;
+  private readonly verticalRules = [Validators.required, Validators.min(-90), Validators.max(90)];
 
   selectedRisFrequencyText = '';
   selectedRisManufacturer = '';
@@ -93,7 +95,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       risId: [null, [Validators.required]],
       profileId: [null, [Validators.required]],
       installHorizontalAngle: [0, [Validators.required]],
-      installVerticalAngle: [0, [Validators.required]],
+      installVerticalAngle: [0, this.verticalRules],
       installation: ['wall'],
     });
 
@@ -103,14 +105,10 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
         { profileId: null },
         { emitEvent: false },
       );
-      if (risId != null) {
-        this.loadProfileOptions(risId);
-      } else {
-        this.profileOptions = [];
-        this.clearProfileSelection();
-      }
+      this.loadProfileOptions(risId);
     });
 
+    this.form.get('installation')?.valueChanges.subscribe(() => this.applyVariantValidators());
     this.form.get('profileId')?.valueChanges.subscribe((profileId: number | null) => {
       this.applySelectedProfile(profileId);
     });
@@ -145,8 +143,13 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     this.close.emit();
   }
 
+  get validProfile(): boolean {
+    return !this.loadingProfileOptions && this.profileOptions.some(option =>
+      option.value > 0 && option.value === Number(this.form.get('profileId')?.value));
+  }
+
   onConfirm(): void {
-    if (!this.row || this.form.invalid) {
+    if (!this.row || this.form.invalid || !this.validProfile) {
       this.form.markAllAsTouched();
       return;
     }
@@ -177,13 +180,12 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       { emitEvent: false },
     );
 
+    this.applyVariantValidators();
     this.applySelectedRis(this.form.get('risId')?.value ?? null);
     this.applySelectedProfile(this.form.get('profileId')?.value ?? null);
 
     const risId = this.form.get('risId')?.value;
-    if (risId != null) {
-      this.loadProfileOptions(risId);
-    }
+    this.loadProfileOptions(risId);
   }
 
   loadRisOptions(): void {
@@ -232,11 +234,11 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
   }
 
   loadProfileOptions(risId: number | null): void {
-    if (risId == null) {
-      this.profileOptions = [];
-      this.clearProfileSelection();
-      return;
-    }
+    const request = ++this.profileRequest;
+    this.loadingProfileOptions = false;
+    this.profileOptions = [];
+    this.clearProfileSelection();
+    if (risId == null) return;
 
     this.loadingProfileOptions = true;
     const session = this.authService.getSessionInfo();
@@ -245,6 +247,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       .get<any[]>(`${environment.apiUrl}/api/getRisProfiles/${risId}/${session}`)
       .subscribe({
         next: (rows) => {
+          if (request !== this.profileRequest) return;
           this.profileOptions = (rows || []).map((row: any) => ({
             value: Number(row.profileID ?? row.profileId ?? 0),
             label: row.profileName,
@@ -258,7 +261,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
           this.loadingProfileOptions = false;
 
           const currentProfileId = this.form.get('profileId')?.value;
-          if (currentProfileId == null && this.profileOptions.length > 0) {
+          if ((currentProfileId == null || (this.variant === 'placeable' && !this.validProfile)) && this.profileOptions.length > 0) {
             const first = this.profileOptions[0];
 
             this.form.patchValue(
@@ -276,6 +279,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
           }
         },
         error: (err) => {
+          if (request !== this.profileRequest) return;
           console.error('[IntelligentPanelSettingsModal] failed to load RIS profiles', err);
           this.loadingProfileOptions = false;
           this.profileOptions = [];
@@ -336,14 +340,14 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     const profile = this.form.get('profileId');
     const horizontal = this.form.get('installHorizontalAngle');
     const vertical = this.form.get('installVerticalAngle');
-    if (this.variant === 'placeable') {
+    if (this.variant === 'placeable' && this.form.get('installation')?.value !== 'custom') {
       profile?.clearValidators();
       horizontal?.clearValidators();
       vertical?.clearValidators();
     } else {
       profile?.setValidators([Validators.required]);
       horizontal?.setValidators([Validators.required]);
-      vertical?.setValidators([Validators.required]);
+      vertical?.setValidators(this.verticalRules);
     }
     profile?.updateValueAndValidity({ emitEvent: false });
     horizontal?.updateValueAndValidity({ emitEvent: false });

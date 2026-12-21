@@ -177,7 +177,13 @@ function buildFieldObjectChapter(
       ),
     );
     if (!snapshot.isSimulation) {
-      blocks.push(...cardsToBlocks(group.sample.plannedBsCards, bsLabel, `建議${bsLabel}`));
+      // 5G suggestions can add an antenna to an existing station. Each card already names its installation.
+      const planned = group.sample.plannedBsCards;
+      blocks.push(
+        ...(group.protocols.includes('5G')
+          ? cardsToBlocks(planned, '安裝項目')
+          : cardsToBlocks(planned, bsLabel, `建議${bsLabel}`)),
+      );
     }
     sections.push({
       title: `${prefix}${bsLabel}資訊`,
@@ -452,9 +458,12 @@ function cardsToBlocks(cards: ReportInfoCard[], firstColumn: string, title?: str
       continue;
     }
     if (list.length === 1 && labels.length > 4) {
+      // Key-value tables have no station column. Keep the individual
+      // installation title even on the first table of a group.
+      const cardTitle = list[0].title;
       blocks.push({
         kind: 'keyValue',
-        title: blockTitle ?? list[0].title,
+        title: blockTitle && !cardTitle.startsWith(blockTitle) ? `${blockTitle} · ${cardTitle}` : cardTitle,
         headers: ['項目', '數值'],
         rows: list[0].items,
       });

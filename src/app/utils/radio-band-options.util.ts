@@ -1,7 +1,7 @@
 /** 依場域 wifiBand / 5G band 產生 AP／基站參數表單選項 */
 
 export type WifiFieldBand = '2.4GHz' | '5GHz' | '6GHz' | '900MHz';
-export type FiveGFieldBand = 'n78' | 'n79' | 'n257' | 'n258';
+export type FiveGFieldBand = 'n1' | 'n41' | 'n78' | 'n79' | 'n257' | 'n258';
 
 export type SelectOptionNumber = { value: number; label: string };
 export type SelectOptionString = { value: string; label: string };
@@ -56,6 +56,7 @@ export function normalizeWifiFieldBand(raw: string | null | undefined): WifiFiel
 
 export function normalizeFiveGFieldBand(raw: string | null | undefined): FiveGFieldBand {
   const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'n1' || value === 'n41') return value;
   if (value === 'n79') return 'n79';
   if (value === 'n257') return 'n257';
   if (value === 'n258') return 'n258';
@@ -242,21 +243,45 @@ export interface NrBandFormOptions {
   modulations: SelectOptionString[];
 }
 
-export function getNrBandFormOptions(fiveGBandRaw?: string | null): NrBandFormOptions {
-  const band = normalizeFiveGFieldBand(fiveGBandRaw);
-
-  if (isFr2FiveGBand(band)) {
-    return {
-      subcarrierSpacings: toNumberOptions([60, 120]),
-      bandwidths: toNumberOptions([50, 100, 200]),
-      layers: LAYER_OPTIONS_POWER_OF_TWO,
-      modulations: NR_MODULATION,
-    };
-  }
-
+// Same active carriers as self-planning-3d/src/radio-tables/3gpp.json.
+// Existing sites use band-specific limits. Planning settings only require positive NRB.
+type Widths = Record<number, number[]>;
+const fr2: Widths = { 60: [50, 100, 200], 120: [50, 100, 200, 400] };
+const fr1: Widths = {
+  15: [3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+  30: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100],
+  60: [10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100],
+};
+const candidateFr2: Widths = { ...fr2, 480: [400, 800, 1600], 960: [400, 800, 1600, 2000] };
+function fr1Band(low: number[], high: number[]): Widths {
+  return { 15: low, 30: high, 60: high };
+}
+const widths: Record<FiveGFieldBand, Widths> = {
+  n1: fr1Band([5, 10, 15, 20, 25, 30, 40, 45, 50], [10, 15, 20, 25, 30, 40, 45, 50]),
+  n41: fr1Band(fr1[15].slice(1), fr1[60]),
+  n78: fr1Band([10, 15, 20, 25, 30, 40, 50], [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100]),
+  n79: fr1Band([10, 20, 30, 40, 50], [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]),
+  n257: fr2, n258: fr2,
+};
+export function nrFrequencyRange(band: FiveGFieldBand, uplink = false): number[] {
   return {
-    subcarrierSpacings: toNumberOptions([15, 30, 60]),
-    bandwidths: toNumberOptions([5, 10, 15, 20, 25, 30, 40, 50]),
+    n1: uplink ? [1920, 1980] : [2110, 2170], n41: [2496, 2690],
+    n78: [3300, 3800], n79: [4400, 5000], n257: [26500, 29500], n258: [24250, 27500],
+  }[band];
+}
+
+export function planningWidths(frequency: number): Widths {
+  if (frequency >= 410 && frequency <= 7125) return fr1;
+  if (frequency >= 24250 && frequency <= 71000) return candidateFr2;
+  return {};
+}
+
+export function getNrBandFormOptions(fiveGBandRaw?: string | null, scs?: number): NrBandFormOptions {
+  const table = widths[normalizeFiveGFieldBand(fiveGBandRaw)];
+  const spacings = Object.keys(table).map(Number);
+  return {
+    subcarrierSpacings: toNumberOptions(spacings),
+    bandwidths: toNumberOptions(table[scs ?? spacings[0]] ?? []),
     layers: LAYER_OPTIONS_POWER_OF_TWO,
     modulations: NR_MODULATION,
   };
@@ -304,17 +329,20 @@ export function ensureOptionValue<T>(
   return options[0]?.value ?? current;
 }
 
-/** 系統預設天線：名稱含 WiFi → Wi-Fi；否則視為 5G */
+/** Legacy catalog entries without protocol metadata. */
 export function isWifiAntennaName(name: string | null | undefined): boolean {
-  return /wifi/i.test(String(name ?? ''));
+  return /wi[-_ ]?fi/i.test(String(name ?? ''));
 }
 
 export function matchesAntennaNetworkKind(
   name: string | null | undefined,
-  isWifiMode: boolean
+  isWifiMode: boolean,
+  protocol?: string | null,
 ): boolean {
-  const wifiNamed = isWifiAntennaName(name);
-  return isWifiMode ? wifiNamed : !wifiNamed;
+  const kind = String(protocol ?? '').trim().toLowerCase().replace(/[-_ ]/g, '');
+  if (kind === 'wifi' || kind === 'wlan') return isWifiMode;
+  if (kind === '5g' || kind === 'nr') return !isWifiMode;
+  return isWifiAntennaName(name) === isWifiMode;
 }
 
 /** UI antennaMode(default|custom) → API property(default|customized) */

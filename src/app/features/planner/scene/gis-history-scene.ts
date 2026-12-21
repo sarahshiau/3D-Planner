@@ -25,7 +25,7 @@ import {
   validateRegionShape,
 } from '../../../utils/regional-division-shape.util';
 import type { GisHistoryEntities } from '../project/gis-project-history';
-import { GIS_BUILDING_MATERIAL_ID, isGisTaskBuilding } from '../project/gis-task-obstacle';
+import { GIS_BUILDING_MATERIAL_ID } from '../project/gis-task-obstacle';
 import type { GisFieldSceneSync } from './gis-field-scene-sync';
 import { color3FromRegionColor } from './gis-obstacle-appearance';
 import { GIS_BUILDING_MATERIAL_NAME, type GisObstacleScene } from './gis-obstacle-scene';
@@ -315,53 +315,23 @@ function restoreCandidateMarkers(
     if (!position) continue;
     const { x, y, z } = ctx.obstacles.floorRowToSceneWorld(position.x, position.y, position.z);
     const row = ctx.radio.placeCandidate(ctx.location, new Vector3(x, y, z), 'ground', 'ris_placeable');
+    const angles = readRisInstallationAngles(item);
+    if (item?.angle?.thetaDeg == null && item?.insVertical == null && item?.installation === 'Ceiling') {
+      angles.insVertical = 90;
+    }
     ctx.field.updateCandidateRis(row.id, {
       ...position,
       candidateId: item?.id,
-      ...readRisInstallationAngles(item),
-      installation: item?.installation,
+      ...angles,
+      installation:
+        angles.insVertical === 90 ? 'Ceiling' : angles.insVertical === 0 ? 'Hanging' : 'Customized',
       risId: item?.risId ?? item?.risID ?? item?.modelId,
       profileId: item?.profileId ?? item?.profileID,
     });
   }
 }
 
-function matchHistoryObstacle(
-  rows: ObstacleFieldRow[],
-  obstacle: any,
-  name: string,
-  anchor: GpsAnchor | null,
-  matches: Set<string>,
-): ObstacleFieldRow | undefined {
-  const named = name ? rows.find((row) => row.id === name) : undefined;
-  if (named) return named;
-  if (
-    Number(obstacle?.shape ?? 0) !== 4 &&
-    !name.startsWith('building_') &&
-    !Array.isArray(obstacle?.footprintPoints)
-  )
-    return;
-  const point = readRelativeMeters(obstacle?.position, anchor);
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-  const length = Number(obstacle?.obstLength ?? 0);
-  const width = Number(obstacle?.obstWidth ?? 0);
-  const tolerance = Math.max(5, Math.max(width || 0, length || 0) * 0.5);
-  let closest: ObstacleFieldRow | undefined;
-  let distance = Infinity;
-  for (const row of rows) {
-    if ((!isGisTaskBuilding(row) && row.metadata?.osmId == null) || matches.has(row.id)) continue;
-    const offset = Math.hypot(Number(row.x) - point.x, Number(row.y) - point.y);
-    if (offset <= tolerance && offset < distance) {
-      distance = offset;
-      closest = row;
-    }
-  }
-  if (closest) matches.add(closest.id);
-  return closest;
-}
-
 function restoreObstacles(ctx: GisHistoryScene, list: any[]): void {
-  const matches = new Set<string>();
   const shapeMap: Record<string, string> = { '0': 'box', '1': 'sphere', '2': 'cylinder', '4': 'building' };
   for (const obstacle of list) {
     const { x, y, z, world } = readGisHistoryLocation(obstacle?.position, ctx.gpsAnchor, ctx.obstacles);
@@ -386,39 +356,13 @@ function restoreObstacles(ctx: GisHistoryScene, list: any[]): void {
       materialName,
       color: normalizeObstacleColorHex(obstacle?.color),
     };
-    const existing = matchHistoryObstacle(
-      ctx.field.snapshot.obstacles,
-      obstacle,
-      name,
-      ctx.gpsAnchor,
-      matches,
-    );
-    if (existing) {
-      const polygon = Number(obstacle?.shape) === 4 || footprint.length >= 3;
-      ctx.field.updateObstacle(
-        existing.id,
-        polygon
-          ? {
-              ...patch,
-              shape: 'building',
-              isBuildingObstacle: true,
-              metadata: {
-                ...existing.metadata,
-                ...(footprint.length >= 3 ? { footprintVertices: footprint } : {}),
-              },
-            }
-          : patch,
-      );
-      continue;
-    }
-    if (
-      footprint.length >= 3 &&
-      (Number(obstacle?.shape) === 4 || name.startsWith('building_') || shape === 'building')
-    ) {
+    if (footprint.length >= 3) {
       ctx.obstacles.restorePolygonBuilding(footprint, patch, name);
       continue;
     }
-    if (shape === 'building') continue;
+    if (shape === 'building') {
+      throw new Error('建物 ' + name + ' 缺少完整的存檔外框，請檢查專案資料');
+    }
     const { row } = ctx.editing.placePrimitive(shape, { ...ctx.location, point: world, surface: 'ground' });
     ctx.field.updateObstacleGeometry(row.id, {
       ...patch,
@@ -515,7 +459,7 @@ export async function restoreGisHistoryScene(
           z,
           rxGain: 0,
           protocol: String(bs?.protocol ?? ''),
-          ...mapBsParamsToExistingBsRow(bs?.params ?? {}, bs),
+          ...mapBsParamsToExistingBsRow(bs?.params ?? {}, bs, ctx.band),
           ...(Array.isArray(bs.antenna) && {
             restoredAntennas: historicalAntennas(bs.antenna, ctx, { x, y, z }),
           }),

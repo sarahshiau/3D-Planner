@@ -1,11 +1,12 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { PathLossModelRow, UpdatePathLossModelPayload } from '../../../models/pathloss-model.model';
 
+export type PathlossEditPayload = UpdatePathLossModelPayload & { file?: File | null };
+
 export interface PathlossEditDraft {
   name: string;
   distancePowerLoss: string;
   floorPenetrationLoss: string;
-  fileName?: string;
   file?: File | null;
 }
 
@@ -16,16 +17,16 @@ export interface PathlossEditDraft {
 })
 export class PathlossModelEditModalComponent {
   @Input() zIndexBase = 3030;
+  @Input() updating = false;
   @Input() row!: PathLossModelRow;
 
   @Output() close = new EventEmitter<void>();
-  @Output() confirm = new EventEmitter<UpdatePathLossModelPayload>();
+  @Output() confirm = new EventEmitter<PathlossEditPayload>();
 
   draft: PathlossEditDraft = {
     name: '',
     distancePowerLoss: '',
     floorPenetrationLoss: '',
-    fileName: '',
     file: null,
   };
 
@@ -36,7 +37,6 @@ export class PathlossModelEditModalComponent {
       name: this.row?.name ?? '',
       distancePowerLoss: String(this.row?.distancePowerLoss ?? ''),
       floorPenetrationLoss: String(this.row?.floorPenetrationLoss ?? ''),
-      fileName: '',
       file: null,
     };
 
@@ -70,6 +70,7 @@ export class PathlossModelEditModalComponent {
     const file = input.files?.[0] ?? null;
 
     const ok = !!file && /\.(xlsx|xls)$/i.test(file.name);
+    this.draft.file = ok ? file : null;
     if (!ok) {
       this.selectedFileName = '';
       input.value = '';
@@ -80,7 +81,8 @@ export class PathlossModelEditModalComponent {
   }
 
   onConfirm(): void {
-    const payload: UpdatePathLossModelPayload = {
+    const payload: PathlossEditPayload = {
+      file: this.draft.file,
       id: this.row.id,
       name: this.draft.name ?? this.row.name,
       distancePowerLoss: Number(this.draft.distancePowerLoss ?? this.row.distancePowerLoss),

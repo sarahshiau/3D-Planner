@@ -29,8 +29,8 @@ export interface ExistingBsDuplexTddParam {
 }
 
 export interface ExistingBsDuplexFddParam {
-  dl?: { frequency: number; bandwidth: string; scs: string; mcsTable: string; mimo: number };
-  ul?: { frequency: number; bandwidth: string; scs: string; mcsTable: string; mimo: number };
+  dl?: { frequency: number; bandwidth: string | number; scs: string | number; mcsTable: string; mimo: number };
+  ul?: { frequency: number; bandwidth: string | number; scs: string | number; mcsTable: string; mimo: number };
 }
 
 export interface ExistingBsRadioConfig {
@@ -456,7 +456,10 @@ export function createDefaultRegionalDivisionRow(
 
 /** 結果頁尚未接選定 API 時，用這份清單標示被抽中的可放置位置。 */
 export interface SuggestedInstallPick {
-  kind: 'bs' | 'ris';
+  kind: 'bs' | 'das' | 'ris';
+  antennaId?: number;
+  candidateId?: number;
+  title?: string;
   fieldRowId: string;
   /** 建議序號，與地圖標籤上的編號一致。 */
   seq: number;

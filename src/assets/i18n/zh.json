@@ -46,6 +46,7 @@
   "模型 ID：{{id}}": "模型 ID：{{id}}",
   "共{{count}}處": "共{{count}}處",
   "共{{count}}台": "共{{count}}台",
+  "基站 {{id}} 加裝天線 {{antenna}}": "基站 {{id}} 加裝天線 {{antenna}}",
   "建議基站 {{id}}": "建議基站 {{id}}",
   "{{value}} 元": "{{value}} 元",
   "建議 RIS {{id}}": "建議 RIS {{id}}",

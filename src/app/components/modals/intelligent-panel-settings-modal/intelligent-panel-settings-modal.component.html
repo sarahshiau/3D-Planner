@@ -70,7 +70,7 @@
           </div>
         </div>
 
-        <div class="form-row" *ngIf="variant !== 'placeable'">
+        <div class="form-row" *ngIf="variant !== 'placeable' || form.get('installation')?.value === 'custom'">
           <div class="label-cell">{{ '安裝水平角' | translate }}</div>
           <div class="field-cell field-cell--range">
             <input
@@ -82,20 +82,22 @@
           </div>
         </div>
 
-        <div class="form-row" *ngIf="variant !== 'placeable'">
+        <div class="form-row" *ngIf="variant !== 'placeable' || form.get('installation')?.value === 'custom'">
           <div class="label-cell">{{ '安裝垂直角' | translate }}</div>
           <div class="field-cell field-cell--range">
             <input
               class="text-input text-input--sm"
               type="number"
-              formControlName="installVerticalAngle"
+              formControlName="installVerticalAngle" min="-90" max="90"
             />
             <span class="unit">deg</span>
           </div>
         </div>
+        <div *ngIf="form.get('installVerticalAngle')?.invalid" role="alert">安裝垂直角須介於 −90° 與 90° 之間</div>
+        <div *ngIf="!loadingProfileOptions && !validProfile && form.get('risId')?.value" role="alert">目前型號沒有有效配置，請重新選擇。</div>
 
         <div class="form-row">
-          <div class="label-cell">{{ (variant === 'placeable' ? '運作頻段(MHz)' : '運作頻段') | translate }}</div>
+            <div class="label-cell">{{ (variant === 'placeable' ? '運作頻段(MHz)' : '運作頻段') | translate }}</div>
           <div class="field-cell field-cell--readonly">
             {{ selectedRisFrequencyText || '-' }}
           </div>
@@ -168,7 +170,7 @@
 
     <div class="modal-footer modal-footer--right">
       <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">
+      <button class="primary-btn" type="button" [disabled]="!validProfile || form.invalid" (click)="onConfirm()">
         {{ '確定' | translate }}
       </button>
     </div>

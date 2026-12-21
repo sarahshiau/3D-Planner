@@ -8,8 +8,9 @@ import { AlertService } from 'src/app/services/alert.service';
 import { AuthService } from 'src/app/services/auth.service';
 import {
   PathLossModelRow,
-  UpdatePathLossModelPayload,
 } from '../../../models/pathloss-model.model';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
+import type { PathlossEditPayload } from '../pathloss-model-edit-modal/pathloss-model-edit-modal.component';
 import type {
   PathlossManualPayload,
   PathlossImportPayload,
@@ -171,16 +172,40 @@ export class PathlossModelManageModalComponent implements OnInit {
     this.editTarget = null;
   }
 
-  async onEditConfirm(payload: UpdatePathLossModelPayload): Promise<void> {
+  async onEditConfirm(payload: PathlossEditPayload): Promise<void> {
     if (this.updating) return;
     this.updating = true;
 
     try {
+      let coefficients: Pick<PathlossApiDto, 'distancePowerLoss' | 'floorPenetrationLoss'> = payload;
+      if (payload.file) {
+        const session = this.auth.getSessionInfo();
+        const { id } = await this.pathlossService.calculateFromFile(session, {
+          file: payload.file,
+          name: payload.name,
+          sha256sum: await sha256HexFromArrayBuffer(await payload.file.arrayBuffer()),
+          property: 'customized',
+        });
+        if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid calculation ID');
+
+        // Calculation runs in the background. Keep the original model ID for the update.
+        let result: PathlossApiDto | null = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          result = await this.pathlossService.getCalculatedModelAfterDelay(session, id);
+          if (result && result.distancePowerLoss > 0 && Number.isFinite(result.floorPenetrationLoss)) break;
+          result = null;
+        }
+        if (!result) {
+          this.alertService.error('尚未取得計算結果，請稍後重新整理清單。');
+          return;
+        }
+        coefficients = result;
+      }
       await this.pathlossService.updatePathLossModel({
         id: payload.id,
         name: payload.name,
-        distancePowerLoss: payload.distancePowerLoss,
-        floorPenetrationLoss: payload.floorPenetrationLoss,
+        distancePowerLoss: coefficients.distancePowerLoss,
+        floorPenetrationLoss: coefficients.floorPenetrationLoss,
         property: payload.property === 'default' ? 'default' : 'customized',
       });
       await this.refresh();

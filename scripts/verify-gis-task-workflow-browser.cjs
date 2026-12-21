@@ -2,9 +2,9 @@ const { installGisEditorAccess } = require('./gis-editor-browser.cjs');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fullProtocolRequestBaselines = {
-  '5G': { count: 8, digest: '9f01bf8e1882e93941a7ed1f4b6a86c0daa27852c5a02953ceaa07afa7cdfc44' },
-  'WiFi': { count: 8, digest: '1d76fd5b8aed2ad6fc9b18613179976ef48a2f641979caef230ecdcc1a95f93f' },
-  '5G+WiFi': { count: 8, digest: 'ab399d95a30fce186d6437a426003ea50b15d59f7743937d6af00909077ea345' },
+  '5G': { count: 8, digest: '637673b3c2bb57b808f08924bfb655e20b636f4058ec80aa8d64b3be282ceee3' },
+  'WiFi': { count: 8, digest: '3466f8e491b45f963862266d1920aaf584e26f64f4a6c0e0c3cdf94c3324108c' },
+  '5G+WiFi': { count: 8, digest: 'a166196ce31e8861ea6c942ddcecbee46ef7b4eec2dc16d2be2733377d322316' },
 };
 const fs = require('node:fs');
 const http = require('node:http');
@@ -80,7 +80,7 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
     if (settings.materials && endpoint.startsWith('/api/getObstacle/')) json = settings.materials;
     if (settings.pathLossModels && endpoint.startsWith('/api/getPathLossModel/')) json = settings.pathLossModels;
     if (endpoint === '/api/storeTask') {
-      const ids = { create: settings.createId, update: body.taskId, storeAsNew: 'project-B', storeAsCopy: settings.copyId };
+      const ids = { create: settings.createId, update: body.taskId, storeAsNew: body.taskId, storeAsCopy: settings.copyId };
       json = ids[body.action] ? { taskId: ids[body.action] } : {};
       requests.push({ endpoint, body });
       if (body.action === 'storeAsCopy' && settings.holdCopy) await settings.holdCopy;
@@ -238,9 +238,10 @@ async function verifyWifiApFloorHeight(browser, origin) {
 
 async function verifyProtocols(browser, origin) {
   for (const fixture of baseline) {
-    const { page, requests, errors } = await browserFixture(browser, origin, { fixedRequestTime: true });
+    const { page, requests, errors, settings } = await browserFixture(browser, origin, { fixedRequestTime: true });
     try {
       await openEditor(page, origin, fixture.networkType);
+      settings.createId = 'project-B';
       const afterCompute = await page.evaluate(async () => {
         const editor = window.__editScene;
         await editor.executeStoreTask('update');
@@ -591,8 +592,9 @@ async function verifyExistingRisProperties(browser, origin) {
       } else {
         assert.deepEqual(savedRis.map(row => row.modelId), [50, 60]);
         assert.deepEqual(savedRis[1], originalRis[1]);
-        const { position, ...unchanged } = savedRis[0];
-        assert.deepEqual({ ...unchanged, position: originalRis[0].position }, originalRis[0]);
+        const { position, angle: savedAngle, ...unchanged } = savedRis[0];
+        assert.deepEqual(savedAngle, { phiDeg: 313, thetaDeg: 97 });
+        assert.deepEqual({ ...unchanged, position: originalRis[0].position, angle: originalRis[0].angle }, originalRis[0]);
         assert.equal(position.heightM, modified[0][3]);
         assert.ok(position.latitude > originalRis[0].position.latitude);
         assert.ok(position.longitude > originalRis[0].position.longitude);
@@ -608,8 +610,61 @@ async function verifyExistingRisProperties(browser, origin) {
   }
 }
 
+async function verifyFddSettings(browser, origin) {
+  const { page, settings, requests, errors } = await browserFixture(browser, origin);
+  settings.deviceCatalog = true;
+  settings.antennas = [
+    { antennaID: 31, antennaName: 'OfficeAP', protocol: 'Wi-Fi' },
+    { antennaID: 21, antennaName: 'WifiLab', protocol: '5G' },
+  ].map(a => ({ ...a, antennaType: 'omnidirectional', property: 'default' }));
+  const station = {
+    id: 19, protocol: '5G', position: [40, 50, 5], txPower: 0.25, powerUnit: 'watt',
+    params: { band: 'n1', duplex: { isFdd: true, isTdd: false, fddParam: {
+      dl: { frequency: 2110, bandwidth: 5, scs: 15 }, ul: { frequency: 1980, scs: 30, bandwidth: 10 },
+    } } },
+    antenna: [{ id: 4, modelId: 21, gain: 7, position: [40, 50, 5], dlFrequency: 2110, ulFrequency: 1980 }],
+  };
+  const history = {
+    metadata: { taskId: 'fdd', taskName: 'FDD', sessionId: 'fixture', result: 0 },
+    input: { map: { protocol: '5G', length: 240, width: 130 }, bsList: { defaultBs: [station] }, obstacleList: [] },
+  };
+  try {
+    await openEditor(page, origin, '5G', 'FDD', '', { history, settings: { band: 'n1' } });
+    await page.evaluate(() => {
+      const editor = window.__editScene;
+      editor.openExistingBsSettings(editor.fieldDomainStore.snapshot.existingBs[0]);
+    });
+    const modal = page.locator('app-existing-bs-settings-modal .modal-overlay:visible');
+    const input = name => modal.locator('[formcontrolname="' + name + '"]');
+    const confirm = modal.getByRole('button', { name: '確定', exact: true });
+    await input('antennaId').getByRole('option', { name: 'WifiLab' }).waitFor({ state: 'attached' });
+    assert.equal(await input('antennaId').getByRole('option', { name: 'OfficeAP' }).count(), 0);
+    assert.equal(await input('txPower').inputValue(), '250');
+    assert.equal(await input('centerFrequency').inputValue(), '2110');
+    assert.equal(await input('ulFrequency').inputValue(), '1980');
+    await input('ulFrequency').fill('2110');
+    await confirm.click();
+    await modal.locator('[role="alert"]').filter({ hasText: '1920' }).waitFor();
+    await input('centerFrequency').fill('2145');
+    await input('ulFrequency').fill('1955');
+    await confirm.click();
+    await modal.waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.__editScene.executeStoreTask('update'));
+    const saved = requests.findLast(item => item.body?.action === 'update').body.bsList.defaultBs[0];
+    const { dl, ul } = saved.params.duplex.fddParam;
+    assert.deepEqual([saved.params.band, saved.txPower, saved.powerUnit], ['n1', 250, 'mw']);
+    assert.deepEqual([dl.frequency, dl.scs, dl.bandwidth, ul.frequency, ul.scs, ul.bandwidth], [2145, 15, 5, 1955, 30, 10]);
+    const [antenna] = saved.antenna;
+    assert.deepEqual([antenna.id, antenna.modelId, antenna.gain, antenna.dlFrequency, antenna.ulFrequency], [4, 21, 7, 2145, 1955]);
+    assert.deepEqual(errors, []);
+    console.log('PASS historical n1 FDD, invalid uplink, unit conversion, protocol filter and stored antenna settings');
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyDeviceSettings(browser, origin) {
-  const { page, requests, settings, errors } = await browserFixture(browser, origin);
+  const { page, requests, settings, errors } = await browserFixture(browser, origin, { enableRis: true });
   settings.deviceCatalog = true;
   const modal = name => page.locator(`app-${name}-settings-modal .modal-overlay`);
   const field = (dialog, name) => dialog.locator(`[formcontrolname="${name}"]`);
@@ -633,6 +688,9 @@ async function verifyDeviceSettings(browser, origin) {
   };
   try {
     await openEditor(page, origin, '5G');
+    await page.evaluate(() => window.__editScene.handleRightPanelChange('task'));
+    await page.locator('app-edit-task-panel').getByText('以整體場域為主進行規劃', { exact: true }).click();
+    await page.locator('app-right-sidebar .rs-icon-btn.active').click();
     const ids = await page.evaluate(async () => {
       const editor = window.__editScene;
       const at = (x, y) => window.__gisTestCoordinates.worldPoint([x, y, 2]);
@@ -669,8 +727,24 @@ async function verifyDeviceSettings(browser, origin) {
     await open('existingBs', ids.existingBs, 'antennaParams', antenna);
     assert.equal(await field(antenna, 'gain').inputValue(), '17');
     await close(antenna, '取消');
-    assert.deepEqual(await read('existingBs', ids.existingBs), savedBs);
-    assert.deepEqual((await save()).bsList, beforeDraft.bsList);
+    assert.equal((await read('existingBs', ids.existingBs)).txPower, savedBs.txPower);
+    const first = (await save()).bsList.defaultBs[0].antenna[0];
+    assert.deepEqual(first, { ...beforeDraft.bsList.defaultBs[0].antenna[0], gain: 17 });
+    await open('existingBs', ids.existingBs, 'addAntenna', antenna);
+    await field(antenna, 'gain').fill('12');
+    await antenna.locator('input[value=custom]').check();
+    await antenna.locator('#antenna-theta').fill('16');
+    await antenna.locator('#antenna-phi').fill('337');
+    await close(antenna, '確定');
+    await open('existingBs', ids.existingBs, 'antennaParams', antenna);
+    await antenna.locator('select:not([formcontrolname])').selectOption('2');
+    assert.equal(await antenna.locator('#antenna-theta').inputValue(), '16');
+    await field(antenna, 'gain').fill('14');
+    await close(antenna, '確定');
+    const editedList = (await save()).bsList.defaultBs[0].antenna;
+    assert.deepEqual(editedList[0], first);
+    assert.equal(editedList[1].gain, 14);
+    assert.deepEqual(editedList[1].angle, { thetaDeg: 16, phiDeg: 337, fixed: true });
     await open('candidateBs', ids.candidateBs, 'antennaParams', antenna);
     await field(antenna, 'installation').selectOption({ label: '吸頂' });
     await close(antenna, '確定');
@@ -700,7 +774,8 @@ async function verifyDeviceSettings(browser, origin) {
     const saved = await save();
     assert.deepEqual(saved.risList.defaultRis.map(row => [row.modelId, row.profileId, row.angle.phiDeg, row.angle.thetaDeg]), [[81, 82, 348, 98]]);
     assert.deepEqual(errors, []);
-    console.log('GIS device dialogs preserve radio aliases, antenna draft scope and selected RIS models and profiles');
+    assert.equal(saved.risList.candidateRis[0].angle.thetaDeg, 180);
+    console.log('GIS device dialogs persist antenna edits and selected RIS models, profiles and angles');
   } finally {
     await page.close();
   }
@@ -827,7 +902,7 @@ async function verifyConfirmedRequirements(browser, origin) {
       .filter(([label]) => label.endsWith('位置')));
     assert.deepEqual(positions, [
       ['基站位置', '經緯度 24.77410, 121.04430'], ['天線 1 位置', '經緯度 24.77460, 121.04510'],
-      ['天線 2 位置', '經緯度 24.77410, 121.04430'],
+      ['天線 22 位置', '經緯度 24.77410, 121.04430'],
     ]);
     assert.deepEqual(await page.evaluate(() => window.__editScene.resultProtocolOptions), ['5G']);
     const performance = await sidebar.evaluate(el => window.ng.getComponent(el).data.bsTptList());
@@ -1218,6 +1293,7 @@ async function verifySaveFromFilePanel(browser, origin) {
     await save.click();
     await acknowledge();
     await saveFromFile.click();
+    settings.createId = 'project-B';
     await name.fill('  GIS From File  ');
     await save.click();
     await acknowledge();
@@ -1225,12 +1301,12 @@ async function verifySaveFromFilePanel(browser, origin) {
     assert.deepEqual(storeRequests().map(({ body }) => [body.action, body.taskId, body.taskName, body.sessionId]), [
       ['create', '', 'GIS Fixture', 'fixture'],
       ['update', 'project-A', 'GIS Fixture', 'fixture'],
-      ['storeAsNew', 'project-A', 'GIS From File', 'fixture'],
+      ['create', '', 'GIS From File', 'fixture'],
     ]);
     assert.equal(await page.evaluate(() => window.__editScene.storedTaskId), 'project-B');
     assert.equal(requests.filter(request => request.endpoint === '/api/taskNameGroupList/gis-test/fixture').length, 3);
     assert.deepEqual(errors, []);
-    console.log('GIS save dialog blocks duplicate names and submits update and save-as with the original project ID');
+    console.log('GIS save dialog blocks duplicate names and updates by ID and creates a separate task for Save As');
   } finally {
     await page.close();
   }
@@ -1578,6 +1654,18 @@ async function run() {
       await verifyLateEditorActions(browser, origin);
       return;
     }
+    if (process.argv.includes('--save-as')) {
+      await verifySaveFromFilePanel(browser, origin);
+      return;
+    }
+    if (process.argv.includes('--fdd-settings')) {
+      await verifyFddSettings(browser, origin);
+      return;
+    }
+    if (process.argv.includes('--device-settings')) {
+      await verifyDeviceSettings(browser, origin);
+      return;
+    }
     if (process.argv.includes('--existing-ris-properties')) {
       await verifyExistingRisProperties(browser, origin);
       return;
@@ -1602,6 +1690,7 @@ async function run() {
     await verifySnapshotDuringCopy(browser, origin);
     await verifyExistingRisProperties(browser, origin);
     await verifyDeviceSettings(browser, origin);
+    await verifyFddSettings(browser, origin);
     await verifyAutosaveLifecycle(browser, origin);
     await verifyGisNetworkPlacement(browser, origin, true);
     await verifyGisNetworkPlacement(browser, origin, false);

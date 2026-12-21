@@ -87,6 +87,8 @@ async function run() {
     let release;
     settings.hold = new Promise(resolve => { release = resolve; });
     settings.percent = { pathLoss: { progress: 42 }, rayTracing: { progress: 0 } };
+    const startedAt = Date.now();
+    await page.clock.setFixedTime(startedAt);
     const waiting = page.waitForRequest(req => req.url().includes('/api/progress/'), { timeout: 10000 });
     await Promise.all([waiting, start.click({ timeout: 5000 })]);
     const copy = requests.find(entry => entry.body?.action === 'storeAsCopy').body;
@@ -111,10 +113,17 @@ async function run() {
     release();
     await page.getByText('42%', { exact: true }).waitFor();
     assert.equal(completedReads(), 0);
-    settings.percent = { pathLoss: { progress: 100 }, rayTracing: { progress: 0 } };
     const progressUrl = '/api/progress/job-D/fixture';
+    await page.clock.setFixedTime(startedAt + 600_000);
+    settings.progressStatus = 504;
+    const timeout = await page.waitForResponse(resp => resp.url().endsWith(progressUrl));
+    assert.equal(timeout.status(), 504);
+    settings.progressStatus = 200;
+    settings.percent = { pathLoss: { progress: 100 }, rayTracing: { progress: 0 } };
     const pendingRay = await page.waitForResponse(resp => resp.url().endsWith(progressUrl));
     assert.deepEqual(await pendingRay.json(), settings.percent);
+    assert.equal(requests.filter(entry => entry.endpoint === '/api/calculate').length, 1);
+    assert.equal(await page.locator('.loading-overlay .loading-error').count(), 0);
     settings.hold = new Promise(resolve => { release = resolve; });
     await page.waitForRequest(req => req.url().endsWith(progressUrl), { timeout: 10000 });
     assert.equal(completedReads(), 0, 'Path loss is done but ray tracing is still pending');
@@ -127,13 +136,19 @@ async function run() {
     console.log('Planning HTTP checks passed: at 100/0 both result request counts were 0; at 100/100 each was 1.');
     assert.equal(await page.evaluate(() => window.__editScene.storedTaskId), 'project-A');
     const picks = await page.evaluate(() => window.__editScene.suggestedInstalls());
-    assert.deepEqual(picks.map(pick => pick.kind), ['bs', 'bs', 'ris']);
+    assert.deepEqual(picks.map(pick => pick.kind), ['bs', 'das', 'ris']);
+    assert.deepEqual(picks.slice(0, 2).map(p => [p.seq, p.antennaId, p.candidateId, p.title]), [
+      [2, 1, 101, '建議基站 2'], [1, 2, 202, '基站 1 加裝天線 2'],
+    ]);
     assert.deepEqual([picks[2].insHorizontal, picks[2].insVertical], [90, 15]);
     await verifyAntennaMap(page, run, chosenBsList);
     const resultPanel = page.locator('app-right-sidebar');
     if (!(await resultPanel.locator('.result-filters').isVisible())) await resultPanel.getByTitle('規劃結果', { exact: true }).click();
     await resultPanel.getByText('88%', { exact: false }).first().waitFor();
     assert.equal(await resultPanel.locator('.bs-card .status-badge').first().innerText(), '未達標');
+    const installCards = await resultPanel.evaluate(el => window.ng.getComponent(el).data.suggestBsObjectRows());
+    assert.deepEqual(installCards.map(card => card.title), ['基站 1 加裝天線 2', '建議基站 2']);
+    assert.ok(installCards[0].items.some(item => item.label === '天線 2 位置'));
     const amounts = await resultPanel.evaluate(el => window.ng.getComponent(el).data.risSummaryVm().items);
     assert.equal(amounts.find(row => row.label === '部署總成本').value, '260 元');
     assert.equal(amounts.find(row => row.label === '部署總功耗').value, '28 W');
@@ -150,6 +165,7 @@ async function run() {
     for (const [failure, text] of [
       [{ status: 409, body: {} }, '規劃任務忙碌中'],
       [{ status: 422, body: { errors: ['invalid test radio'] } }, 'invalid test radio'],
+      [{ status: 504, body: {} }, '單次請求逾時'],
       [null, 'PLAN_NO_ANSWER'],
     ]) {
       settings.calculateError = failure;
@@ -161,7 +177,7 @@ async function run() {
       await overlay.getByRole('button', { name: '取消', exact: true }).click();
     }
     const choose = async label => {
-      await page.evaluate(() => window.__editScene.handleRightPanelChange('task'));
+      await page.locator('app-right-sidebar').getByTitle('規劃目標', { exact: true }).click();
       await panel.getByText(label, { exact: true }).click();
     };
     const closePanel = () => page.locator('app-right-sidebar .rs-icon-btn.active').click();

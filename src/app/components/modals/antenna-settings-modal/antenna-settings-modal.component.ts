@@ -1,12 +1,15 @@
 import { TranslationService } from '../../../services/translation.service';
 import { inject, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import type { AntennaSettingsConfirmPayload } from 'src/app/features/planner/field/device-settings';
+import type { ExistingBsFieldRow } from '../../../models/field-domain.model';
+import { antennaChoices, type AntennaSettingsConfirmPayload } from 'src/app/features/planner/field/device-settings';
 
 export interface AntennaSettingsRowLike {
   id: string;
   seq?: number;
 
+  addingAntenna?: boolean;
+  category?: string;
   antennaInstallation?: 'custom' | 'ceiling' | 'wall';
   installation?: string;
   antennaTheta?: number;
@@ -34,6 +37,15 @@ export class AntennaSettingsModalComponent implements OnChanges {
   @Output() confirm = new EventEmitter<AntennaSettingsConfirmPayload>();
 
   form: FormGroup;
+  choices: ReturnType<typeof antennaChoices> = [];
+  selectedNumber = 1;
+
+  selectAntenna(id: number): void {
+    const entry = this.choices.find(item => item.number === id);
+    if (!this.row || !entry) return;
+    this.selectedNumber = id;
+    this.patchFormFromRow({ ...this.row, ...entry });
+  }
 
   readonly installationOptions: Array<{ value: 'custom' | 'ceiling' | 'wall'; label: string }> = [
     { value: 'custom', label: '自訂' },
@@ -53,7 +65,12 @@ export class AntennaSettingsModalComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if ((changes['visible'] || changes['row']) && this.visible && this.row) {
-      this.patchFormFromRow(this.row);
+      this.choices = this.row.category === 'existingBs' && !this.row.addingAntenna
+        ? antennaChoices(this.row as ExistingBsFieldRow) : [];
+      this.selectedNumber = this.choices.find(item => item.number === this.antennaNo)?.number
+        ?? this.choices[0]?.number ?? this.antennaNo;
+      if (this.choices.length) this.selectAntenna(this.selectedNumber);
+      else this.patchFormFromRow(this.row);
     }
   }
 
@@ -62,7 +79,8 @@ export class AntennaSettingsModalComponent implements OnChanges {
     if (this.variant === 'placeable') {
       return seq != null ? this.language.instant('可安裝無線基站位置【No.{{id}}】天線參數設定', { id: seq }) : '可安裝無線基站位置 天線參數設定';
     }
-    const no = Number.isFinite(this.antennaNo) && this.antennaNo > 0 ? Math.floor(this.antennaNo) : 1;
+    const no = this.selectedNumber;
+    if (this.row?.addingAntenna) return this.language.instant('新增天線') + ' #' + no;
     return seq != null ? this.language.instant('天線【No.{{station}}.{{antenna}}】參數設定', { station: seq, antenna: no }) : '天線參數設定';
   }
 
@@ -84,6 +102,7 @@ export class AntennaSettingsModalComponent implements OnChanges {
 
     const payload: AntennaSettingsConfirmPayload = {
       rowId: this.row.id,
+      antennaNo: this.selectedNumber,
       installation: raw.installation,
       angleMode: raw.angleMode === 'custom' ? 'custom' : 'system',
       theta: Number(raw.theta),
