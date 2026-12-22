@@ -1,8 +1,7 @@
 export type RisProperty = 'default' | 'customized';
 
 /**
- * Backend DTO: GET /getRis
- * Note: backend uses risID/risName and array tuples for frequency/elementNumber/elementSize.
+ * Normalized RIS model. GET /getRis returns id, mapped to risID for UI consumers.
  */
 export interface RisApi {
   risID: number;
@@ -75,7 +74,7 @@ export interface RisListRow {
 }
 
 export type AddRisPayload = Omit<RisApi, 'risID'>;
-export type UpdateRisPayload = RisApi;
+export type UpdateRisPayload = AddRisPayload & { id: number };
 
 /**
  * Backend DTO: GET /api/getRisMaterial/{sessionId}

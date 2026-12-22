@@ -12,7 +12,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function catalogFixture(page) {
   const panels = [{
-    risID: 71, risName: 'SeedRIS', property: 'customized', type: 'Active', manufacturer: 'Fixture',
+    id: 71, risName: 'SeedRIS', property: 'customized', type: 'Active', manufacturer: 'Fixture',
     materialId: 1, frequency: [3600, 3700], elementNumber: [15, 10], elementSize: [1.25, 2], risEnergy: 4, risCost: 19,
   }];
   const profiles = [{
@@ -52,10 +52,14 @@ async function catalogFixture(page) {
 
     const body = request.postDataJSON();
     writes.push({ endpoint, method: request.method(), body });
-    const risID = endpoint === 'addRis' ? 72 : body.risId;
-    if (endpoint === 'addRis') panels.push({ ...body, risID });
-    else Object.assign(panels.find(panel => panel.risID === risID), body);
-    return reply({ risID, msg: 'ok' });
+    if (endpoint === 'addRis') {
+      panels.push({ ...body, id: 72 });
+      return reply({ id: 72, msg: 'ok' });
+    }
+    const panel = panels.find(item => item.id === body.id);
+    if (!panel) return route.fulfill({ headers, status: 422, json: { statusCode: '400_001', msg: 'Missing or invalid id' } });
+    Object.assign(panel, body);
+    return reply({ msg: 'ok' });
   });
   return writes;
 }
@@ -225,7 +229,8 @@ async function checkViewport(browser, origin, viewport) {
     ]);
     assert.deepEqual(writes[0].body.elementNumber, [15, 10]);
     assert.equal(writes[0].body.risName, 'PanelNew');
-    assert.equal(writes[2].body.risId, 71);
+    assert.equal(writes[2].body.id, 71);
+    assert.ok(!('risId' in writes[2].body) && !('risID' in writes[2].body));
     assert.equal(writes[2].body.risName, 'PanelEdited');
     const expectedHash = digest(uploadFile.buffer);
     for (const write of [writes[1], writes[3], writes[4]]) {

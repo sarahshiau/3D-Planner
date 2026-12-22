@@ -1472,9 +1472,11 @@ paths:
       - Library — PathLoss
       summary: 計算路徑損耗(路測校準)
       operationId: calculatePathLossModel
-      description: '**multipart/form-data** 上傳路測資料檔,立即回 `{id, msg}` 然後**背景跑迴歸計算**。
-
-        '
+      description: |
+        以 multipart/form-data 上傳路測檔。省略 `id` 時新增自訂模型。
+        指定 `id` 時以新檔重算原模型，更新名稱與係數並保留原編號。
+        驗檔、迴歸計算及寫入完成後才回 200。可立即用回應的 `id` 從 getPathLossModel 讀取係數。
+        計算失敗時不新增模型，也不變更既有模型的係數。
       parameters:
       - name: sessionId
         in: path
@@ -1493,6 +1495,11 @@ paths:
               - sha256sum
               - file
               properties:
+                id:
+                  type: string
+                  pattern: '^[1-9][0-9]*$'
+                  description: 重算時只傳一次原模型編號，須為不含前導零且不超過 9007199254740991 的正整數字串。新增時省略。
+                  example: '27'
                 name:
                   type: string
                   example: office_pathloss_2026Q1
@@ -1505,7 +1512,7 @@ paths:
                   description: 路測資料檔案(CSV / Excel)
       responses:
         '200':
-          description: 檔案接收成功,計算已啟動(背景跑)
+          description: 已完成計算並寫入，id 為新增或重算的模型編號
           content:
             application/json:
               schema:
@@ -1520,10 +1527,28 @@ paths:
               example:
                 id: 1
                 msg: File received.
+        '400':
+          description: 模型 id 格式錯誤
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 模型不屬於目前使用者或為預設模型
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 指定的模型不存在或已刪除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: 同 user 同 name 的 pathloss model 已存在
+          description: 此帳號有其他同名衰減模型，重算時沿用原名不算衝突
           content:
             application/json:
               schema:
@@ -1561,9 +1586,11 @@ paths:
 
             | `400_006` | BS 參數缺少或格式錯(cell B5-F5) |
 
-            | `400_007` | 量測點數不足 20 個 |
+            | `400_007` | 第 8 列起 B 至 E 欄皆為數值的有效量測點不足 20 個 |
 
             | `400_008` | SHA256 校驗不一致 |
+
+            | `400_009` | 迴歸無法定義，msg 說明量測距離變異不足或係數並非有限數值 |
 
             '
           content:
@@ -1585,6 +1612,7 @@ paths:
                     - '400_006'
                     - '400_007'
                     - '400_008'
+                    - '400_009'
                     example: '400_001'
               examples:
                 missing_file:

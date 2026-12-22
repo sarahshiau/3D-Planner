@@ -63,8 +63,8 @@
               <span *ngIf="r.__uiStatus !== 'uploading'">{{ r.name }}</span>
               <span *ngIf="r.__uiStatus === 'uploading'">{{ '上傳中…' | translate }} {{ r.name }}</span>
             </td>
-            <td class="col-distancePowerLoss">{{ r.distancePowerLoss }}</td>
-            <td class="col-floorPenetrationLoss">{{ r.floorPenetrationLoss }}</td>
+            <td class="col-distancePowerLoss">{{ r.__uiStatus === 'uploading' ? '—' : r.distancePowerLoss }}</td>
+            <td class="col-floorPenetrationLoss">{{ r.__uiStatus === 'uploading' ? '—' : r.floorPenetrationLoss }}</td>
             <td class="col-formula">{{ r.formula }}</td>
 
             <td class="col-edit" *ngIf="isCustom">

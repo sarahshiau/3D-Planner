@@ -1,7 +1,7 @@
 import { TranslationService } from '../../../services/translation.service';
 import { inject, Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
 import { Subject, take, finalize, switchMap, firstValueFrom } from 'rxjs';
-import { RisApi, RisListRow, RisMaterialOption } from '../../../models/ris.model';
+import { RisApi, RisListRow, RisMaterialOption, UpdateRisPayload } from '../../../models/ris.model';
 import { RisService } from '../../../services/ris.service';
 import { AlertService } from 'src/app/services/alert.service';
 import { RisAddSubmitPayload } from '../ris-add-modal/ris-add-modal.component';
@@ -71,10 +71,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   private resolveEditSourceRow(row: RisListRow): RisListRow | RisApi {
     const id = Number(row?.id ?? 0);
     if (Number.isFinite(id) && id > 0) {
-      const apiRow = this.risService.risApiCatalog.find((api) => {
-        const apiId = Number((api as { risID?: number; risId?: number }).risID ?? (api as { risId?: number }).risId ?? 0);
-        return apiId === id;
-      });
+      const apiRow = this.risService.risApiCatalog.find(api => api.risID === id);
       if (apiRow) {
         return apiRow;
       }
@@ -181,10 +178,13 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   // Edit confirm：呼叫 service 更新，成功後 refresh
   onEditConfirm(payload: any): void {
-    
-    // Transform draft to UpdateRisPayload (RisApi structure)
-    const transformedPayload: any = {
-      risId: this.editTarget?.id || 0,
+    const id = this.editTarget?.id;
+    if (id == null || !Number.isSafeInteger(id) || id <= 0) {
+      this.alertService.error('反射面板編號無效，請重新整理清單。');
+      return;
+    }
+    const transformedPayload: UpdateRisPayload = {
+      id,
       risName: payload.name || '',
       type: payload.type === '主動' ? 'Active' : 'Passive',
       frequency: [

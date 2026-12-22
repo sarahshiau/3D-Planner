@@ -8,6 +8,15 @@ const filename = 'ITRI_pathlossmodel_template.xlsx';
 const workbook = fs.readFileSync(path.join(__dirname, '../src/assets/templates', filename));
 const sha = value => createHash('sha256').update(value).digest('hex');
 
+function shortWorkbook() {
+  const xlsx = require('xlsx');
+  const book = xlsx.read(workbook);
+  const sheet = book.Sheets[book.SheetNames[0]];
+  // Keep the real headers but only the first measurement.
+  sheet['!ref'] = 'A1:F8';
+  return xlsx.write(book, { type: 'buffer', bookType: 'xlsx' });
+}
+
 async function checkLayout(card, kind) {
   await card.locator('.formula-text').getByText(/20 log10 f/).waitFor();
   const layout = await card.evaluate(el => ({
@@ -31,6 +40,13 @@ async function download(card) {
 
 async function run({ page, settings }, origin, viewport) {
   const writes = [];
+  let rejection;
+  let releaseImport;
+  const holdImport = new Promise(resolve => { releaseImport = resolve; });
+  let catalogReads = 0;
+  page.on('request', req => {
+    if (req.method() === 'GET' && req.url().includes('/api/getPathLossModel/')) catalogReads++;
+  });
   settings.pathLossModels = [];
   await page.route(/\/api\/(addPathLossModel|updatePathLossModel|calculatePathLossModel)\//, async route => {
     const req = route.request(), endpoint = new URL(req.url()).pathname.split('/')[2];
@@ -39,8 +55,19 @@ async function run({ page, settings }, origin, viewport) {
     if (endpoint === 'calculatePathLossModel') {
       const form = await new Response(req.postDataBuffer(), { headers: { 'Content-Type': req.headers()['content-type'] } }).formData();
       const file = form.get('file');
-      writes.push([endpoint, form.get('name'), file.name, form.get('sha256sum'), sha(Buffer.from(await file.arrayBuffer()))]);
-      settings.pathLossModels.push({ id: settings.pathLossModels.length + 1, name: form.get('name'), distancePowerLoss: 27, floorPenetrationLoss: 9, property: 'customized' });
+      const name = form.get('name');
+      const ids = form.getAll('id');
+      writes.push([endpoint, ids, name, file.name, form.get('sha256sum'), sha(Buffer.from(await file.arrayBuffer()))]);
+      if (name === 'Imported') await holdImport;
+      if (rejection) return route.fulfill({ headers, ...rejection });
+      const existing = settings.pathLossModels.find(row => String(row.id) === ids[0]);
+      if (settings.pathLossModels.some(row => row !== existing && row.name === name)) {
+        return route.fulfill({ headers, status: 409, json: { msg: 'duplicate name' } });
+      }
+      const model = existing ?? { id: 26 + settings.pathLossModels.length, property: 'customized' };
+      Object.assign(model, { name, distancePowerLoss: existing ? 27 : 31, floorPenetrationLoss: existing ? 9 : 0 });
+      if (!existing) settings.pathLossModels.push(model);
+      return route.fulfill({ headers, json: { id: model.id, msg: 'ok' } });
     } else {
       const body = req.postDataJSON();
       writes.push([endpoint, req.method(), body]);
@@ -83,21 +110,25 @@ async function run({ page, settings }, origin, viewport) {
   const replacement = process.env.PATHLOSS_TEST_FILE || path.join(__dirname, '../src/assets/templates', filename);
   const buffer = fs.readFileSync(replacement);
   const expectedHash = sha(buffer);
-  await button(row('Edited'), '編輯').click();
   // Chromium omits disk-backed file bytes from intercepted request bodies.
-  await edit.locator('input[type=file]').setInputFiles({
+  const upload = {
     name: path.basename(replacement), mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer,
-  });
-  await edit.getByText(path.basename(replacement), { exact: true }).waitFor();
-  assert.equal(writes.length, 2);
-  await button(edit, '確定').click();
-  await edit.waitFor({ state: 'detached' });
-  assert.deepEqual(writes.slice(2), [
-    ['calculatePathLossModel', 'Edited', path.basename(replacement), expectedHash, expectedHash],
-    ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 27, floorPenetrationLoss: 9 }],
-  ]);
-  console.log(viewport.width, 'replacement verified against mock API', writes.slice(2));
-  assert.equal(settings.pathLossModels.length, 2, 'mock calculation creates a separate model');
+  };
+  for (const name of ['Edited', 'Renamed']) {
+    await button(row('Edited'), '編輯').click();
+    await edit.getByRole('textbox').first().fill(name);
+    await edit.locator('input[type=file]').setInputFiles(upload);
+    await edit.getByText(path.basename(replacement), { exact: true }).waitFor();
+    const before = catalogReads;
+    const response = page.waitForResponse(res => res.url().includes('/calculatePathLossModel/') && res.request().method() === 'POST');
+    await button(edit, '確定').click();
+    await response;
+    assert.deepEqual(writes.at(-1)[1], ['1'], 'F12 sends the original model id once as multipart text');
+    await edit.waitFor({ state: 'detached' });
+    await row(name).getByText(/27 log10 d \+ 9/).waitFor();
+    assert.equal(catalogReads - before, 1, 'the updated coefficients and the list use the same read');
+    assert.equal(settings.pathLossModels.length, 1, 'replacement does not create a separate model');
+  }
   await button(list, '新增').click();
   await add.getByRole('radio', { name: '匯入檔案' }).check();
   assert.ok(await fields.nth(1).isDisabled() && await fields.nth(2).isDisabled());
@@ -105,17 +136,86 @@ async function run({ page, settings }, origin, viewport) {
   await download(add);
   await add.locator('input[type=file]').setInputFiles({ name: filename, mimeType: 'application/octet-stream', buffer: workbook });
   await capture(add, 'pathloss-import');
+  const beforeImport = catalogReads;
   await button(add, '確定').click();
-  await button(alert.filter({ hasText: /27 log10 d/ }), '確定').click();
+  const pending = list.locator('tbody tr').filter({ hasText: 'Imported' });
+  try {
+    await pending.waitFor();
+    assert.deepEqual(await pending.locator('.col-distancePowerLoss, .col-floorPenetrationLoss').allTextContents(),
+      ['—', '—'], 'F13 an upload in progress must not display zero as the calculated coefficients');
+  } finally {
+    releaseImport();
+  }
+  await button(alert.filter({ hasText: /31 log10 d \+ 0/ }), '確定').click();
   await row('Imported').waitFor();
+  assert.equal(catalogReads - beforeImport, 1, 'F13 reads the completed import once by its returned id');
   assert.deepEqual(writes, [
     ['addPathLossModel', 'POST', { name: 'Manual', distancePowerLoss: 24, floorPenetrationLoss: 8, property: 'customized' }],
     ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 28, floorPenetrationLoss: 8 }],
-    ['calculatePathLossModel', 'Edited', path.basename(replacement), expectedHash, expectedHash],
-    ['updatePathLossModel', 'PUT', { id: 1, name: 'Edited', distancePowerLoss: 27, floorPenetrationLoss: 9 }],
-    ['calculatePathLossModel', 'Imported', filename, sha(workbook), sha(workbook)],
+    ['calculatePathLossModel', ['1'], 'Edited', path.basename(replacement), expectedHash, expectedHash],
+    ['calculatePathLossModel', ['1'], 'Renamed', path.basename(replacement), expectedHash, expectedHash],
+    ['calculatePathLossModel', [], 'Imported', filename, sha(workbook), sha(workbook)],
   ]);
   console.log(viewport.width, 'path loss formula, columns, download, import, save and cancel passed');
+  if (viewport.width === 1280) {
+    const checkMessage = async pattern => {
+      await alert.locator('.message').waitFor();
+      assert.match(await alert.locator('.message').innerText(), pattern);
+      await button(alert, '確定').click();
+      await alert.waitFor({ state: 'detached' });
+    };
+    const importFile = async (name, buffer) => {
+      await button(list, '新增').click();
+      await add.getByRole('radio', { name: '匯入檔案' }).check();
+      await fields.first().fill(name);
+      await add.locator('input[type=file]').setInputFiles({ ...upload, buffer });
+      await button(add, '確定').click();
+    };
+    const beforeErrors = catalogReads;
+    rejection = { status: 422, json: { statusCode: '400_007', msg: '有效量測點不足 20 個' } };
+    await importFile('TooShort', shortWorkbook());
+    await checkMessage(/400_007.*量測點不足 20 個/);
+    assert.equal(writes.at(-1)[2], 'TooShort');
+    assert.equal(await row('TooShort').count(), 0);
+
+    await button(row('Renamed'), '編輯').click();
+    await edit.locator('input[type=file]').setInputFiles(upload);
+    for (const [status, json, expected] of [
+      [422, { statusCode: '400_009', msg: '所有量測點到基站的距離相同' }, /400_009.*距離相同/],
+      [422, { statusCode: '400_008', msg: 'SHA-256 不一致' }, /400_008.*SHA-256/],
+      [409, { msg: 'duplicate name' }, /已使用這個名稱/],
+      [403, {}, /權限/],
+      [404, {}, /不存在.*重新整理/],
+      [415, {}, /副檔名/],
+      [400, {}, /編號.*正整數/],
+    ]) {
+      rejection = { status, json };
+      await button(edit, '確定').click();
+      await checkMessage(expected);
+      assert.ok(await edit.isVisible(), 'an unsuccessful replacement remains editable');
+    }
+    await button(edit, '取消').click();
+    await row('Renamed').getByText(/27 log10 d \+ 9/).waitFor();
+    assert.equal(catalogReads, beforeErrors);
+    assert.equal(settings.pathLossModels.length, 2);
+    assert.ok(writes.slice(5).every(write => write[0] === 'calculatePathLossModel'));
+
+    // A 200 is committed even if the subsequent GET fails or only contains a same-name row with a different id.
+    rejection = undefined;
+    await page.route(/\/api\/getPathLossModel\//, route => route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' }, status: 503, json: {},
+    }), { times: 1 });
+    await importFile('Unavailable', workbook);
+    await checkMessage(/已儲存.*重新整理清單/);
+    await page.route(/\/api\/getPathLossModel\//, route => route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: [{ id: 99, name: 'Gone', distancePowerLoss: 1000, floorPenetrationLoss: 5, property: 'customized' }],
+    }), { times: 1 });
+    await importFile('Gone', workbook);
+    await checkMessage(/已儲存.*重新整理清單/);
+    assert.equal(catalogReads, beforeErrors + 2);
+    console.log('F12/F13 file validation, rejected replacements and post-save read failures passed');
+  }
   return page.evaluate(() => {
     const rules = [...document.styleSheets].filter(s => !s.href || new URL(s.href).origin === location.origin)
       .flatMap(s => [...s.cssRules]).filter(r => r.style?.length && r.selectorText?.includes('.pathloss-form') && !r.selectorText.includes(':lang('));

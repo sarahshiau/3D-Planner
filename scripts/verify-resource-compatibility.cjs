@@ -13,6 +13,7 @@ const bundled = require('esbuild').buildSync({
     "export * from './src/app/utils/resource-catalog.util';",
     "export * from './src/app/utils/auth-storage.util';",
     "export { ResourceCatalogService } from './src/app/services/resource-catalog.service';",
+    "export { PathLossModelService } from './src/app/services/pathloss-model.service';",
     "export { RisAddModalComponent } from './src/app/components/modals/ris-add-modal/ris-add-modal.component';",
     "export { RisConfigAddModalComponent } from './src/app/components/modals/ris-config-add-modal/ris-config-add-modal.component';",
     "export { RisConfigEditModalComponent } from './src/app/components/modals/ris-config-edit-modal/ris-config-edit-modal.component';",
@@ -116,7 +117,7 @@ test('catalog uses API IDs only, skips invalid entries, preserves protocol selec
     urls.push(url);
     if (mode === 'error') return throwError(() => Error('offline'));
     if (mode === 'empty') return of([]);
-    return of({ data: url.includes('getRisProfiles') ? [{ profileId: 51 }] : [{ risId: 0 }, { risId: 50 }] });
+    return of({ data: url.includes('getRisProfiles') ? [{ profileId: 51, risId: 50 }] : [{ id: 0 }, { id: 50 }] });
   } };
   const catalog = new api.ResourceCatalogService(http, { getSessionInfo: () => session });
   assert.deepEqual(await catalog.defaultRis(), { risID: 50, profileID: 51 });
@@ -125,7 +126,7 @@ test('catalog uses API IDs only, skips invalid entries, preserves protocol selec
   mode = 'error'; await assert.rejects(catalog.defaultRis(), /offline/);
   session = ''; assert.deepEqual(await catalog.defaultRis(), { risID: null, profileID: null });
   const late = new Subject(); session = 'old'; http.get = () => late;
-  const changed = catalog.defaultRis(); session = 'new'; late.next([{ risID: 999 }]);
+  const changed = catalog.defaultRis(); session = 'new'; late.next([{ id: 999 }]);
   await assert.rejects(changed, /登入狀態/);
   const signal = new AbortController(); const cancelled = catalog.defaultRis(signal.signal); signal.abort();
   await assert.rejects(cancelled);
@@ -199,6 +200,46 @@ test('all RIS import dialogs ignore a slower previous file and late completion a
   }
 });
 
+test('F12 prevents an invalid replacement id from accidentally creating a new path loss model', async () => {
+  const uploads = [];
+  const service = new api.PathLossModelService({
+    post: (_url, data) => {
+      uploads.push(data.getAll('id'));
+      return of({ id: 27, msg: 'saved' });
+    },
+  }, {});
+  const upload = { file: new File(['test'], 'test.xlsx'), name: 'Model', sha256sum: 'a'.repeat(64), property: 'customized' };
+  for (const id of [undefined, null, 0, -1, '05', 2.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(service.calculateFromFile('s', { ...upload, id }), /Invalid path loss model id/);
+  }
+  await service.calculateFromFile('s', { ...upload, id: 27 });
+  await service.calculateFromFile('s', upload);
+  assert.deepEqual(uploads, [['27'], []]);
+});
+
+test('F31 addRis supplies the model id and a message-only update returns that same id', async () => {
+  const auth = { state$: new BehaviorSubject({ sessionId: 's' }), getSessionInfo: () => 's' };
+  const writes = [];
+  const service = new api.RisService({
+    post: () => of({ status: 200, body: JSON.stringify({ id: 72, msg: 'created' }) }),
+    put: (url, body) => {
+      writes.push([url, JSON.parse(body)]);
+      return of({ msg: 'updated' });
+    },
+  }, auth);
+  const created = await firstValueFrom(service.add({ risName: 'Added' }));
+  assert.equal(created.risID, 72);
+  const update = { id: created.risID, risName: 'Edited' };
+  assert.equal(await firstValueFrom(service.updateRisOnApi(update)), 72);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0][0].endsWith('/api/updateRis/s'));
+  assert.deepEqual(writes[0][1], { id: 72, risName: 'Edited' });
+  for (const id of [undefined, null, 0, -1, NaN, 0.5, '72']) {
+    await assert.rejects(firstValueFrom(service.updateRisOnApi({ ...update, id })), /invalid id/);
+  }
+  assert.equal(writes.length, 1, 'no invalid id can reach updateRis');
+});
+
 test('RIS catalog cache clears on logout and discards old account success or error responses', async () => {
   const state$=new BehaviorSubject({sessionId:'old'});
   const auth={state$,getSessionInfo:()=>state$.value?.sessionId??''};
@@ -208,9 +249,9 @@ test('RIS catalog cache clears on logout and discards old account success or err
   assert.equal(service.risApiCatalog.length,0);
   service.loadRisListFromApi().subscribe();
   state$.next({sessionId:'new'});
-  response=of([{risId:70,risName:'new account'}]);
+  response=of([{id:70,risName:'new account'}]);
   await firstValueFrom(service.loadRisListFromApi());
-  late.next([{risId:10,risName:'old account'}]);
+  late.next([{id:10,risName:'old account'}]);
   assert.equal(service.risApiCatalog[0].risID,70);
   const previousError=console.error;console.error=()=>{};
   try{late.error(Error('old account response failed'));}finally{console.error=previousError;}

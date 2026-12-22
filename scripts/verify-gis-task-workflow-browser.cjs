@@ -71,7 +71,7 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
       json = settings.antennas ?? [{ antennaID: 21, antennaName: 'Fixture antenna', antennaType: 'omnidirectional', property: 'default' }];
     }
     if (settings.deviceCatalog && endpoint.startsWith('/api/getRis/')) {
-      json = [{ risID: 71, risName: 'Fixture RIS A' }, { risID: 81, risName: 'Fixture RIS B' }];
+      json = settings.risCatalog ?? [{ id: 71, risName: 'Fixture RIS A' }, { id: 81, risName: 'Fixture RIS B' }];
     }
     if (settings.deviceCatalog && endpoint.startsWith('/api/getRisProfiles/')) {
       const risId = Number(endpoint.split('/')[3]);
@@ -670,6 +670,15 @@ async function verifyFddSettings(browser, origin) {
 async function verifyDeviceSettings(browser, origin) {
   const { page, requests, settings, errors } = await browserFixture(browser, origin, { enableRis: true });
   settings.deviceCatalog = true;
+  settings.risCatalog = [
+    { id: 0, risName: 'Invalid' }, { risName: 'Missing' },
+    { id: 71, risName: 'Fixture RIS A' }, { id: 81, risName: 'Fixture RIS B' },
+  ];
+  const profileOwners = [];
+  page.on('request', req => {
+    const owner = new URL(req.url()).pathname.match(/^\/api\/getRisProfiles\/([^/]+)\//);
+    if (owner) profileOwners.push(owner[1]);
+  });
   const modal = name => page.locator(`app-${name}-settings-modal .modal-overlay`);
   const field = (dialog, name) => dialog.locator(`[formcontrolname="${name}"]`);
   const close = (dialog, name) => dialog.getByRole('button', { name, exact: true }).click();
@@ -757,6 +766,10 @@ async function verifyDeviceSettings(browser, origin) {
     const ris = modal('intelligent-panel');
     for (const list of ['intelligentPanels', 'candidateRis']) {
       await open(list, ids[list], 'risParams', ris);
+      const models = field(ris, 'risId');
+      await models.locator('option').filter({ hasText: 'Fixture RIS B' }).waitFor({ state: 'attached' });
+      assert.deepEqual((await models.locator('option:not([disabled])').allTextContents()).map(s => s.trim()),
+        ['Fixture RIS A', 'Fixture RIS B'], 'F31 only valid RIS ids are selectable');
       await field(ris, 'risId').selectOption({ label: 'Fixture RIS B' });
       if (list === 'intelligentPanels') {
         await field(ris, 'profileId').selectOption({ label: 'Fixture profile 82' });
@@ -779,6 +792,8 @@ async function verifyDeviceSettings(browser, origin) {
     assert.deepEqual(saved.risList.defaultRis.map(row => [row.modelId, row.profileId, row.angle.phiDeg, row.angle.thetaDeg]), [[81, 82, 348, 98]]);
     assert.deepEqual(errors, []);
     assert.equal(saved.risList.candidateRis[0].angle.thetaDeg, 180);
+    assert.ok(profileOwners.includes('81'));
+    assert.ok(profileOwners.every(id => ['71', '81'].includes(id)), 'never request a profile for a placeholder id');
     console.log('GIS device dialogs persist antenna edits and selected RIS models, profiles and angles');
   } finally {
     await page.close();

@@ -155,24 +155,7 @@ export class PathlossModelAddModalComponent implements OnInit {
       if (this.getCellText(sheet, 'D7') !== 'z') return false;
       if (this.getCellText(sheet, 'E7') !== 'RxPower (dbm)') return false;
 
-      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true }) as any[][];
-      let measureCount = 0;
-      for (let rowIndex = 7; rowIndex < rows.length; rowIndex++) {
-        const row = Array.isArray(rows[rowIndex]) ? rows[rowIndex] : [];
-        const xValue = row[1];
-        const xText = String(xValue ?? '').trim();
-        if (xText !== '') {
-          measureCount++;
-        }
-      }
-
-      if (measureCount < 20) return false;
-
-      // 驗證通過後嘗試讀取 N/Lf（來自 Excel 中的某個欄位或固定位置）
-      // 這邊假設 Excel 中沒有直接欄位，保留以便日後擴展
-      // this.importExcelN = ...
-      // this.importExcelLf = ...
-
+      // The server checks numeric B–E values and reports the specific validation error (e.g. 400_007).
       return true;
     } catch {
       return false;

@@ -17,13 +17,9 @@ import {
   UpdateRisProfilePayload,
 } from '../models/ris.model';
 import { unwrapApiListResponse } from '../builders/ris-serializer.builder';
+import { positiveResourceId } from '../utils/resource-catalog.util';
 import { AuthService } from './auth.service';
 import { environment } from 'src/environments/environment';
-/**
- * [RIS][UPDATE] Backend response DTO for updateRis endpoint.
- * v2 API 成功時多為 MsgResponse：{ msg }，不一定含 risID。
- */
-type UpdateRisRespDto = { risID?: number; risId?: number; statusCode?: number; msg?: string };
 
 /**
  * [RIS][DELETE] Backend response DTO for deleteRis endpoint.
@@ -148,11 +144,15 @@ export class RisService {
   }
 
   /**
-   * Normalize RIS catalog DTO (v2 risId / legacy risID).
+   * Map the catalog's id to the internal risID used by scene and result views.
    */
-  private normalizeRisApi(item: unknown): RisApi {
+  private normalizeRisApi(item: unknown): RisApi | null {
     const raw = (item ?? {}) as Record<string, unknown>;
-    const risID = Number(raw['risID'] ?? raw['risId'] ?? 0);
+    const risID = positiveResourceId(raw['id']);
+    if (risID === null) {
+      console.error('[RisService] Ignoring getRis entry without a valid id');
+      return null;
+    }
     const frequency = Array.isArray(raw['frequency'])
       ? (raw['frequency'] as [number, number])
       : ([0, 0] as [number, number]);
@@ -164,7 +164,7 @@ export class RisService {
       : ([0, 0] as [number, number]);
 
     return {
-      risID: Number.isFinite(risID) ? risID : 0,
+      risID,
       risName: String(raw['risName'] ?? raw['name'] ?? ''),
       type: String(raw['type'] ?? ''),
       frequency,
@@ -196,7 +196,9 @@ export class RisService {
     
     return this.http.get<unknown>(url).pipe(
       filter(() => session === this.getSession()),
-      map((res) => unwrapApiListResponse(res).map((item) => this.normalizeRisApi(item))),
+      map(res => unwrapApiListResponse(res)
+        .map(item => this.normalizeRisApi(item))
+        .filter((item): item is RisApi => item !== null)),
       tap((list) => {
         // 覆蓋 in-memory list（沿用你既有 refreshSync -> rows$ pipeline）
         this.mockApiList = Array.isArray(list) ? list : [];
@@ -493,13 +495,9 @@ export class RisService {
             throw new Error('[RIS] addRis empty response body (backend likely crashed)');
           }
 
-          // 後端正常回： {"risID":24,"statusCode":200,"msg":"..."} 或 {"risId":2,"msg":"..."}
-          const parsed = this.safeJsonParse<any>(raw);
-          const risID = Number(parsed?.risID ?? parsed?.risId);
-
-          if (!Number.isFinite(risID) || risID <= 0) {
-            throw new Error(`[RIS] addRis invalid response. raw=${raw}`);
-          }
+          const parsed = this.safeJsonParse<{ id: number; msg: string }>(raw);
+          const risID = positiveResourceId(parsed?.id);
+          if (risID === null) throw new Error('[RIS] addRis returned an invalid id');
 
           return { risID };
         }),
@@ -716,72 +714,20 @@ export class RisService {
       );
   }
 
-  /**
-   * [PATCH][RIS][UPDATE][TEXT_PLAIN]
-   * Update RIS on backend via API.
-   * PUT /api/updateRis/{session}
-   * Legacy backend expects text/plain with STRING body (JSON.stringify).
-   */
+  /** PUT /api/updateRis/{session} returns a message only. Keep the id we sent. */
   updateRisOnApi(payload: UpdateRisPayload, sessionOverride?: string): Observable<number> {
     const session = sessionOverride || this.getSession();
     if (!session) {
       return throwError(() => new Error('[RIS][update] missing session (son_session)'));
     }
+    const id = payload.id;
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return throwError(() => new Error('[RIS][update] invalid id'));
+    }
 
     const url = `${this.apiBase}/updateRis/${session}`;
-
-    // Keep Content-Type EXACTLY as legacy.
-    const headers = new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Accept': 'application/json, text/plain, */*',
-    });
-
-    const bodyText = JSON.stringify(payload);
-
-    
-    const requestRisId = Number((payload as any)?.risId ?? (payload as any)?.risID ?? 0);
-
-    return this.http
-      .put(url, bodyText, { headers, observe: 'response', responseType: 'text' })
-      .pipe(
-        map((res: HttpResponse<string>) => {
-          const httpStatus = res.status ?? 0;
-          if (httpStatus < 200 || httpStatus >= 300) {
-            throw new Error(`[RIS][update] HTTP ${httpStatus}`);
-          }
-
-          const text = (res.body ?? '').trim();
-          const data = text ? this.safeJsonParse<UpdateRisRespDto>(text) : null;
-
-          // 空 body 但 2xx：視為成功（與 deleteRis 等 endpoint 一致）
-          if (!data) {
-            if (Number.isFinite(requestRisId) && requestRisId > 0) {
-              return requestRisId;
-            }
-            return 0;
-          }
-
-          const statusCode = Number(data.statusCode);
-          if (Number.isFinite(statusCode) && statusCode !== 200) {
-            throw new Error(`[RIS][update] backend statusCode=${statusCode}`);
-          }
-
-          // v2：{ msg: "update ris successfully." }，risID 在 request body
-          const risID = Number(data.risID ?? data.risId ?? requestRisId);
-          if (Number.isFinite(risID) && risID > 0) {
-            return risID;
-          }
-          if (data.msg) {
-            return requestRisId > 0 ? requestRisId : 0;
-          }
-
-          throw new Error('[RIS][update] unexpected response body');
-        }),
-        catchError((err) => {
-          console.error('[RisService] updateRisOnApi error', err);
-          return throwError(() => err);
-        })
-      );
+    const headers = new HttpHeaders({ 'Content-Type': 'application/json' });
+    return this.http.put<{ msg: string }>(url, JSON.stringify(payload), { headers }).pipe(map(() => id));
   }
 
   /**
@@ -827,7 +773,7 @@ export class RisService {
   /**
    * Update an existing RIS.
    */
-  update(payload: UpdateRisPayload): Observable<void> {
+  update(payload: RisApi): Observable<void> {
     return this._rows$.pipe(
       take(1),
       map(() => {
@@ -1009,7 +955,6 @@ export class RisService {
    */
   private mapDtoToRow(api: RisApi): RisRow {
     const raw = api as any;
-    const risId = Number(raw?.risID ?? raw?.risId ?? 0);
     const risName = String(raw?.risName ?? raw?.name ?? '');
     const frequency = this.parseFrequencyTuple(raw);
     const elementNumber = Array.isArray(raw?.elementNumber) ? raw.elementNumber : [0, 0];
@@ -1025,7 +970,7 @@ export class RisService {
     const materialName = String(raw?.materialName ?? raw?.material ?? '').trim();
 
     return {
-      id: Number.isFinite(risId) ? risId : 0,
+      id: api.risID,
       name: risName,
       type: normalizedType,
       frequencyMin: frequency?.[0] ?? 0,

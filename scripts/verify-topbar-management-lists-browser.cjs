@@ -24,7 +24,7 @@ const responses = {
   getAntenna: catalogRows((id, name) => ({ antennaID: id, antennaName: name, antennaType: 'omnidirectional' })),
   getObstacle: catalogRows((id, name) => ({ id, name, decayCoefficient: 8, isOutdoor: false })),
   getPathLossModel: catalogRows((id, name) => ({ id, name, distancePowerLoss: 24, floorPenetrationLoss: 8 })),
-  getRis: catalogRows((id, name) => ({ risID: id, risName: name, materialId: 1, elementNumber: [8, 8] })),
+  getRis: catalogRows((id, name) => ({ id, risName: name, materialId: 1, elementNumber: [8, 8] })),
   getRisMaterial: [{ id: 1, name: 'Copper' }],
   getRisProfiles: Array.from({ length: 10 }, (_, index) => ({
     profileID: index + 1, profileName: 'Custom ' + (index + 1), incHorizontal: [0, 45], incVertical: [0, 30],

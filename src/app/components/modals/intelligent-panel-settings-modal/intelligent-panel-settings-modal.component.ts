@@ -10,6 +10,7 @@ import { inject,
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from 'src/app/services/auth.service';
+import { positiveResourceId } from 'src/app/utils/resource-catalog.util';
 import { environment } from 'src/environments/environment';
 import type { IntelligentPanelSettingsConfirmPayload } from 'src/app/features/planner/field/device-settings';
 
@@ -171,7 +172,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
   patchFormFromRow(row: IntelligentPanelSettingsRowLike): void {
     this.form.patchValue(
       {
-        risId: row.risId ?? row.risID ?? null,
+        risId: positiveResourceId(row.risId ?? row.risID),
         profileId: row.profileId ?? row.profileID ?? null,
         installHorizontalAngle: row.installHorizontalAngle ?? row.insHorizontal ?? 0,
         installVerticalAngle: row.installVerticalAngle ?? row.insVertical ?? 0,
@@ -196,16 +197,23 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
       .get<any[]>(`${environment.apiUrl}/api/getRis/${session}`)
       .subscribe({
         next: (rows) => {
-          this.risOptions = (rows || []).map((row: any) => ({
-            value: Number(row.risID ?? row.risId ?? 0),
-            label: row.risName,
-            frequency: row.frequency ?? [],
-            manufacturer: row.manufacturer ?? row.vendor ?? '',
-            material: row.material ?? '',
-            elementNumber: row.elementNumber ?? [],
-            risEnergy: row.risEnergy ?? null,
-            risCost: row.risCost ?? null,
-          }));
+          this.risOptions = (rows ?? []).flatMap(row => {
+            const value = positiveResourceId(row?.id);
+            if (value === null) {
+              console.error('[IntelligentPanelSettingsModal] Ignoring getRis entry without a valid id');
+              return [];
+            }
+            return [{
+              value,
+              label: row.risName,
+              frequency: row.frequency ?? [],
+              manufacturer: row.manufacturer ?? row.vendor ?? '',
+              material: row.material ?? '',
+              elementNumber: row.elementNumber ?? [],
+              risEnergy: row.risEnergy ?? null,
+              risCost: row.risCost ?? null,
+            }];
+          });
 
           this.loadingRisOptions = false;
 
@@ -238,7 +246,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
     this.loadingProfileOptions = false;
     this.profileOptions = [];
     this.clearProfileSelection();
-    if (risId == null) return;
+    if (positiveResourceId(risId) === null) return;
 
     this.loadingProfileOptions = true;
     const session = this.authService.getSessionInfo();

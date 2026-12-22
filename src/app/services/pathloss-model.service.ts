@@ -274,37 +274,27 @@ export class PathLossModelService {
 
   async calculateFromFile(
     session: string,
-    args: { file: File; name: string; sha256sum: string; property: 'customized' }
+    args: { id?: number; file: File; name: string; sha256sum: string; property: 'customized' }
   ): Promise<{ id: number; msg: string }> {
     const sessionId = session || this.getSession();
     const url = `${this.baseUrl}/calculatePathLossModel/${sessionId}`;
 
     const formData = new FormData();
+    // Omitting id creates a model. Never turn an invalid replacement into an import.
+    if ('id' in args) {
+      const id = args.id;
+      if (id == null || !Number.isSafeInteger(id) || id <= 0) {
+        throw new RangeError('Invalid path loss model id');
+      }
+      formData.append('id', String(id));
+    }
     formData.append('file', args.file);
     formData.append('name', args.name);
     formData.append('sha256sum', args.sha256sum);
     formData.append('property', args.property);
 
-    try {
-      const res = await firstValueFrom(this.http.post<any>(url, formData));
-      return {
-        id: Number(res?.id ?? 0),
-        msg: String(res?.msg ?? ''),
-      };
-    } catch (err) {
-      throw this.buildError('calculatePathLossModel', err);
-    }
-  }
-
-  async getCalculatedModelAfterDelay(
-    session: string,
-    id: number,
-    opts?: { delayMs?: number }
-  ): Promise<PathlossApiDto | null> {
-    const delayMs = opts?.delayMs ?? 2000;
-    await new Promise(resolve => setTimeout(resolve, delayMs));
-
-    const list = await this.getList(session);
-    return list.find(item => item.id === id) ?? null;
+    // Preserve the HTTP status and the server's validation code/message for the upload dialog.
+    const res = await firstValueFrom(this.http.post<{ id: number; msg: string }>(url, formData));
+    return { id: Number(res?.id), msg: res?.msg ?? '' };
   }
 }

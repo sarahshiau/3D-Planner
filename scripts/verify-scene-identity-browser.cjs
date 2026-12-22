@@ -1675,7 +1675,7 @@ async function run() {
    if(p.endsWith('/interpreter'))json={elements:[]};
    if(p.startsWith('/api/history/'))json={history:[]};
    // Scene editing requires real catalog IDs; an empty catalog is tested separately.
-   if(p.startsWith('/api/getRis/'))json=[{risId:50,risName:'Fixture RIS'}];
+   if(p.startsWith('/api/getRis/'))json=[{id:50,risName:'Fixture RIS'}];
    if(p.startsWith('/api/getRisProfiles/'))json=[{profileId:51}];
    if(p.startsWith('/api/historyDetail/'))json={taskId:'saved-task',sessionId:'fixture',taskName:'GIS Fixture',input:historical};
    if(p==='/api/storeTask'&&method==='POST'){saves.push(req.postDataJSON());json={taskId:'saved-task',result:1};}

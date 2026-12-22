@@ -1,9 +1,7 @@
 import { TranslationService } from '../../../services/translation.service';
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
-import {
-  PathLossModelService,
-  PathlossApiDto,
-} from '../../../services/pathloss-model.service';
+import { PathLossModelService } from '../../../services/pathloss-model.service';
 import { AlertService } from 'src/app/services/alert.service';
 import { AuthService } from 'src/app/services/auth.service';
 import {
@@ -98,28 +96,43 @@ export class PathlossModelManageModalComponent implements OnInit {
 
   async refresh(): Promise<void> {
     if (this.loadingList) return;
-    this.loadingList = true;
-
     try {
-      const session = this.auth.getSessionInfo();
-      const list = await this.pathlossService.getList(session);
-      const rows = list.map(dto => this.pathlossService.mapDtoToRow(dto));
-
-      this.systemRows = rows.filter(r => r.property === 'default');
-      this.customRows = rows.filter(r => r.property === 'customized');
-
-      if (this.systemPage > this.systemTotalPages) {
-        this.systemPage = this.systemTotalPages;
-      }
-      if (this.customPage > this.customTotalPages) {
-        this.customPage = this.customTotalPages;
-      }
+      await this.loadRows(this.auth.getSessionInfo());
     } catch (error) {
       console.error('[PathlossManageModal] refresh failed', error);
       this.alertService.error('載入衰減模型清單失敗，請稍後再試。');
+    }
+  }
+
+  private async loadRows(session: string): Promise<PathlossRow[]> {
+    this.loadingList = true;
+    try {
+      const rows = await this.pathlossService.getPathLossModelList(session);
+      this.systemRows = rows.filter(r => r.property === 'default');
+      this.customRows = rows.filter(r => r.property === 'customized');
+      this.systemPage = Math.min(this.systemPage, this.systemTotalPages);
+      this.customPage = Math.min(this.customPage, this.customTotalPages);
+      return rows;
     } finally {
       this.loadingList = false;
     }
+  }
+
+  // A successful calculation is already committed. A read failure must not prompt a second upload.
+  private async readCalculatedModel(session: string, id: number, originalId?: number): Promise<PathlossRow | undefined> {
+    try {
+      const rows = await this.loadRows(session);
+      if (originalId !== undefined && id !== originalId) {
+        this.alertService.info('回傳的模型編號與原模型不符，請重新整理清單並確認後端版本。');
+        return;
+      }
+      const model = rows.find(row => row.id === id);
+      if (model && Number.isSafeInteger(id) && id > 0) return model;
+    } catch (error) {
+      console.error('[PathlossManageModal] failed to read saved model', error);
+    }
+    this.alertService.info('衰減模型已儲存，暫時無法讀取新係數。請重新整理清單。');
+    return;
   }
 
   onBackdropClick(): void {}
@@ -172,47 +185,61 @@ export class PathlossModelManageModalComponent implements OnInit {
     this.editTarget = null;
   }
 
+  private fileErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof RangeError) return '衰減模型編號必須是正整數，請重新整理清單。';
+    if (!(error instanceof HttpErrorResponse)) return fallback;
+    const body = error.error;
+    const message = typeof body?.msg === 'string' ? body.msg.trim() : '';
+    switch (error.status) {
+      case 400: return '衰減模型編號必須是正整數，請重新整理清單。';
+      case 403: return '您沒有權限修改這個衰減模型。';
+      case 404: return '這個衰減模型已不存在，請重新整理清單。';
+      case 409: return '此帳號的其他衰減模型已使用這個名稱，請更換名稱。';
+      case 415: return '不支援這個檔案的副檔名，請選擇 .xls 或 .xlsx 檔案。';
+      case 422: {
+        const code = String(body?.statusCode ?? '');
+        const reasons: Record<string, string> = {
+          '400_007': '有效量測點不足 20 個。',
+          '400_008': 'SHA-256 驗證不一致，請重新選擇檔案。',
+          '400_009': '無法計算迴歸係數，請檢查量測距離與基站頻率。',
+        };
+        const reason = message || this.language.instant(reasons[code] ?? fallback);
+        return code ? `[${code}] ${reason}` : reason;
+      }
+      default: return message || fallback;
+    }
+  }
+
   async onEditConfirm(payload: PathlossEditPayload): Promise<void> {
     if (this.updating) return;
     this.updating = true;
 
     try {
-      let coefficients: Pick<PathlossApiDto, 'distancePowerLoss' | 'floorPenetrationLoss'> = payload;
       if (payload.file) {
         const session = this.auth.getSessionInfo();
         const { id } = await this.pathlossService.calculateFromFile(session, {
+          id: payload.id,
           file: payload.file,
           name: payload.name,
           sha256sum: await sha256HexFromArrayBuffer(await payload.file.arrayBuffer()),
           property: 'customized',
         });
-        if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid calculation ID');
-
-        // Calculation runs in the background. Keep the original model ID for the update.
-        let result: PathlossApiDto | null = null;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          result = await this.pathlossService.getCalculatedModelAfterDelay(session, id);
-          if (result && result.distancePowerLoss > 0 && Number.isFinite(result.floorPenetrationLoss)) break;
-          result = null;
-        }
-        if (!result) {
-          this.alertService.error('尚未取得計算結果，請稍後重新整理清單。');
-          return;
-        }
-        coefficients = result;
+        await this.readCalculatedModel(session, id, payload.id);
+      } else {
+        await this.pathlossService.updatePathLossModel({
+          id: payload.id,
+          name: payload.name,
+          distancePowerLoss: payload.distancePowerLoss,
+          floorPenetrationLoss: payload.floorPenetrationLoss,
+          property: payload.property === 'default' ? 'default' : 'customized',
+        });
+        await this.refresh();
       }
-      await this.pathlossService.updatePathLossModel({
-        id: payload.id,
-        name: payload.name,
-        distancePowerLoss: coefficients.distancePowerLoss,
-        floorPenetrationLoss: coefficients.floorPenetrationLoss,
-        property: payload.property === 'default' ? 'default' : 'customized',
-      });
-      await this.refresh();
       this.closeEdit();
     } catch (error) {
       console.error('[PathlossManageModal] update failed', error);
-      this.alertService.error('更新衰減模型失敗，請稍後再試。');
+      const fallback = '更新衰減模型失敗，請稍後再試。';
+      this.alertService.error(payload.file ? this.fileErrorMessage(error, fallback) : fallback);
     } finally {
       this.updating = false;
     }
@@ -282,15 +309,13 @@ export class PathlossModelManageModalComponent implements OnInit {
 
         this.alertService.success('新增成功');
       } else if (payload.mode === 'import') {
-        // Import mode: file upload + polling
-        const importPayload = payload as PathlossImportPayload;
         const pendingRow: PathlossRow = {
           id: -1,
-          name: importPayload.name,
+          name: payload.name,
           distancePowerLoss: 0,
           floorPenetrationLoss: 0,
           property: 'customized',
-          formula: 'Ltotal = (importing...)',
+          formula: '—',
           __uiKey: pendingKey,
           __uiStatus: 'uploading',
         };
@@ -299,58 +324,27 @@ export class PathlossModelManageModalComponent implements OnInit {
         this.customPage = 1;
 
         const session = this.auth.getSessionInfo();
-        const calculateRes = await this.pathlossService.calculateFromFile(session, {
-          file: importPayload.file,
-          name: importPayload.name,
-          sha256sum: importPayload.sha256sum,
+        const { id } = await this.pathlossService.calculateFromFile(session, {
+          file: payload.file,
+          name: payload.name,
+          sha256sum: payload.sha256sum,
           property: 'customized',
         });
 
-        // Wait 2s then GET list to fetch calculated N/Lf
-        let calculatedModel: PathlossApiDto | null = null;
-        try {
-          calculatedModel = await this.pathlossService.getCalculatedModelAfterDelay(
-            session,
-            calculateRes.id
-          );
-        } catch (fetchErr) {
-          this.removePendingRow(pendingKey);
-          console.error('[Pathloss] Failed to fetch calculated model', fetchErr);
-          this.alertService.error('取得計算結果失敗，請稍後重新整理清單。');
-          return;
-        }
-
         this.removePendingRow(pendingKey);
-        await this.refresh();
-
-        if (calculatedModel) {
-          const N = calculatedModel.distancePowerLoss;
-          const Lf = calculatedModel.floorPenetrationLoss;
-          this.alertService.success(
-            this.language.instant('無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + {{coefficient}} log10 d + {{loss}} - 28', { coefficient: N, loss: Lf })
-          );
-        } else {
-          const created =
-            this.customRows.find(row => row.id === calculateRes.id) ||
-            this.customRows.find(
-              row => row.name === importPayload.name && row.property === 'customized'
-            );
-
-          if (created) {
-            const N = created.distancePowerLoss;
-            const Lf = created.floorPenetrationLoss;
-            this.alertService.success(
-              this.language.instant('無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + {{coefficient}} log10 d + {{loss}} - 28', { coefficient: N, loss: Lf })
-            );
-          } else {
-            this.alertService.success('已上傳並開始計算，但尚未完成，請稍後刷新列表');
-          }
+        const model = await this.readCalculatedModel(session, id);
+        if (model) {
+          this.alertService.success(this.language.instant(
+            '無線訊號衰減模型新增成功!系統計算結果如下:\n\nLtotal = 20 log10 f + {{coefficient}} log10 d + {{loss}} - 28',
+            { coefficient: model.distancePowerLoss, loss: model.floorPenetrationLoss }
+          ));
         }
       }
     } catch (error) {
       this.removePendingRow(pendingKey);
       console.error('[PathlossManageModal] add failed', error);
-      this.alertService.error('新增衰減模型失敗，請確認資料後再試。');
+      const fallback = '新增衰減模型失敗，請確認資料後再試。';
+      this.alertService.error(payload.mode === 'import' ? this.fileErrorMessage(error, fallback) : fallback);
     } finally {
       this.uploading = false;
     }

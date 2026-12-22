@@ -23,7 +23,7 @@ export class ResourceCatalogService {
   }
 
   async defaultRis(signal?: AbortSignal): Promise<{ risID: number | null; profileID: number | null }> {
-    const risID = firstResourceId(await this.list('getRis', signal), 'risID', 'risId');
+    const risID = firstResourceId(await this.list('getRis', signal), 'id');
     return { risID, profileID: risID === null ? null : await this.firstProfile(risID, signal) };
   }
 
