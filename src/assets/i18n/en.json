@@ -893,6 +893,8 @@
   "物件放置失敗，請稍後再試": "Unable to place the object. Try again later.",
   "請輸入帳號與密碼": "Enter your username and password",
   "帳號或密碼錯誤": "Incorrect username or password",
+  "登入已失效，請重新登入。": "Your session has expired. Log in again.",
+  "無法載入專案清單，請稍後重試。": "Unable to load projects. Try again later.",
   "登入失敗，請稍後再試": "Unable to log in. Try again later.",
   "(尚未畫框)": "(No selection yet)",
   "BBox 內抓到 0 筆 building（可能選到空地，或該區建築未標 building）。請換個區域再畫框。": "No buildings found in this area. Select a different area.",

@@ -12,7 +12,9 @@
       <input name="key" type="password" [(ngModel)]="key" autocomplete="current-password" />
     </label>
 
-    <div class="error" *ngIf="errorMessage">{{ errorMessage | translate }}</div>
+    <div class="error" role="alert" *ngIf="errorMessage || auth.sessionExpired">
+      {{ (errorMessage || '登入已失效，請重新登入。') | translate }}
+    </div>
 
     <button class="primary" type="submit" [disabled]="loading">
       {{ (loading ? '登入中...' : '登入') | translate }}

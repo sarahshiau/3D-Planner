@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { Router } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, switchMap } from 'rxjs';
 import { AuthService } from 'src/app/services/auth.service';
 
 @Component({
@@ -15,11 +15,12 @@ export class LoginComponent {
   errorMessage = '';
 
   constructor(
-    private auth: AuthService,
+    public auth: AuthService,
     private router: Router
   ) {}
 
   onSubmit(): void {
+    if (this.loading) return;
     const id = this.userId.trim();
     const key = this.key.trim();
 
@@ -32,11 +33,11 @@ export class LoginComponent {
     this.errorMessage = '';
 
     this.auth.login({ id, key }).pipe(
+      switchMap(() => this.router.navigate(['/project/new'], { replaceUrl: true })),
       finalize(() => {
         this.loading = false;
       })
     ).subscribe({
-      next: () => this.router.navigate(['/project/new']),
       error: (err) => {
         console.error('[Login] failed', err);
         this.errorMessage = err?.status === 401

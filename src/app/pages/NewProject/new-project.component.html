@@ -15,7 +15,7 @@
     </div>
 
     <div class="list-row empty-row" *ngIf="projects.length === 0">
-      <div class="table-empty">{{ '無任何資料' | translate }}</div>
+      <div class="table-empty">{{ (historyFailed ? '無法載入專案清單，請稍後重試。' : '無任何資料') | translate }}</div>
     </div>
 
     <div class="project-group" *ngFor="let p of projects">

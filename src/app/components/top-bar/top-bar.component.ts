@@ -1,6 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
+import { exhaustMap, filter, fromEvent } from 'rxjs';
 import { TranslationService } from '../../services/translation.service';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog.component';
 import { AuthService } from '../../services/auth.service';
@@ -10,7 +12,7 @@ import { AuthService } from '../../services/auth.service';
   templateUrl: './top-bar.component.html',
   styleUrls: ['./top-bar.component.scss']
 })
-export class TopBarComponent {
+export class TopBarComponent implements OnDestroy {
   get username(): string {
     return this.auth.getUserId() || 'User';
   }
@@ -28,7 +30,19 @@ export class TopBarComponent {
     private dialog: MatDialog,
     public auth: AuthService,
     private router: Router
-  ) {}
+  ) {
+    // Recheck on return without keeping an idle session alive in the background.
+    fromEvent(document, 'visibilitychange').pipe(
+      filter(() => document.visibilityState === 'visible'),
+      exhaustMap(() => this.auth.checkSession()),
+      takeUntilDestroyed()
+    ).subscribe();
+  }
+
+  ngOnDestroy(): void {
+    // Material dialogs live outside the routed page and can cover the login form.
+    if (this.auth.sessionExpired) this.dialog.closeAll();
+  }
 
   toggleTopbarPanel(): void {
     this.isTopbarPanelOpen = !this.isTopbarPanelOpen;

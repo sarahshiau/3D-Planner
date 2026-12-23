@@ -5,18 +5,17 @@ import { FormsModule } from '@angular/forms';
 import { MapPickerComponent } from 'src/app/components/map-picker/map-picker.component';
 import { Component, DestroyRef, Injector, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ProjectDraftService } from 'src/app/services/project-draft.service';
 import { GlbTestService } from 'src/app/services/glb-test.service';
 import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { AlertService } from 'src/app/services/alert.service';
-import { HttpClient } from '@angular/common/http';
+import { ProjectHistoryService } from 'src/app/services/project-history.service';
 import { firstValueFrom } from 'rxjs';
 import { take } from 'rxjs/operators';
 import { AuthService } from 'src/app/services/auth.service';
 import { TaskApiService } from 'src/app/services/task-api.service';
 import type { FieldSizeMeters } from 'src/app/services/glb-bounds.service';
-import { environment } from 'src/environments/environment';
 import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 import { readGisHistoryListLaunch } from 'src/app/features/planner/project/gis-project-history';
 
@@ -55,6 +54,7 @@ export class NewProjectComponent implements OnInit {
   networkOptions: NetworkOption[] = [];
 
   projects: HistoryGroupItem[] = [];
+  historyFailed = false;
   deleting = false;
 
   showCreateModal = false;   // 視窗1
@@ -86,14 +86,15 @@ export class NewProjectComponent implements OnInit {
     private draft: ProjectDraftService,
     private glbTestService: GlbTestService,
     private alertService: AlertService,
-    private http: HttpClient,
+    private route: ActivatedRoute,
+    private history: ProjectHistoryService,
     public auth: AuthService,
     private taskApi: TaskApiService
   ) {}
 
   ngOnInit(): void {
     this.ensureAllowedNetworkType();
-    void this.loadHistoryProjects();
+    this.setHistory(this.route.snapshot.data['history']);
   }
 
   trackByNetworkOption(_index: number, option: NetworkOption): string {
@@ -172,20 +173,14 @@ export class NewProjectComponent implements OnInit {
     this.networkOptions = all.filter((option) => this.auth.canUseNetwork(option.value));
   }
 
-  private async loadHistoryProjects(): Promise<void> {
-    const auth = this.resolveHistoryAuth();
+  private loadHistoryProjects(): void {
+    this.history.load().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(rows => this.setHistory(rows));
+  }
 
-    try {
-      const url = `${environment.apiUrl}/api/history/${auth.id}/${auth.session}`;
-            const res = await firstValueFrom(this.http.get<any>(url));
-      const rawHistory = Array.isArray(res?.history) ? res.history : [];
-
-      const expandedIds = new Set(this.projects.filter(row => row.expanded).map(row => row.groupId));
-      this.projects = rawHistory.map((row: any) => this.mapHistoryGroupItem(row, expandedIds));
-    } catch (err) {
-      console.error('[NewProject] load history failed', err);
-      this.projects = [];
-    }
+  private setHistory(rows: unknown[] | null): void {
+    this.historyFailed = rows === null;
+    const expandedIds = new Set(this.projects.filter(row => row.expanded).map(row => row.groupId));
+    this.projects = (rows ?? []).map(row => this.mapHistoryGroupItem(row, expandedIds));
   }
 
   private resolveHistoryAuth(): { id: string; session: string } {
@@ -296,7 +291,7 @@ export class NewProjectComponent implements OnInit {
               typeof count === 'number' && count > 0 ? this.language.instant('（共 {{count}} 筆）', { count }) : '';
             this.alertService.success(this.language.instant('刪除成功{{summary}}', { summary: suffix }));
             row.expanded = false;
-            void this.loadHistoryProjects();
+            this.loadHistoryProjects();
           },
           error: (err) => {
             console.error('[NewProject] deleteTaskGroup failed', err);
@@ -334,7 +329,7 @@ export class NewProjectComponent implements OnInit {
           .subscribe({
             next: () => {
               this.alertService.success('刪除成功');
-              void this.loadHistoryProjects();
+              this.loadHistoryProjects();
             },
             error: (err) => {
               console.error('[NewProject] deleteTask failed', err);

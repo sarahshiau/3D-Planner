@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { BehaviorSubject, Observable, defer, filter, tap } from 'rxjs';
+import { BehaviorSubject, Observable, catchError, defer, filter, map, of, tap, timeout } from 'rxjs';
 import { normalizeLicense, persistAuthState, readAuthState } from '../utils/auth-storage.util';
 import { environment } from 'src/environments/environment';
 
@@ -38,6 +38,7 @@ export type AuthState = {
 export class AuthService {
   private readonly stateSubject = new BehaviorSubject<AuthState | null>(readAuthState(localStorage, (window as any).__sonSession));
   readonly state$ = this.stateSubject.asObservable();
+  private sessionStatus: 'unverified' | 'active' | 'expired' = 'unverified';
 
   private authVersion = 0;
   constructor(private http: HttpClient) {
@@ -47,6 +48,8 @@ export class AuthService {
 
   login(payload: LoginRequest): Observable<LoginResponse> {
     return defer(() => {
+      if (this.getSessionInfo()) this.clearState();
+      this.sessionStatus = 'unverified';
       const version = ++this.authVersion;
       return this.http.post<LoginResponse>(
         `${environment.apiUrl}/api/login`, JSON.stringify(payload), { headers: this.jsonHeaders() }
@@ -54,6 +57,7 @@ export class AuthService {
         filter(() => version === this.authVersion),
         tap(response => {
           if (typeof response?.sessionId !== 'string' || !response.sessionId.trim()) throw new Error('登入回應缺少 sessionId');
+          this.sessionStatus = 'active';
           this.setState({ userId: payload.id, sessionId: response.sessionId.trim(), license: normalizeLicense(response.license) });
         })
       );
@@ -70,9 +74,36 @@ export class AuthService {
     });
   }
 
-  clearState(): void {
+  get sessionExpired(): boolean {
+    return this.sessionStatus === 'expired';
+  }
+
+  checkSession(): Observable<boolean> {
+    const session = this.getSessionInfo();
+    if (!session) return of(false);
+
+    // There is no session endpoint. The task list checks both user and session.
+    // Legacy sessions lack a user ID, so use a read that requires only the session.
+    const user = this.getUserId();
+    const path = user ? `taskList/${encodeURIComponent(user)}` : 'getPathLossModel';
+    return this.http.get(`${environment.apiUrl}/api/${path}/${encodeURIComponent(session)}`).pipe(
+      timeout(15000),
+      map(() => session === this.getSessionInfo()),
+      // Only a 401, handled by the interceptor, should end an existing session.
+      catchError(() => of(false))
+    );
+  }
+
+  confirmSession(session: string): void {
+    if (session && this.getSessionInfo() === session) this.sessionStatus = 'active';
+  }
+
+  clearState(reason: 'logout' | 'expired' = 'logout'): void {
     this.authVersion++;
-    persistAuthState(localStorage, null);
+    this.sessionStatus = reason === 'expired' ? 'expired' : 'unverified';
+    // Another tab may already have signed in with a different session.
+    const saved = readAuthState(localStorage);
+    if (!saved || saved.sessionId === this.getSessionInfo()) persistAuthState(localStorage, null);
     delete (window as any).__sonSession;
     this.stateSubject.next(null);
   }
@@ -90,7 +121,7 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return !!this.getSessionInfo();
+    return this.sessionStatus === 'active';
   }
 
   hasLicense(flag: keyof LicenseFlags): boolean {
