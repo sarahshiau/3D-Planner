@@ -167,7 +167,10 @@ export class GisProjectOpen {
         const { band, wifiBand } = settings.field;
         const origin = readGisSceneFieldOrigin(assets.ground, settings.coordinateDimensions);
         const restored = await restoreGisHistoryScene(
-          readGisHistoryEntities(history.input),
+          readGisHistoryEntities(
+            history.input,
+            launch.historyResultAvailable ? history.WiFiOutput?.chosenApList?.defaultAp : undefined,
+          ),
           {
             ...historyScene,
             location: { scene, floor: assets.ground, origin },

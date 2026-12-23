@@ -108,7 +108,113 @@ test('F86 a reopened Wi-Fi AP keeps its own band and channel even in a mixed-ban
     const wifiBand = ui === '2.4GHz' ? '5GHz' : '2.4GHz';
     const updated = confirmRadio(field, row, wifiBand, [{ id: 2, name: 'AP', network: 'Wi-Fi', property: 'default' }]);
     const { params } = f.buildStoreTaskDefaultApItemFromRow(updated, 0, { wifiBand });
-    assert.deepEqual([params.band, +params.channel, params.bandwidth], [band, channel, bandwidth]);
+    assert.deepEqual([params.band, params.channel, params.bandwidth], [band, String(channel), bandwidth]);
+  }
+});
+
+test('F01 the AP dialog clears invalid channels, retains valid ones and requires a choice', () => {
+  const dialog = create(() => new f.ExistingBsSettingsModalComponent(new f.FormBuilder(), {
+    getAntennas: () => of([{ id: 2, name: 'AP', network: 'Wi-Fi', property: 'default' }]),
+  }));
+  const row = { id: '1', ...f.getWifiExistingBsFieldDefaults(null, '2.4GHz') };
+  Object.assign(dialog, { visible: true, row, wifiBand: '5GHz' });
+  dialog.ngOnChanges({ visible: {}, row: {} });
+  const selected = [];
+  dialog.confirm.subscribe(payload => selected.push(payload.wifiChannel));
+  const { wifiProtocol, wifiBandwidth, wifiChannel } = dialog.form.controls;
+  assert.equal(wifiChannel.value, '6');
+  wifiBandwidth.setValue(40);
+  assert.equal(wifiChannel.value, '');
+  assert.ok(wifiChannel.invalid);
+  const keys = dialog.wifiChannelOptions.map(o => o.value);
+  assert.deepEqual(keys.slice(0, 2), ['1+5', '5+1']);
+  assert.ok(!keys.includes('1+4') && !keys.includes('6'));
+  dialog.onConfirm();
+  wifiChannel.setValue('1+4');
+  dialog.onConfirm();
+  wifiChannel.setValue('5+1');
+  wifiProtocol.setValue('Wi-Fi 7');
+  dialog.onConfirm();
+  wifiChannel.setValue('Auto-channel');
+  wifiBandwidth.setValue(20);
+  dialog.onConfirm();
+  assert.deepEqual(selected, ['5+1', 'Auto-channel']);
+});
+
+test('F01 every supported Wi-Fi band, width and channel round-trips as a string', () => {
+  const matrix = [
+    ['2.4G', ['Wi-Fi 4', 'Wi-Fi 6', 'Wi-Fi 6E', 'Wi-Fi 7'], [[20, 14], [40, 19]]],
+    ['5G', ['Wi-Fi 4', 'Wi-Fi 5', 'Wi-Fi 6', 'Wi-Fi 6E', 'Wi-Fi 7'], [[20, 32], [40, 15], [80, 8], [160, 4]]],
+    ['6G', ['Wi-Fi 6E', 'Wi-Fi 7'], [[20, 61], [40, 30], [80, 15], [160, 8], [320, 7]]],
+    ['900M', ['HaLow'], [[1, 27], [2, 14], [4, 7]]],
+  ];
+  for (const [band, protocols, widths] of matrix) {
+    assert.deepEqual(f.getWifiProtocolsForBand(band).map(o => o.value), protocols);
+    const defaults = f.resolveWifiRadioDefaults(band);
+    assert.ok(protocols.includes(defaults.wifiProtocol));
+    for (const wifiProtocol of protocols) for (const [bandwidth, count] of widths) {
+      const opts = f.getWifiBandFormOptions(band, wifiProtocol, bandwidth);
+      assert.deepEqual(opts.bandwidths.map(o => o.value), widths.map(([width]) => width));
+      assert.equal(opts.channels.length, count);
+      assert.ok(opts.channels.some(o => o.value === 'Auto-channel'));
+      for (const { value: channel } of opts.channels) {
+        assert.equal(typeof channel, 'string');
+        const params = { band, wifiProtocol, bandwidth, channel };
+        const row = { protocol: 'Wi-Fi', ...f.mapApParamsToExistingBsRow(params) };
+        const settings = f.readExistingBsSettingsFromRow(row);
+        const patched = f.buildExistingBsSettingsPatch(settings, row);
+        const saved = f.buildStoreTaskDefaultApItemFromRow({ ...row, ...patched }, 0, { wifiBand: '5GHz' }).params;
+        assert.deepEqual([saved.band, saved.wifiProtocol, saved.bandwidth, saved.channel],
+          [band, wifiProtocol, bandwidth, channel]);
+        assert.ok(!('frequency' in saved));
+        assert.equal(patched.antennaRuntime.selectedFrequency, row.centerFrequency);
+      }
+    }
+  }
+  for (const channel of ['1+5', '5+1']) {
+    const restored = f.mapApParamsToExistingBsRow({ band: '2.4G', bandwidth: 40, channel, frequency: 5180 });
+    assert.equal(restored.centerFrequency, 2422);
+    assert.equal(restored.wifiChannel, channel);
+  }
+});
+
+test('F01 auto selection survives result storage without changing the measured channel or other APs', () => {
+  const params = { band: '2.4G', wifiProtocol: 'Wi-Fi 6', bandwidth: 40, channel: '1+5' };
+  const ap = (id, overrides) => ({ id, params: { ...params, ...overrides } });
+  const input = { apList: { defaultAp: [
+    ap(7), ap(8), ap(9), ap(10), ap(11), ap(12), ap(13), ap(14, { channel: 'Auto-channel' }),
+  ] } };
+  const output = [
+    ap(8, { isAutoChannel: false }), ap(7, { isAutoChannel: true }),
+    ap(9, { isAutoChannel: true, bandwidth: 20 }), ap(10, { isAutoChannel: true, channel: '5+1' }),
+    ap(11, { isAutoChannel: true, band: '5G' }), ap(12, { isAutoChannel: 'true' }),
+  ];
+  const read = f.readGisHistoryEntities(input, output).defaultAp;
+  assert.deepEqual(read.map(a => a.params.channel), ['Auto-channel', ...Array(6).fill('1+5'), 'Auto-channel']);
+  assert.equal(input.apList.defaultAp[0].params.channel, '1+5');
+  assert.equal(output[1].params.channel, '1+5');
+  assert.equal(f.readGisHistoryEntities(input).defaultAp[0].params.channel, '1+5');
+  const legacy = f.buildStoreTaskV2Payload({ apList: { defaultAp: [
+    ap(1, { bandwidth: 20, channel: 6 }), ap(2, { frequency: 2422, isAutoChannel: true }),
+  ] } }).apList.defaultAp;
+  assert.equal(legacy[0].params.channel, '6');
+  assert.deepEqual(legacy[1].params, { ...params, channel: 'Auto-channel' });
+  const fromFrequency = f.mapApParamsToExistingBsRow({ frequency: 5210, band: '5G', bandwidth: 80 });
+  assert.equal(fromFrequency.wifiChannel, '42');
+  const ambiguous = f.mapApParamsToExistingBsRow({ frequency: 2422, band: '2.4G', bandwidth: 40 });
+  assert.equal(ambiguous.wifiChannel, '');
+  assert.equal(f.mapApParamsToExistingBsRow({ ...params, isAutoChannel: true }).wifiChannel, 'Auto-channel');
+});
+
+test('F01 invalid historical Wi-Fi combinations are caught before compute', () => {
+  for (const [band, wifiProtocol, bandwidth, channel] of [
+    ['900M', 'HaLow', 2, '36'], ['2.4G', 'Wi-Fi 6', 40, '1+4'], ['5G', 'Wi-Fi 5', 80, '36'],
+    ['6G', 'Wi-Fi 5', 20, '5'], ['2.4G', 'Wi-Fi 7', 80, '6'],
+  ]) {
+    const apList = { defaultAp: [{ id: 17, params: { band, wifiProtocol, bandwidth, channel } }] };
+    for (const planning of [true, false]) {
+      assert.throws(() => f.validateTaskComputeInput({ mapProtocol: 'Wi-Fi', apList }, planning), /AP 17/);
+    }
   }
 });
 

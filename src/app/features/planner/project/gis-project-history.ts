@@ -117,11 +117,32 @@ export function readCandidatePoolRows(value: unknown): any[] {
   return value && typeof value === 'object' && 'position' in value ? rows(value.position) : [];
 }
 
-export function readGisHistoryEntities(input: any) {
+export function readGisHistoryEntities(input: any, chosenAps?: unknown) {
+  const { defaultBs, defaultAp } = readProjectStations(input);
+  // storeResult may persist the assigned channel in input. Only the matching
+  // Wi-Fi result can tell us that the user requested automatic selection.
+  const assigned = new Map(rows(chosenAps).map((ap) => [String(ap?.id), ap?.params]));
+  const editableAps = defaultAp.map((ap) => {
+    const p = ap?.params;
+    const result = assigned.get(String(ap?.id));
+    if (
+      ap?.id == null ||
+      !p?.band ||
+      !p.channel ||
+      p.isAutoChannel != null ||
+      result?.isAutoChannel !== true ||
+      p.band !== result.band ||
+      Number(p.bandwidth) !== Number(result.bandwidth) ||
+      String(p.channel) !== String(result.channel)
+    )
+      return ap;
+    return { ...ap, params: { ...p, channel: 'Auto-channel' } };
+  });
   return {
     ueList: rows(input?.ueList),
     obstacleList: rows(input?.obstacleList),
-    ...readProjectStations(input),
+    defaultBs,
+    defaultAp: editableAps,
     defaultRis: rows(input?.risList?.defaultRis),
     candidateBs: readCandidatePoolRows(input?.bsList?.candidateBs),
     candidateAp: readCandidatePoolRows(input?.apList?.candidateAp),

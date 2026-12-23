@@ -104,7 +104,7 @@ async function verifyGisFieldSceneSync(page, kind) {
       },
       wifiAp: {
         list: 'existingBs', update: 'updateExistingBs', changePosition: 'onExistingBsPositionChange',
-        remove: 'onClearExistingBs', protocol: 'Wi-Fi', settings: { wifiChannel: 36, wifiBandwidth: 40 },
+        remove: 'onClearExistingBs', protocol: 'Wi-Fi', settings: { wifiChannel: '38', wifiBandwidth: 40 },
       },
     };
     const { list, update, changePosition, remove, protocol, settings } = fixtures[kind];

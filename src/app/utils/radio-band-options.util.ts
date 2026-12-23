@@ -1,4 +1,5 @@
 /** 依場域 wifiBand / 5G band 產生 AP／基站參數表單選項 */
+import { WIFI_CHANNEL_CENTERS, type WifiApiBand } from './wifi-channel-table';
 
 export type WifiFieldBand = '2.4GHz' | '5GHz' | '6GHz' | '900MHz';
 export type FiveGFieldBand = 'n1' | 'n41' | 'n78' | 'n79' | 'n257' | 'n258';
@@ -21,8 +22,6 @@ function wifiModulationsUpTo(
   const end = all.indexOf(max);
   return toStringOptions([...all.slice(0, end + 1)]);
 }
-
-const WIFI_MODULATION_HALOW: SelectOptionString[] = wifiModulationsUpTo('256-QAM');
 
 const NR_MODULATION: SelectOptionString[] = [
   { value: '64QAM-table', label: '64QAM-table' },
@@ -67,7 +66,7 @@ export function isFr2FiveGBand(band: FiveGFieldBand): boolean {
   return band === 'n257' || band === 'n258';
 }
 
-export function wifiFieldBandToApiBand(band: WifiFieldBand): string {
+export function wifiFieldBandToApiBand(band: WifiFieldBand): WifiApiBand {
   switch (band) {
     case '2.4GHz':
       return '2.4G';
@@ -83,7 +82,7 @@ export function wifiFieldBandToApiBand(band: WifiFieldBand): string {
 
 export interface WifiProtocolDependentOptions {
   bandwidths: SelectOptionNumber[];
-  channels: SelectOptionNumber[];
+  channels: SelectOptionString[];
   spatialStreams: SelectOptionNumber[];
   guardIntervals: SelectOptionNumber[];
   modulations: SelectOptionString[];
@@ -96,14 +95,14 @@ export interface WifiBandFormOptions extends WifiProtocolDependentOptions {
 export function getWifiProtocolsForBand(wifiBandRaw?: string | null): SelectOptionString[] {
   switch (normalizeWifiFieldBand(wifiBandRaw)) {
     case '2.4GHz':
-      return toStringOptions(['Wi-Fi 4', 'Wi-Fi 6', 'Wi-Fi 7']);
+      return toStringOptions(['Wi-Fi 4', 'Wi-Fi 6', 'Wi-Fi 6E', 'Wi-Fi 7']);
     case '6GHz':
-      return toStringOptions(['Wi-Fi 6', 'Wi-Fi 7']);
+      return toStringOptions(['Wi-Fi 6E', 'Wi-Fi 7']);
     case '900MHz':
       return toStringOptions(['HaLow']);
     case '5GHz':
     default:
-      return toStringOptions(['Wi-Fi 4', 'Wi-Fi 5', 'Wi-Fi 6', 'Wi-Fi 7']);
+      return toStringOptions(['Wi-Fi 4', 'Wi-Fi 5', 'Wi-Fi 6', 'Wi-Fi 6E', 'Wi-Fi 7']);
   }
 }
 
@@ -115,124 +114,38 @@ export function normalizeWifiProtocolForBand(
   return ensureOptionValue(String(protocolRaw ?? '').trim(), protocols, protocols[0]?.value);
 }
 
-/** 依場域 wifiBand × WiFi 協定產生其餘參數選項 */
+/** Resolve the width before reading its channels, including after a band change. */
 export function getWifiProtocolDependentOptions(
   wifiBandRaw?: string | null,
-  protocolRaw?: string | null
+  protocolRaw?: string | null,
+  bandwidth?: number
 ): WifiProtocolDependentOptions {
   const band = normalizeWifiFieldBand(wifiBandRaw);
   const protocol = normalizeWifiProtocolForBand(band, protocolRaw);
-
-  if (band === '900MHz' || protocol === 'HaLow') {
-    return {
-      bandwidths: toNumberOptions([1, 2, 4]),
-      channels: toNumberOptions(buildHaLowChannels()),
-      spatialStreams: toNumberOptions(rangeInclusive(1, 4)),
-      guardIntervals: toNumberOptions([400, 800]),
-      modulations: WIFI_MODULATION_HALOW,
-    };
-  }
-
-  if (band === '2.4GHz') {
-    const channels = toNumberOptions(rangeInclusive(1, 13));
-    if (protocol === 'Wi-Fi 4') {
-      return {
-        bandwidths: toNumberOptions([20, 40]),
-        channels,
-        spatialStreams: toNumberOptions(rangeInclusive(1, 4)),
-        guardIntervals: toNumberOptions([400, 800]),
-        modulations: wifiModulationsUpTo('64-QAM'),
-      };
-    }
-    if (protocol === 'Wi-Fi 7') {
-      return {
-        bandwidths: toNumberOptions([20, 40]),
-        channels,
-        spatialStreams: toNumberOptions(rangeInclusive(1, 16)),
-        guardIntervals: toNumberOptions([800, 1600, 3200]),
-        modulations: wifiModulationsUpTo('4096-QAM'),
-      };
-    }
-    // Wi-Fi 6
-    return {
-      bandwidths: toNumberOptions([20, 40]),
-      channels,
-      spatialStreams: toNumberOptions(rangeInclusive(1, 8)),
-      guardIntervals: toNumberOptions([800, 1600, 3200]),
-      modulations: wifiModulationsUpTo('1024-QAM'),
-    };
-  }
-
-  if (band === '6GHz') {
-    const channels = toNumberOptions(build6GhzChannels());
-    if (protocol === 'Wi-Fi 7') {
-      return {
-        bandwidths: toNumberOptions([20, 40, 80, 160, 320]),
-        channels,
-        spatialStreams: toNumberOptions(rangeInclusive(1, 16)),
-        guardIntervals: toNumberOptions([800, 1600, 3200]),
-        modulations: wifiModulationsUpTo('4096-QAM'),
-      };
-    }
-    // Wi-Fi 6
-    return {
-      bandwidths: toNumberOptions([20, 40, 80, 160]),
-      channels,
-      spatialStreams: toNumberOptions(rangeInclusive(1, 8)),
-      guardIntervals: toNumberOptions([800, 1600, 3200]),
-      modulations: wifiModulationsUpTo('1024-QAM'),
-    };
-  }
-
-  // 5GHz
-  const channels = toNumberOptions(build5GhzChannels());
-  if (protocol === 'Wi-Fi 4') {
-    return {
-      bandwidths: toNumberOptions([20, 40]),
-      channels,
-      spatialStreams: toNumberOptions(rangeInclusive(1, 4)),
-      guardIntervals: toNumberOptions([400, 800]),
-      modulations: wifiModulationsUpTo('64-QAM'),
-    };
-  }
-  if (protocol === 'Wi-Fi 5') {
-    return {
-      bandwidths: toNumberOptions([20, 40, 80, 160]),
-      channels,
-      spatialStreams: toNumberOptions(rangeInclusive(1, 4)),
-      guardIntervals: toNumberOptions([400, 800]),
-      modulations: wifiModulationsUpTo('256-QAM'),
-    };
-  }
-  if (protocol === 'Wi-Fi 7') {
-    return {
-      bandwidths: toNumberOptions([20, 40, 80, 160]),
-      channels,
-      spatialStreams: toNumberOptions(rangeInclusive(1, 16)),
-      guardIntervals: toNumberOptions([800, 1600, 3200]),
-      modulations: wifiModulationsUpTo('4096-QAM'),
-    };
-  }
-  // Wi-Fi 6
+  const table = WIFI_CHANNEL_CENTERS[wifiFieldBandToApiBand(band)];
+  const bandwidths = toNumberOptions(Object.keys(table).map(Number));
+  const width = ensureOptionValue(Number(bandwidth), bandwidths);
+  const wifi7 = protocol === 'Wi-Fi 7';
+  const wifi6 = protocol === 'Wi-Fi 6' || protocol === 'Wi-Fi 6E';
   return {
-    bandwidths: toNumberOptions([20, 40, 80, 160]),
-    channels,
-    spatialStreams: toNumberOptions(rangeInclusive(1, 8)),
-    guardIntervals: toNumberOptions([800, 1600, 3200]),
-    modulations: wifiModulationsUpTo('1024-QAM'),
+    bandwidths,
+    channels: toStringOptions(Object.keys(table[width])),
+    spatialStreams: toNumberOptions(rangeInclusive(1, wifi7 ? 16 : wifi6 ? 8 : 4)),
+    guardIntervals: toNumberOptions(wifi7 || wifi6 ? [800, 1600, 3200] : [400, 800]),
+    modulations: wifiModulationsUpTo(
+      wifi7 ? '4096-QAM' : wifi6 ? '1024-QAM' : protocol === 'Wi-Fi 4' ? '64-QAM' : '256-QAM'
+    ),
   };
 }
 
-/** 依場域 wifiBand（及可選協定）回傳完整 Wi-Fi 表單選項 */
 export function getWifiBandFormOptions(
   wifiBandRaw?: string | null,
-  protocolRaw?: string | null
+  protocolRaw?: string | null,
+  bandwidth?: number
 ): WifiBandFormOptions {
-  const protocols = getWifiProtocolsForBand(wifiBandRaw);
-  const protocol = normalizeWifiProtocolForBand(wifiBandRaw, protocolRaw);
   return {
-    protocols,
-    ...getWifiProtocolDependentOptions(wifiBandRaw, protocol),
+    protocols: getWifiProtocolsForBand(wifiBandRaw),
+    ...getWifiProtocolDependentOptions(wifiBandRaw, protocolRaw, bandwidth),
   };
 }
 
@@ -291,32 +204,6 @@ function rangeInclusive(start: number, end: number): number[] {
   const out: number[] = [];
   for (let v = start; v <= end; v += 1) out.push(v);
   return out;
-}
-
-/** 5GHz：32~144、149~177，每四號一個 */
-export function build5GhzChannels(): number[] {
-  const out: number[] = [];
-  for (let ch = 32; ch <= 144; ch += 4) out.push(ch);
-  for (let ch = 149; ch <= 177; ch += 4) out.push(ch);
-  return out;
-}
-
-/** 6GHz：1、2、5、9、13，以及 17~233 每四號一個 */
-export function build6GhzChannels(): number[] {
-  const head = [1, 2, 5, 9, 13];
-  const tail: number[] = [];
-  for (let ch = 17; ch <= 233; ch += 4) tail.push(ch);
-  return [...head, ...tail];
-}
-
-/** 900MHz HaLow：1、3、5、7、9、11、36~48、100、104、108、149~152 */
-export function buildHaLowChannels(): number[] {
-  return [
-    1, 3, 5, 7, 9, 11,
-    ...rangeInclusive(36, 48),
-    100, 104, 108,
-    ...rangeInclusive(149, 152),
-  ];
 }
 
 export function ensureOptionValue<T>(

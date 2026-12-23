@@ -693,8 +693,11 @@ function sanitizeStoreTaskApParams(raw: unknown): Record<string, unknown> {
     txPower: _txPower,
     powerUnit: _powerUnit,
     frequency: _frequency,
+    isAutoChannel,
     ...rest
   } = source;
+  if (isAutoChannel === true) rest['channel'] = 'Auto-channel';
+  else if (rest['channel'] != null) rest['channel'] = String(rest['channel']);
   if (rest['guardInterval'] != null) {
     rest['guardInterval'] = parseGuardIntervalNs(rest['guardInterval']);
   }

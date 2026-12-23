@@ -6,10 +6,7 @@ import {
   DEFAULT_SCS,
   DEFAULT_TX_POWER,
   DEFAULT_UL_MCS_TABLE,
-  DEFAULT_WIFI_BANDWIDTH,
-  DEFAULT_WIFI_FREQUENCY,
   DEFAULT_WIFI_MIMO,
-  DEFAULT_WIFI_PROTOCOL_LABEL,
   isWifiExistingBsProtocol,
   getDefaultRadioConfig,
   resolveFiveGRadioDefaults,
@@ -22,9 +19,8 @@ import {
 } from '../utils/wifi-channel.util';
 import {
   ensureOptionValue,
-  getWifiBandFormOptions,
-  normalizeWifiFieldBand,
-  wifiFieldBandToApiBand,
+  getWifiProtocolDependentOptions,
+  normalizeWifiProtocolForBand,
 } from '../utils/radio-band-options.util';
 
 export type TxPowerUnitUi = 'dBm' | 'mW';
@@ -56,7 +52,7 @@ export interface ExistingBsSettingsConfirmPayload {
 
   wifiProtocol?: string;
   wifiBandwidth?: number;
-  wifiChannel?: number;
+  wifiChannel?: string;
   wifiMimo?: number;
   guardInterval?: number;
   wifiModulation?: string;
@@ -76,9 +72,10 @@ export function parseGuardIntervalNs(value: unknown, fallback = 800): number {
 
 /** Wi-Fi API `band` enum（2.4G / 5G / 6G / 900M） */
 export function deriveWifiApiBand(
-  channel: number,
+  channel: string | number,
   wifiBand?: string | null,
-  wifiProtocol?: string | null
+  wifiProtocol?: string | null,
+  bandwidth = 20
 ): string {
   const bandRaw = String(wifiBand ?? '').trim();
   if (bandRaw === '2.4GHz' || bandRaw === '2.4G') return '2.4G';
@@ -89,12 +86,23 @@ export function deriveWifiApiBand(
   const protocol = String(wifiProtocol ?? '').trim();
   if (protocol === 'HaLow') return '900M';
 
-  const ch = Number(channel);
-  if (!Number.isFinite(ch)) return '5G';
-  if (ch >= 1 && ch <= 14) return '2.4G';
-  const freq = wifiChannelToFrequency(ch, wifiBand);
-  if (freq != null && freq >= 5925) return '6G';
+  const key = String(channel).trim();
+  if (key.includes('+') || (bandwidth === 20 && /^(?:[1-9]|1[0-4])$/.test(key))) return '2.4G';
+  if (wifiChannelToFrequency(key, '6G', bandwidth) != null &&
+      wifiChannelToFrequency(key, '5G', bandwidth) == null) return '6G';
   return '5G';
+}
+
+/** Explicit channel keys are authoritative. A centre alone cannot distinguish 1+5 from 5+1. */
+function readWifiSelection(row: ExistingBsFieldRow, fieldBand?: string | null) {
+  const defaults = resolveWifiRadioDefaults(row.radioConfig?.band || fieldBand);
+  const wifiBandwidth = Number(row.wifiBandwidth ?? row.bandwidth ?? defaults.wifiBandwidth);
+  const wifiChannel = String(row.wifiChannel ??
+    wifiFrequencyToChannel(
+      Number(row.antennaRuntime?.selectedFrequency ?? row.centerFrequency),
+      defaults.wifiBand, wifiBandwidth
+    ) ?? defaults.wifiChannel);
+  return { defaults, wifiBandwidth, wifiChannel };
 }
 
 function normalizePowerUnitForApi(unit: string | undefined): string {
@@ -152,7 +160,10 @@ export function resolveAntennaDisplayFieldsFromAntenna(
 }
 
 /** 從 store row 讀取表單初始值（5G / Wi-Fi 共用） */
-export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): ExistingBsSettingsConfirmPayload {
+export function readExistingBsSettingsFromRow(
+  row: ExistingBsFieldRow,
+  fieldBand?: string | null
+): ExistingBsSettingsConfirmPayload {
   const isWifi = isWifiExistingBsProtocol(row.protocol);
   const rc = row.radioConfig;
   const fromAntenna = resolveAntennaDisplayFieldsFromAntenna(row.antenna);
@@ -170,22 +181,13 @@ export function readExistingBsSettingsFromRow(row: ExistingBsFieldRow): Existing
   };
 
   if (isWifi) {
-    const frequency = Number(
-      row.antennaRuntime?.selectedFrequency ??
-        row.centerFrequency ??
-        DEFAULT_WIFI_FREQUENCY
-    );
-    const channel =
-      row.wifiChannel ??
-      wifiFrequencyToChannel(frequency) ??
-      wifiFrequencyToChannel(DEFAULT_WIFI_FREQUENCY) ??
-      36;
-
+    const { defaults, wifiBandwidth, wifiChannel } = readWifiSelection(row, fieldBand);
     return {
       ...base,
-      wifiProtocol: row.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL,
-      wifiBandwidth: Number(row.wifiBandwidth ?? row.bandwidth ?? DEFAULT_WIFI_BANDWIDTH),
-      wifiChannel: channel,
+      wifiBand: defaults.wifiBand,
+      wifiProtocol: row.wifiProtocol ?? defaults.wifiProtocol,
+      wifiBandwidth,
+      wifiChannel,
       wifiMimo: Number(row.wifiMimo ?? DEFAULT_WIFI_MIMO),
       guardInterval: parseGuardIntervalNs(row.guardInterval),
       wifiModulation: row.wifiModulation ?? '64-QAM',
@@ -234,16 +236,12 @@ export function buildExistingBsSettingsPatch(
   };
 
   if (payload.isWifi) {
-    const wifiChannel = Number(payload.wifiChannel ?? 36);
-    const frequency = resolveWifiFrequency(
-      wifiChannel,
-      Number(beforeRow?.antennaRuntime?.selectedFrequency ?? DEFAULT_WIFI_FREQUENCY),
-      payload.wifiBand
-    );
-    const wifiBandwidth = Number(payload.wifiBandwidth ?? DEFAULT_WIFI_BANDWIDTH);
+    const defaults = resolveWifiRadioDefaults(payload.wifiBand || beforeRow?.radioConfig?.band);
+    const wifiChannel = String(payload.wifiChannel ?? defaults.wifiChannel);
+    const wifiBandwidth = Number(payload.wifiBandwidth ?? defaults.wifiBandwidth);
     const wifiMimo = Number(payload.wifiMimo ?? DEFAULT_WIFI_MIMO);
-    const wifiProtocol = payload.wifiProtocol ?? DEFAULT_WIFI_PROTOCOL_LABEL;
-    const apiBand = deriveWifiApiBand(wifiChannel, payload.wifiBand, wifiProtocol);
+    const wifiProtocol = payload.wifiProtocol ?? defaults.wifiProtocol;
+    const frequency = resolveWifiFrequency(wifiChannel, defaults.frequency, defaults.wifiBand, wifiBandwidth);
 
     return {
       ...common,
@@ -260,7 +258,7 @@ export function buildExistingBsSettingsPatch(
         txPower: payload.txPower,
         powerUnit: powerUnitApi,
         noiseFigure: payload.noiseFigure,
-        band: apiBand,
+        band: defaults.apiBand,
         duplex: { isTdd: false, isFdd: false, fddParam: {} },
       },
       antennaRuntime: {
@@ -342,38 +340,9 @@ export function buildApParamsFromExistingBsRow(
   options?: { wifiBand?: string | null }
 ): Record<string, unknown> {
   const rc = row.radioConfig;
-  const selectedBand = rc?.band || options?.wifiBand;
-  const fieldWifiBand = selectedBand ? normalizeWifiFieldBand(selectedBand) : null;
-  const defaults = resolveWifiRadioDefaults(fieldWifiBand ?? rc?.band ?? '5GHz');
-
-  const wifiOpts = getWifiBandFormOptions(
-    fieldWifiBand ?? defaults.wifiBand,
-    row.wifiProtocol ?? defaults.wifiProtocol
-  );
-  const wifiProtocol = ensureOptionValue(
-    String(row.wifiProtocol ?? defaults.wifiProtocol),
-    wifiOpts.protocols,
-    defaults.wifiProtocol
-  );
-  const dependent = getWifiBandFormOptions(fieldWifiBand ?? defaults.wifiBand, wifiProtocol);
-
-  const wifiChannel = ensureOptionValue(
-    Number(
-      row.wifiChannel ??
-        wifiFrequencyToChannel(
-          Number(row.antennaRuntime?.selectedFrequency ?? row.centerFrequency ?? defaults.frequency),
-          fieldWifiBand ?? defaults.wifiBand
-        ) ??
-        defaults.wifiChannel
-    ),
-    dependent.channels,
-    defaults.wifiChannel
-  );
-  const wifiBandwidth = ensureOptionValue(
-    Number(row.wifiBandwidth ?? row.bandwidth ?? defaults.wifiBandwidth),
-    dependent.bandwidths,
-    defaults.wifiBandwidth
-  );
+  const { defaults, wifiBandwidth, wifiChannel } = readWifiSelection(row, options?.wifiBand);
+  const wifiProtocol = normalizeWifiProtocolForBand(defaults.wifiBand, row.wifiProtocol ?? defaults.wifiProtocol);
+  const dependent = getWifiProtocolDependentOptions(defaults.wifiBand, wifiProtocol, wifiBandwidth);
   const wifiMimo = ensureOptionValue(
     Number(row.wifiMimo ?? defaults.wifiMimo),
     dependent.spatialStreams,
@@ -385,19 +354,13 @@ export function buildApParamsFromExistingBsRow(
     defaults.guardInterval
   );
 
-  const bandFromRow = String(rc?.band ?? '').trim();
-  const band =
-    bandFromRow ||
-    (fieldWifiBand ? wifiFieldBandToApiBand(fieldWifiBand) : '') ||
-    deriveWifiApiBand(wifiChannel, fieldWifiBand, wifiProtocol);
-
   return {
     noiseFigure: Number(row.noiseFigure ?? rc?.noiseFigure ?? 0),
     wifiProtocol,
     guardInterval,
     wifiMimo,
-    band,
-    channel: String(wifiChannel),
+    band: defaults.apiBand,
+    channel: wifiChannel,
     bandwidth: wifiBandwidth,
   };
 }
@@ -409,39 +372,42 @@ export function mapApParamsToExistingBsRow(
 ): Partial<ExistingBsFieldRow> {
   const frequency = Number(params['frequency']);
   const antenna = Array.isArray(outer?.['antenna']) ? outer['antenna'][0] : undefined;
-  const bandwidth = Number(params['bandwidth'] ?? DEFAULT_WIFI_BANDWIDTH);
-  const channelRaw = params['channel'];
-  const channelNum =
-    channelRaw != null && String(channelRaw).trim() !== ''
-      ? Number(channelRaw)
-      : wifiFrequencyToChannel(frequency, String(params['band'] ?? '')) ?? 36;
+  const key = params['isAutoChannel'] === true ? 'Auto-channel' : String(params['channel'] ?? '').trim();
+  // Only legacy projects may lack a band. Prefer a saved band over any cached frequency.
+  const legacyBand = frequency >= 5925 ? '6G' : frequency >= 2400 && frequency < 2500 ? '2.4G' :
+    frequency >= 900 && frequency < 1000 ? '900M' : '';
+  const band = deriveWifiApiBand(
+    key, String(params['band'] ?? legacyBand), String(params['wifiProtocol'] ?? ''), Number(params['bandwidth'] ?? 20)
+  );
+  const defaults = resolveWifiRadioDefaults(band);
+  const bandwidth = Number(params['bandwidth'] ?? defaults.wifiBandwidth);
+  const channel = key || (Number.isFinite(frequency) && frequency > 0
+    ? wifiFrequencyToChannel(frequency, band, bandwidth) ?? ''
+    : defaults.wifiChannel);
   const rawUnit = String(outer?.['powerUnit'] ?? params['powerUnit'] ?? 'dbm');
   const txPower = Number(outer?.['txPower'] ?? params['txPower'] ?? 0)
     * (normalizePowerUnitForApi(rawUnit) === 'watt' ? 1000 : 1);
   const noiseFigure = Number(params['noiseFigure'] ?? 0);
   const powerUnit = normalizePowerUnitForUi(rawUnit);
-  const resolvedFrequency =
-    Number.isFinite(frequency) && frequency > 0
-      ? frequency
-      : resolveWifiFrequency(channelNum, DEFAULT_WIFI_FREQUENCY, String(params['band'] ?? ''));
+  const resolvedFrequency = resolveWifiFrequency(channel, defaults.frequency, band, bandwidth);
 
   return {
     txPower,
     txPowerUnit: powerUnit,
     noiseFigure,
     ...(antenna?.modelId != null && { antennaId: Number(antenna.modelId) }),
-    wifiProtocol: String(params['wifiProtocol'] ?? DEFAULT_WIFI_PROTOCOL_LABEL),
+    wifiProtocol: String(params['wifiProtocol'] ?? defaults.wifiProtocol),
     guardInterval: parseGuardIntervalNs(params['guardInterval']),
     wifiMimo: Number(params['wifiMimo'] ?? DEFAULT_WIFI_MIMO),
     wifiBandwidth: bandwidth,
-    wifiChannel: channelNum,
+    wifiChannel: channel,
     bandwidth,
     centerFrequency: resolvedFrequency,
     radioConfig: {
       txPower,
       powerUnit: normalizePowerUnitForApi(powerUnit),
       noiseFigure,
-      band: String(params['band'] ?? deriveWifiApiBand(channelNum, undefined, String(params['wifiProtocol'] ?? ''))),
+      band,
       duplex: { isTdd: false, isFdd: false, fddParam: {} },
     },
     antennaRuntime: {

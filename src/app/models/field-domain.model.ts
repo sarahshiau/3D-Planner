@@ -175,7 +175,7 @@ export interface ExistingBsFieldRow extends FieldRowBase {
   /** Wi-Fi AP 專用參數 */
   wifiProtocol?: string;
   wifiBandwidth?: number;
-  wifiChannel?: number;
+  wifiChannel?: string;
   wifiMimo?: number;
   guardInterval?: number;
   wifiModulation?: string;

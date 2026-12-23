@@ -17,7 +17,7 @@ import type {
 import {
   ensureOptionValue,
   getNrBandFormOptions,
-  getWifiBandFormOptions,
+  getWifiProtocolDependentOptions,
   isFr2FiveGBand,
   normalizeFiveGFieldBand,
   normalizeWifiFieldBand,
@@ -39,7 +39,7 @@ export const DEFAULT_WIFI_DISPLAY_COLOR: [string, string] = [
 
 export const DEFAULT_WIFI_INSTALLATION = 'Ceiling';
 export const DEFAULT_WIFI_FREQUENCY = 5180;
-export const DEFAULT_WIFI_BANDWIDTH = 80;
+export const DEFAULT_WIFI_BANDWIDTH = 20;
 export const DEFAULT_WIFI_MIMO = 2;
 export const DEFAULT_WIFI_PROTOCOL_LABEL = 'Wi-Fi 6';
 
@@ -194,37 +194,18 @@ export function resolveWifiRadioDefaults(wifiBandRaw?: string | null): {
   apiBand: string;
   wifiProtocol: string;
   wifiBandwidth: number;
-  wifiChannel: number;
+  wifiChannel: string;
   wifiMimo: number;
   guardInterval: number;
   wifiModulation: string;
   frequency: number;
 } {
   const wifiBand = normalizeWifiFieldBand(wifiBandRaw ?? '5GHz');
-  const protocols = getWifiBandFormOptions(wifiBand).protocols;
-  const preferredProtocol =
-    wifiBand === '900MHz'
-      ? 'HaLow'
-      : wifiBand === '6GHz'
-        ? 'Wi-Fi 6'
-        : wifiBand === '2.4GHz'
-          ? 'Wi-Fi 6'
-          : 'Wi-Fi 6';
-  const wifiProtocol = ensureOptionValue(
-    preferredProtocol,
-    protocols,
-    protocols[0]?.value ?? DEFAULT_WIFI_PROTOCOL_LABEL
-  );
-  const opts = getWifiBandFormOptions(wifiBand, wifiProtocol);
-  const wifiBandwidth =
-    opts.bandwidths.find((o) => o.value === 20)?.value ??
-    opts.bandwidths[0]?.value ??
-    DEFAULT_WIFI_BANDWIDTH;
-  const wifiChannel =
-    opts.channels.find((o) => o.value === (wifiBand === '2.4GHz' ? 6 : wifiBand === '5GHz' ? 36 : 5))
-      ?.value ??
-    opts.channels[0]?.value ??
-    36;
+  const wifiProtocol = wifiBand === '900MHz' ? 'HaLow' : wifiBand === '6GHz' ? 'Wi-Fi 6E' : DEFAULT_WIFI_PROTOCOL_LABEL;
+  const opts = getWifiProtocolDependentOptions(wifiBand, wifiProtocol, DEFAULT_WIFI_BANDWIDTH);
+  const wifiBandwidth = ensureOptionValue(DEFAULT_WIFI_BANDWIDTH, opts.bandwidths);
+  const preferred = wifiBand === '2.4GHz' ? '6' : wifiBand === '5GHz' ? '36' : '5';
+  const wifiChannel = ensureOptionValue(preferred, opts.channels);
   const wifiMimo = ensureOptionValue(
     Math.min(
       DEFAULT_WIFI_MIMO,
@@ -243,7 +224,7 @@ export function resolveWifiRadioDefaults(wifiBandRaw?: string | null): {
     opts.modulations,
     opts.modulations[0]?.value
   );
-  const frequency = resolveWifiFrequency(wifiChannel, DEFAULT_WIFI_FREQUENCY, wifiBand);
+  const frequency = resolveWifiFrequency(wifiChannel, DEFAULT_WIFI_FREQUENCY, wifiBand, wifiBandwidth);
 
   return {
     wifiBand,
@@ -317,7 +298,7 @@ export function getWifiExistingBsFieldDefaults(
   noiseFigure: number;
   wifiProtocol: string;
   wifiBandwidth: number;
-  wifiChannel: number;
+  wifiChannel: string;
   wifiMimo: number;
   guardInterval: number;
   wifiModulation: string;

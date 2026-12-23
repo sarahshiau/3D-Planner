@@ -213,9 +213,14 @@
             <div class="label-cell">{{ '通道編號' | translate }}</div>
             <div class="field-cell">
               <select
-                class="select-input text-input--sm"
+                class="select-input"
                 formControlName="wifiChannel"
+                [attr.aria-label]="'通道編號' | translate"
+                [attr.aria-invalid]="needsWifiChannel"
               >
+                <option *ngIf="needsWifiChannel" [ngValue]="''" disabled>
+                  {{ '請重新選擇通道' | translate }}
+                </option>
                 <option
                   *ngFor="let opt of wifiChannelOptions"
                   [ngValue]="opt.value"
@@ -347,7 +352,7 @@
 
     <div class="modal-footer modal-footer--right">
       <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">
+      <button class="primary-btn" type="button" [disabled]="needsWifiChannel" (click)="onConfirm()">
         {{ '確定' | translate }}
       </button>
     </div>

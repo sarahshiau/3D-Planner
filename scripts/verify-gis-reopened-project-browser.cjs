@@ -149,10 +149,11 @@ async function verifyRadioConfirmation(browser, origin) {
   const defaultBs = [{ id: 1, protocol: '5G', position: position(5), txPower: 22, params: { band: 'n78' }, antenna }];
   const bands = [
     ['5G', '36', 20, 'Wi-Fi 5'], ['6G', '5', 20, 'Wi-Fi 6E'], ['900M', '1', 1, 'HaLow'],
+    ['2.4G', '6', 20, 'Wi-Fi 6'], ['2.4G', '5+1', 40, 'Wi-Fi 6'],
   ];
   const defaultAp = bands.map(([band, channel, bandwidth, wifiProtocol], i) => ({
-    id: 10 + i, position: position(12 + i * 4), txPower: 17, params: { band, channel, bandwidth, wifiProtocol },
-    antenna: [{ id: 1, modelId: 301, gain: 4, position: position(12 + i * 4) }],
+    id: 10 + i, position: position(10 + i * 3), txPower: 17, params: { band, channel, bandwidth, wifiProtocol },
+    antenna: [{ id: 1, modelId: 301, gain: 4, position: position(10 + i * 3) }],
   }));
   gisHistory(settings, { bsList: { defaultBs }, apList: { defaultAp } });
   settings.storedResult.input.map.protocol = '5G + Wi-Fi';
@@ -175,9 +176,118 @@ async function verifyRadioConfirmation(browser, origin) {
     const saved = requests.findLast(r => r.endpoint === '/api/storeTask').body;
     assert.deepEqual(saved.bsList.defaultBs[0].antenna.map(a => [a.modelId, a.gain]), [[201, 8], [202, 9]]);
     assert.deepEqual(saved.apList.defaultAp.map(({ params: p }) => [p.band, p.channel, p.bandwidth]), bands.map(b => b.slice(0, 3)));
-    assert.deepEqual(saved.apList.defaultAp.map(ap => ap.antenna[0].gain), [4, 4, 4]);
+    assert.deepEqual(saved.apList.defaultAp.map(ap => ap.antenna[0].gain), bands.map(() => 4));
     assert.deepEqual(errors, []);
-    console.log('PASS direct confirmation preserves custom antenna models and gains, and 5 GHz, 6 GHz and 900 MHz AP channels');
+    console.log('PASS direct confirmation preserves custom antenna models and gains and mixed-band AP channels');
+
+    // F01: switch widths on real selects, then replay the update through project history.
+    const field = key => dialog.locator('select[formcontrolname="' + key + '"]');
+    const selected = async key => (await field(key).locator('option:checked').innerText()).trim();
+    const choices = () => field('wifiChannel').locator('option:enabled').allTextContents()
+      .then(texts => texts.map(text => text.trim()));
+    const confirm = dialog.getByRole('button', { name: '確定', exact: true });
+    async function openAp(index) {
+      await page.evaluate(n => {
+        const editor = window.__editScene;
+        editor.openExistingBsSettings(editor.fieldDomainStore.snapshot.existingBs[n + 1]);
+      }, index);
+      await dialog.waitFor({ state: 'visible' });
+    }
+    async function switchWidth(width) {
+      await field('wifiBandwidth').selectOption({ label: String(width) });
+      assert.equal(await selected('wifiChannel'), '請重新選擇通道');
+      assert.ok(await confirm.isDisabled());
+    }
+    await openAp(0);
+    await switchWidth(80);
+    assert.deepEqual(await choices(), ['42', '58', '106', '122', '138', '155', '171', 'Auto-channel']);
+    await field('wifiChannel').selectOption({ label: '42' });
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await openAp(0);
+    assert.equal(await selected('wifiChannel'), '36');
+    await confirm.click();
+
+    await openAp(1);
+    assert.equal(await selected('wifiProtocol'), 'Wi-Fi 6E');
+    await switchWidth(320);
+    await field('wifiChannel').selectOption({ label: '31' });
+    await confirm.click();
+
+    await openAp(2);
+    await field('wifiChannel').selectOption({ label: '36' });
+    await switchWidth(2);
+    assert.ok(!(await choices()).includes('36'));
+    await field('wifiChannel').selectOption({ label: 'Auto-channel' });
+    await field('wifiBandwidth').selectOption({ label: '4' });
+    assert.equal(await selected('wifiChannel'), 'Auto-channel');
+    await field('wifiBandwidth').selectOption({ label: '2' });
+    await confirm.click();
+
+    await openAp(3);
+    await switchWidth(40);
+    const pairs = await choices();
+    assert.equal(pairs.length, 19);
+    assert.ok(pairs.includes('1+5') && pairs.includes('5+1') && !pairs.includes('1+4'));
+    await field('wifiChannel').selectOption({ label: '1+5' });
+    await field('wifiProtocol').selectOption({ label: 'Wi-Fi 7' });
+    assert.equal(await selected('wifiChannel'), '1+5');
+    await confirm.click();
+    await page.locator('app-right-sidebar button[title="檔案"]').click();
+    await page.getByRole('button', { name: '儲存專案', exact: true }).click();
+    await page.locator('app-save-project-dialog').getByRole('button', { name: '儲存', exact: true }).click();
+    await page.getByText('儲存成功！', { exact: true }).waitFor({ timeout: 10000 });
+    const updated = requests.findLast(r => r.endpoint === '/api/storeTask').body;
+    assert.equal(updated.action, 'update');
+    const expected = [
+      ['5G', '36', 20, 'Wi-Fi 5'], ['6G', '31', 320, 'Wi-Fi 6E'], ['900M', 'Auto-channel', 2, 'HaLow'],
+      ['2.4G', '1+5', 40, 'Wi-Fi 7'], ['2.4G', '5+1', 40, 'Wi-Fi 6'],
+    ];
+    function assertChannels(body) {
+      assert.deepEqual(body.apList.defaultAp.map(({ params: p }) => {
+        assert.ok(!('frequency' in p));
+        return [p.band, p.channel, p.bandwidth, p.wifiProtocol];
+      }), expected);
+    }
+    assertChannels(updated);
+    gisHistory(settings, updated);
+    await page.goto(origin + '/project/new');
+    await openGis(page);
+    for (const [index, [, channel, width]] of expected.entries()) {
+      await openAp(index);
+      assert.equal(await selected('wifiBandwidth'), String(width));
+      assert.equal(await selected('wifiChannel'), channel);
+      await confirm.click();
+    }
+    const first = requests.length;
+    await page.evaluate(async () => {
+      const editor = window.__editScene;
+      await editor.onStartCompute();
+      if (editor.computeLoadingError) throw Error(editor.computeLoadingErrorMessage);
+    });
+    const writes = requests.slice(first).filter(r => r.endpoint === '/api/storeTask' || r.endpoint === '/api/simulation');
+    assert.deepEqual(writes.map(r => r.endpoint), ['/api/storeTask', '/api/simulation']);
+    for (const { body } of writes) assertChannels(body);
+
+    // A stored result can carry the actual assigned channel in input, with the auto flag only in output.
+    const resultInput = structuredClone(updated);
+    const auto = resultInput.apList.defaultAp[2];
+    auto.params.channel = '6';
+    gisHistory(settings, resultInput);
+    settings.storedResult.metadata.result = 1;
+    settings.storedResult.output = { pathLoss: { 'Wi-Fi': { chosenApList: { defaultAp: [
+      { id: auto.id, params: { ...auto.params, isAutoChannel: true, frequency: 905 } },
+    ] } } } };
+    await page.goto(origin + '/project/new');
+    await openGis(page);
+    await openAp(2);
+    assert.equal(await selected('wifiChannel'), 'Auto-channel');
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await page.evaluate(() => window.__editScene.executeStoreTask('storeAsCopy'));
+    const copy = requests.findLast(r => r.endpoint === '/api/storeTask').body;
+    assert.equal(copy.action, 'storeAsCopy');
+    assertChannels(copy);
+    assert.deepEqual(errors, []);
+    console.log('PASS F01 AP width/channel changes, cancel, update, reopen, confirm and simulation on all four bands');
   } finally { await page.close(); }
 }
 

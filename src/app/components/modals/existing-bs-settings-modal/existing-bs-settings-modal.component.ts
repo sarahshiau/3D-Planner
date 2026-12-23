@@ -19,10 +19,6 @@ import { ExistingBsFieldRow } from 'src/app/models/field-domain.model';
 import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.helper';
 import { AntennaService } from 'src/app/services/antenna.service';
 import {
-  resolveWifiFrequency,
-  wifiFrequencyToChannel,
-} from 'src/app/utils/wifi-channel.util';
-import {
   antennaModeToProperty,
   ensureOptionValue,
   getNrBandFormOptions,
@@ -98,7 +94,10 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   wifiProtocolOptions: SelectOptionString[] = [];
   wifiBandwidthOptions: SelectOptionNumber[] = [];
-  wifiChannelOptions: SelectOptionNumber[] = [];
+  wifiChannelOptions: SelectOptionString[] = [];
+  get needsWifiChannel(): boolean {
+    return this.isWifiMode && !this.wifiChannelOptions.some(o => o.value === this.form.get('wifiChannel')?.value);
+  }
   wifiMimoOptions: SelectOptionNumber[] = [];
   guardIntervalOptions: SelectOptionNumber[] = [];
   wifiModulationOptions: SelectOptionString[] = [];
@@ -138,7 +137,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
       wifiProtocol: ['Wi-Fi 6', [Validators.required]],
       wifiBandwidth: [20, [Validators.required]],
-      wifiChannel: [36, [Validators.required]],
+      wifiChannel: ['36', [Validators.required]],
       wifiMimo: [1, [Validators.required]],
       guardInterval: [800, [Validators.required]],
       wifiModulation: ['64-QAM', [Validators.required]],
@@ -164,10 +163,11 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     for (const key of ['subcarrierSpacing', 'ulSubcarrierSpacing']) {
       this.form.get(key)?.valueChanges.subscribe(() => this.refreshBandDependentOptions(true));
     }
-    this.form.get('wifiProtocol')?.valueChanges.subscribe(() => {
-      if (!this.isWifiMode) return;
-      this.refreshWifiProtocolDependentOptions(true);
-    });
+    for (const key of ['wifiProtocol', 'wifiBandwidth']) {
+      this.form.get(key)?.valueChanges.subscribe(() => {
+        if (this.isWifiMode) this.refreshWifiOptions();
+      });
+    }
 
     this.refreshBandDependentOptions(false);
   }
@@ -216,7 +216,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   }
 
   onConfirm(): void {
-    if (this.form.invalid || !this.row || this.carrierError) {
+    if (this.form.invalid || !this.row || this.carrierError || this.needsWifiChannel) {
       this.form.markAllAsTouched();
       return;
     }
@@ -240,7 +240,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     if (this.isWifiMode) {
       payload.wifiProtocol = raw.wifiProtocol;
       payload.wifiBandwidth = Number(raw.wifiBandwidth);
-      payload.wifiChannel = Number(raw.wifiChannel);
+      payload.wifiChannel = raw.wifiChannel;
       payload.wifiMimo = Number(raw.wifiMimo);
       payload.guardInterval = Number(raw.guardInterval);
       payload.wifiModulation = raw.wifiModulation;
@@ -295,7 +295,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   }
 
   private patchFormFromRow(row: ExistingBsSettingsRowLike): void {
-    const values = readExistingBsSettingsFromRow(row);
+    const values = readExistingBsSettingsFromRow(row, this.activeWifiBand);
 
     this.form.patchValue(
       {
@@ -319,7 +319,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
         dlModulation: values.dlModulation ?? '256QAM-table',
         wifiProtocol: values.wifiProtocol ?? 'Wi-Fi 6',
         wifiBandwidth: values.wifiBandwidth ?? 20,
-        wifiChannel: values.wifiChannel ?? 36,
+        wifiChannel: values.wifiChannel ?? '36',
         wifiMimo: values.wifiMimo ?? 1,
         guardInterval: values.guardInterval ?? 800,
         wifiModulation: values.wifiModulation ?? '64-QAM',
@@ -328,18 +328,6 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     );
 
     this.refreshBandDependentOptions(this.isWifiMode);
-
-    const currentChannel = Number(this.form.get('wifiChannel')?.value);
-    if (
-      this.isWifiMode &&
-      this.wifiChannelOptions.length > 0 &&
-      !this.wifiChannelOptions.some((opt) => opt.value === currentChannel)
-    ) {
-      const freq = resolveWifiFrequency(currentChannel, 5180, this.activeWifiBand);
-      const fallback =
-        wifiFrequencyToChannel(freq, this.activeWifiBand) ?? this.wifiChannelOptions[0].value;
-      this.form.patchValue({ wifiChannel: fallback }, { emitEvent: false });
-    }
 
     this.restoreAntennaSelection();
   }
@@ -358,24 +346,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
 
   private refreshBandDependentOptions(clampCurrentValues: boolean): void {
     if (this.isWifiMode) {
-      const protocol = this.form.get('wifiProtocol')?.value;
-      const wifiOpts = getWifiBandFormOptions(this.activeWifiBand, protocol);
-      this.wifiProtocolOptions = wifiOpts.protocols;
-      this.applyWifiDependentOptionLists(wifiOpts);
-
-      if (clampCurrentValues) {
-        this.form.patchValue(
-          {
-            wifiProtocol: ensureOptionValue(
-              this.form.get('wifiProtocol')?.value,
-              this.wifiProtocolOptions
-            ),
-          },
-          { emitEvent: false }
-        );
-        // 協定校正後再依最終協定刷新相依選項
-        this.refreshWifiProtocolDependentOptions(true);
-      }
+      this.refreshWifiOptions();
       return;
     }
 
@@ -420,50 +391,25 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     }
   }
 
-  private refreshWifiProtocolDependentOptions(clampCurrentValues: boolean): void {
-    const wifiOpts = getWifiBandFormOptions(
-      this.activeWifiBand,
-      this.form.get('wifiProtocol')?.value
-    );
-    this.applyWifiDependentOptionLists(wifiOpts);
+  private refreshWifiOptions(): void {
+    const raw = this.form.getRawValue();
+    const options = getWifiBandFormOptions(this.activeWifiBand, raw.wifiProtocol, raw.wifiBandwidth);
+    this.wifiProtocolOptions = options.protocols;
+    this.wifiBandwidthOptions = options.bandwidths;
+    this.wifiChannelOptions = options.channels;
+    this.wifiMimoOptions = options.spatialStreams;
+    this.guardIntervalOptions = options.guardIntervals;
+    this.wifiModulationOptions = options.modulations;
 
-    if (!clampCurrentValues) return;
-
-    this.form.patchValue(
-      {
-        wifiBandwidth: ensureOptionValue(
-          Number(this.form.get('wifiBandwidth')?.value),
-          this.wifiBandwidthOptions
-        ),
-        wifiChannel: ensureOptionValue(
-          Number(this.form.get('wifiChannel')?.value),
-          this.wifiChannelOptions
-        ),
-        wifiMimo: ensureOptionValue(
-          Number(this.form.get('wifiMimo')?.value),
-          this.wifiMimoOptions
-        ),
-        guardInterval: ensureOptionValue(
-          Number(this.form.get('guardInterval')?.value),
-          this.guardIntervalOptions
-        ),
-        wifiModulation: ensureOptionValue(
-          this.form.get('wifiModulation')?.value,
-          this.wifiModulationOptions
-        ),
-      },
-      { emitEvent: false }
-    );
-  }
-
-  private applyWifiDependentOptionLists(
-    wifiOpts: ReturnType<typeof getWifiBandFormOptions>
-  ): void {
-    this.wifiBandwidthOptions = wifiOpts.bandwidths;
-    this.wifiChannelOptions = wifiOpts.channels;
-    this.wifiMimoOptions = wifiOpts.spatialStreams;
-    this.guardIntervalOptions = wifiOpts.guardIntervals;
-    this.wifiModulationOptions = wifiOpts.modulations;
+    // Never pick another channel on the user's behalf when the old one disappears.
+    this.form.patchValue({
+      wifiProtocol: ensureOptionValue(raw.wifiProtocol, options.protocols),
+      wifiBandwidth: ensureOptionValue(Number(raw.wifiBandwidth), options.bandwidths),
+      wifiChannel: this.needsWifiChannel ? '' : raw.wifiChannel,
+      wifiMimo: ensureOptionValue(Number(raw.wifiMimo), options.spatialStreams),
+      guardInterval: ensureOptionValue(Number(raw.guardInterval), options.guardIntervals),
+      wifiModulation: ensureOptionValue(raw.wifiModulation, options.modulations),
+    }, { emitEvent: false });
   }
 
   private refreshFilteredAntennaOptions(resetIfInvalid: boolean): void {

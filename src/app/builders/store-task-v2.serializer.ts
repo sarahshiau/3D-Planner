@@ -12,7 +12,10 @@ import {
 } from '../utils/default-path-loss-model.util';
 import { normalizePublicSolverConfig } from '../utils/solver-config.util';
 import { validateComputeRegionShapes } from '../utils/regional-division-shape.util';
-import { getNrBandFormOptions, normalizeFiveGFieldBand, nrFrequencyRange, planningWidths } from '../utils/radio-band-options.util';
+import {
+  getNrBandFormOptions, normalizeFiveGFieldBand, nrFrequencyRange, planningWidths,
+  getWifiBandFormOptions, normalizeWifiFieldBand, wifiFieldBandToApiBand,
+} from '../utils/radio-band-options.util';
 import { TaskInputError, prepareComputeMap, readTaskSlices, validateTaskEntityIds } from '../utils/task-input-compatibility';
 import type {
   SimulationRequestOptions,
@@ -369,10 +372,32 @@ export function validateNrCarriers(src: Record<string, unknown>, planning: boole
   if (planning && setting['duplex']) check(setting, '候選基站', true);
 }
 
+function validateWifiChannels(src: Record<string, unknown>, planning: boolean): void {
+  // A 5G-only project can retain hidden APs in a draft. They are excluded from simulation.
+  const network = src['mapProtocol'] ?? src['networkType'] ?? asRecord(src['map'])['protocol'];
+  if (!planning && network && normalizeProjectNetworkType(network) === '5G') return;
+  const aps = asRecord(src['apList'])['defaultAp'];
+  if (!Array.isArray(aps)) return;
+  for (const ap of aps) {
+    const params = asRecord(ap.params);
+    const band = String(params['band'] ?? '');
+    const protocol = params['wifiProtocol'];
+    const width = Number(params['bandwidth']);
+    const options = getWifiBandFormOptions(band, String(protocol ?? ''), width);
+    if (band !== wifiFieldBandToApiBand(normalizeWifiFieldBand(band)) ||
+        (protocol != null && !options.protocols.some(o => o.value === protocol)) ||
+        !options.bandwidths.some(o => o.value === width) ||
+        !options.channels.some(o => o.value === String(params['channel']))) {
+      throw new TaskInputError('AP ' + ap.id + ' 請檢查射頻參數的協定、頻段與頻寬，並重新選擇通道');
+    }
+  }
+}
+
 export function validateTaskComputeInput(payload: unknown, planning: boolean): void {
   const src = asRecord(payload);
   validateTaskEntityIds(src, planning);
   validateNrCarriers(src, planning);
+  validateWifiChannels(src, planning);
   validateComputeRegionShapes(src);
   prepareComputeMap(buildMapSection(src, ''));
   readTaskSlices(src['slice'], true);
