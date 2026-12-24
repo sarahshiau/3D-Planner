@@ -156,3 +156,70 @@ test('The integration table accounts for every issue exactly once', () => {
   assert.equal(ids.length, 104);
   assert.deepEqual(ids.sort(), expected);
 });
+
+const { verifyDraft, verifyAntennas } = require('./check-history-integration.cjs');
+
+test('F04 moving one AP must also move its second antenna', () => {
+  const ap = {
+    params: { band: '5G', channel: '36', bandwidth: 20, guardInterval: 0 },
+    antenna: [3, 8].map((id, i) => ({
+      id,
+      modelId: i + 3,
+      gain: i + 2,
+      angle: { thetaDeg: 21, phiDeg: 328, fixed: true },
+      position: { longitude: 121.044 + i / 100000 },
+    })),
+  };
+  const seed = { apList: { defaultAp: [ap] } };
+  const after = structuredClone(seed);
+  const antennas = after.apList.defaultAp[0].antenna;
+  antennas[0].position.longitude += 1 / 101000;
+  assert.throws(() => verifyDraft('ap', seed, after), /F04 antenna moved/);
+  antennas[1].position.longitude += 1 / 101000;
+  verifyDraft('ap', seed, after);
+  after.apList.defaultAp[0].params.guardInterval = 1;
+  assert.throws(() => verifyDraft('ap', seed, after), /F86\/F92/);
+});
+
+test('History preserves zeroes, half-metre cells and terminals without a floor', () => {
+  const seed = {
+    field: { threshold: { rsrp: -105, sinr: 0 } },
+    solverConfig: { maxDepth: 0, reflection: false, refraction: false, diffraction: false },
+    map: { resolution: 0.5 },
+    ueList: [{ id: 1, floorId: 1 }, { id: 2 }],
+  };
+  verifyDraft('settings', seed, structuredClone(seed));
+  for (const [code, change] of [
+    ['F84', (d) => (d.field.threshold.sinr = 5)],
+    ['F85', (d) => (d.solverConfig.maxDepth = 3)],
+    ['F96', (d) => (d.map.resolution = 4)],
+    ['F97', (d) => (d.ueList[1].floorId = 1)],
+  ]) {
+    const after = structuredClone(seed);
+    change(after);
+    assert.throws(() => verifyDraft('settings', seed, after), new RegExp(code));
+  }
+});
+
+test('F87 a copied station cannot lose an antenna or revert to a default model', () => {
+  const seed = {
+    bsList: {
+      defaultBs: [
+        {
+          antenna: [
+            { modelId: 5, gain: 2 },
+            { modelId: 1, gain: 0 },
+          ],
+        },
+      ],
+    },
+  };
+  const copy = structuredClone(seed);
+  const stations = copy.bsList.defaultBs;
+  stations.push(structuredClone(stations[0]));
+  verifyAntennas(seed, copy, 2);
+  stations[1].antenna[0].modelId = 1;
+  assert.throws(() => verifyAntennas(seed, copy, 2), /F87 antenna/);
+  stations[1].antenna.shift();
+  assert.throws(() => verifyAntennas(seed, copy, 2), /F87 antenna/);
+});

@@ -19,7 +19,8 @@ async function main() {
   assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(apiOrigin), 'Isolated loopback backend required');
   const args = process.argv.slice(2);
   assert(
-    args.length === 0 || (args.length === 1 && ['--wifi', '--uploads'].includes(args[0])),
+    args.length === 0 ||
+      (args.length === 1 && ['--wifi', '--uploads', '--history', '--sessions'].includes(args[0])),
     'Unknown test selection',
   );
   await checkHealth(apiOrigin, marker);
@@ -30,12 +31,24 @@ async function main() {
       'Backend must use its disposable database',
     );
     await database.verifyTestIdentity();
-    const signIn = async (page) => {
-      await page.locator('.login-panel input[name=userId]').fill(user);
-      await page.locator('.login-panel input[name=key]').fill(key);
+    const signIn = async (page, account = user, secret = key) => {
+      await page.locator('.login-panel input[name=userId]').fill(account);
+      await page.locator('.login-panel input[name=key]').fill(secret);
       await page.locator('.login-panel button[type=submit]').click();
     };
-    if (process.argv.includes('--uploads')) {
+    if (args.includes('--sessions')) {
+      const { GIS_TEST_SECOND_USER: secondUser, GIS_TEST_SECOND_KEY: secondKey } = process.env;
+      assert(secondUser && secondKey && secondUser !== user, 'Provide a second test account');
+      return await require('./check-history-integration.cjs').checkSessions({
+        apiOrigin,
+        signIn,
+        secondUser,
+        secondKey,
+      });
+    }
+    if (args.includes('--history'))
+      return await require('./check-history-integration.cjs').checkHistory({ apiOrigin, signIn });
+    if (args.includes('--uploads')) {
       const result = await require('./check-pathloss-uploads.cjs').checkUploads({
         apiOrigin,
         database,
@@ -45,7 +58,7 @@ async function main() {
       console.log(JSON.stringify({ check: 'F12/F13', ...result }));
       return;
     }
-    const cases = process.argv.includes('--wifi')
+    const cases = args.includes('--wifi')
       ? [
           ['WiFi', null, { band: '2.4GHz', apiBand: '2.4G', width: 40, channel: '1+5' }],
           ['WiFi', null, { band: '900MHz', apiBand: '900M', width: 2, channel: 'Auto-channel' }],
@@ -89,6 +102,7 @@ function safeReason(error) {
   return error.message
     .split('\n')[0]
     .replaceAll(process.env.GIS_TEST_KEY || '\0', '[redacted]')
+    .replaceAll(process.env.GIS_TEST_SECOND_KEY || '\0', '[redacted]')
     .slice(0, 180);
 }
 
