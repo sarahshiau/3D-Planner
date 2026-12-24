@@ -241,7 +241,7 @@ function restoreRegionalDivisions(ctx: GisHistoryScene, list: any[]): void {
         length: meshGeometry.width,
         width: meshGeometry.depth,
         angle: angleDeg,
-        pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
+        pathLossModelId: Number.isFinite(modelId) && (modelId > 0 || modelId === -1) ? modelId : null,
         meshId: box.uniqueId,
       },
       {
@@ -273,14 +273,25 @@ function restoreSubfields(ctx: GisHistoryScene, list: any[]): void {
     const shape = item?.shape ?? {};
     const geometry = readRegionGeometry(ctx, shape);
     const { vertices, center, angleDeg } = geometry;
-    const box = createRestoredRegionBox(ctx, 'observeZone', geometry);
+    const radius = Number(shape.radius);
+    const circle = Number(shape.id ?? shape.ID) === 2;
+    if (circle && (vertices.length !== 1 || !Number.isFinite(radius) || radius <= 0)) {
+      throw new Error('圓形觀測區缺少圓心或有效半徑');
+    }
+    const box = createRestoredRegionBox(
+      ctx,
+      'observeZone',
+      circle ? { ...geometry, center: vertices[0], width: radius * 2, depth: radius * 2 } : geometry,
+      item?.color,
+      circle ? { radius } : undefined,
+    );
     if (!box) continue;
 
     const subfieldId = Number(item?.subfieldId ?? item?.subfieldID ?? 0) || 0;
     const observeRow = ctx.field.restoreGisObservationArea(
       {
-        x: roundField(center[0]),
-        y: roundField(center[1]),
+        x: roundField(circle ? vertices[0][0] : center[0]),
+        y: roundField(circle ? vertices[0][1] : center[1]),
         z: roundField(box.position.y),
         meshId: box.uniqueId,
       },
@@ -302,7 +313,6 @@ function restoreCandidateMarkers(
   candidateAp: any[],
   candidateRis: any[],
 ): void {
-  const cellularPositions = new Set<string>();
   for (const [pool, cellular] of [
     [candidateBs, true],
     [candidateAp, false],
@@ -310,13 +320,11 @@ function restoreCandidateMarkers(
     for (const item of pool) {
       const position = readRelativeMeters(item?.position ?? item, ctx.gpsAnchor);
       if (!position) continue;
-      const key = JSON.stringify([position.x, position.y, position.z]);
-      if (!cellular && cellularPositions.has(key)) continue;
-      if (cellular) cellularPositions.add(key);
       const { x, y, z } = ctx.obstacles.floorRowToSceneWorld(position.x, position.y, position.z);
       const row = ctx.radio.placeCandidate(ctx.location, new Vector3(x, y, z), 'ground', 'antenna_placeable');
       ctx.field.updateCandidateBs(row.id, {
         ...position,
+        pool: cellular ? 'bs' : 'ap',
         candidateId: item?.id,
         installation: item?.installation,
       });
@@ -344,7 +352,13 @@ function restoreCandidateMarkers(
 }
 
 function restoreObstacles(ctx: GisHistoryScene, list: any[]): void {
-  const shapeMap: Record<string, string> = { '0': 'box', '1': 'sphere', '2': 'cylinder', '4': 'building' };
+  const shapeMap: Record<string, string> = {
+    '0': 'box',
+    '1': 'sphere',
+    '2': 'cylinder',
+    '3': 'trapezoid',
+    '4': 'building',
+  };
   for (const obstacle of list) {
     const { x, y, z, world } = readGisHistoryLocation(obstacle?.position, ctx.gpsAnchor, ctx.obstacles);
     const materialId = Number(obstacle?.materialId ?? GIS_BUILDING_MATERIAL_ID);
@@ -450,6 +464,7 @@ export async function restoreGisHistoryScene(
         });
         if (placed)
           ctx.field.updateUe(placed.row.id, {
+            floorId: ue?.floorId,
             ...(ue?.id != null && { entityId: ue.id }),
             x,
             y,
@@ -480,7 +495,7 @@ export async function restoreGisHistoryScene(
 
     for (const ap of defaultAp) {
       const { x, y, z, world } = readGisHistoryLocation(ap?.position, ctx.gpsAnchor, ctx.obstacles);
-      const savedId = Number(ap?.id ?? ap?.ID);
+      const savedId = Number(ap?.apId ?? ap?.apID ?? ap?.id ?? ap?.ID);
       const id = await placeHistoricalAntenna(ctx, world, 'Wi-Fi', signal, savedId);
       signal.throwIfAborted();
       const defaults = getWifiExistingBsFieldDefaults(undefined, ctx.wifiBand);
@@ -505,13 +520,16 @@ export async function restoreGisHistoryScene(
       else ctx.field.addExistingBs({ ...params, objectName: 'das_antenna' }, savedId);
     }
 
+    let fallback: Awaited<ReturnType<GisHistoryScene['getDefaultRis']>> | undefined;
     for (const ris of defaultRis) {
       const { x, y, z, world } = readGisHistoryLocation(ris?.position, ctx.gpsAnchor, ctx.obstacles);
-      const defaults = await ctx.getDefaultRis();
+      const model = Number(ris?.modelId ?? ris?.libRisId ?? ris?.risId ?? ris?.risID);
+      const profile = Number(ris?.profileId ?? ris?.profileID);
+      if (!(model > 0 && profile > 0)) fallback ??= await ctx.getDefaultRis();
       signal.throwIfAborted();
-      const row = ctx.radio.placeRis(ctx.location, world, 'ground', defaults);
-      const risId = Number(ris?.modelId ?? ris?.risId ?? ris?.risID ?? 0) || 0;
-      const profileId = Number(ris?.profileId ?? ris?.profileID ?? 0) || 0;
+      const risId = model > 0 ? model : (fallback?.risID ?? 0);
+      const profileId = profile > 0 ? profile : fallback?.risID === risId ? (fallback?.profileID ?? 0) : 0;
+      const row = ctx.radio.placeRis(ctx.location, world, 'ground', { risID: risId, profileID: profileId });
       const { insHorizontal: horizontal, insVertical: vertical } = readRisInstallationAngles(ris);
       ctx.field.updateIntelligentPanel(row.id, {
         ...(ris?.id != null && { entityId: ris.id }),

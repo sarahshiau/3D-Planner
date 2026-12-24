@@ -39,7 +39,10 @@ export function serializeSubfieldForPayload(row: SubfieldRow): TaskPayloadSubfie
     return null;
   }
 
-  if (!isValidVertices(row.vertices)) {
+  const circle = row.shapeType === 'circle';
+  const validCircle = row.vertices?.length === 1 && isFinitePair(row.vertices[0]) &&
+    Number.isFinite(row.radius) && Number(row.radius) > 0;
+  if (circle ? !validCircle : !isValidVertices(row.vertices)) {
     console.warn('[SubfieldPayloadSerializer] skip row: invalid vertices', row?.id);
     return null;
   }
@@ -57,7 +60,7 @@ export function serializeSubfieldForPayload(row: SubfieldRow): TaskPayloadSubfie
     subfieldId: row.subfieldID,
     floorId: 1,
     shape: {
-      id: 0,
+      id: circle ? 2 : 0,
       vertices,
       verticesRotated: true,
       radius: row.radius ?? 0,

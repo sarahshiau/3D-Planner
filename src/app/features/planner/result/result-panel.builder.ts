@@ -46,7 +46,8 @@ const areaMetrics = {
   coverage: ['coverage', '訊號覆蓋', '覆蓋率'],
   quality: ['sinr', '訊號品質', '平均訊號品質'],
   strength: ['rsrp', '訊號強度', '平均訊號強度'],
-  throughput: ['throughput', '傳輸速率', '平均傳輸速率'],
+  throughput: ['throughput', '下行傳輸速率', '平均下行傳輸速率'],
+  ulThroughput: ['throughput', '上行傳輸速率', '平均上行傳輸速率'],
 } as const;
 
 function statusText(status: ResultStatus): string {
@@ -189,13 +190,24 @@ function areaGroups(
     return rows(entries).flatMap((entry, index) => {
       const input = record(entry);
       const kind = input['goal'];
-      if (kind !== 'coverage' && kind !== 'quality' && kind !== 'strength' && kind !== 'throughput')
+      if (
+        kind !== 'coverage' &&
+        kind !== 'quality' &&
+        kind !== 'strength' &&
+        kind !== 'throughput' &&
+        kind !== 'ulThroughput'
+      )
         return [];
       const [metric, title, subject] = areaMetrics[kind];
       const configured = asFiniteNumber(input['value']);
       const target = metric === 'coverage' && configured !== null ? ratio(configured / 100) : configured;
       if (target === null) return [];
-      const goal: AreaGoal = { metric, op: compare(input['op']), target };
+      const goal: AreaGoal = {
+        metric,
+        direction: kind === 'ulThroughput' ? 'UL' : 'DL',
+        op: metric === 'coverage' ? '>=' : compare(input['op']),
+        target,
+      };
       const actual = statRows.map((row) => areaActual(goal, row)).find((value) => value !== null) ?? null;
       const key = 'subfield-' + id + '-' + index;
       const evaluatedRow =
@@ -249,9 +261,10 @@ function submittedAreaGroups(
       const status = sameMetric.length === 1 ? engineStatus(actual) : undefined;
       const target = ratio(goal['areaRatio']);
       if (target === null) return [];
-      const index = indices.get(metric) ?? 0;
-      indices.set(metric, index + 1);
-      const returned = rows(actual['ratio'])[index];
+      const index = indices.get(type) ?? 0;
+      indices.set(type, index + 1);
+      const ratios = rows(actual['ratio']);
+      const returned = (speed ? ratios.filter((row) => record(row)[type] != null) : ratios)[index];
       const share = ratio(type === 'coverage' ? actual['ratio'] : speed ? record(returned)[type] : returned);
       const key = 'subfield-' + id + '-' + i;
       const title =

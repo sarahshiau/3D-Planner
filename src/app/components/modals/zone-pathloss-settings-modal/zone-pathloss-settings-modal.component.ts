@@ -61,7 +61,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
   }
 
   buildPathLossFormula(model: PathLossModel | null): string {
-    if (!model) return '—';
+    if (!model || model.id === -1 || model.name === '#' + model.id) return '—';
     return `L_total = 20 log10 f + ${model.distancePowerLoss} log10 d + (${model.floorPenetrationLoss}) - 28`;
   }
 
@@ -86,8 +86,8 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
       }
 
       this.formRows = rowsToProcess.map((row) => {
-        const parsedRowModelId = Number(row.pathLossModelId);
-        const rowModelId = Number.isFinite(parsedRowModelId) ? parsedRowModelId : null;
+        const parsedRowModelId = row.pathLossModelId == null ? NaN : Number(row.pathLossModelId);
+        const rowModelId = parsedRowModelId > 0 || parsedRowModelId === -1 ? parsedRowModelId : null;
 
         return {
           rowId: row.id,
@@ -114,17 +114,23 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
             }));
             this.isLoadingModels = false;
             this.selectedModel = null;
-            const firstModel = this.models[0] ?? null;
-
-            // 預選：先用 row.pathLossModelId；若無對應，預設使用下拉第一個模型
+            // -1 must remain a live reference even if the field model changes.
+            this.models = this.models.filter(m => m.id !== -1);
+            this.models.push({ id: -1, name: '沿用場域模型', distancePowerLoss: 0, floorPenetrationLoss: 0 });
             this.formRows.forEach((row) => {
-              const model = this.getModelById(row.modelId) ?? firstModel;
+              // A model can be absent from the current catalogue. Do not
+              // silently replace an explicit historical ID on confirmation.
+              if (row.modelId != null && row.modelId > 0 && !this.getModelById(row.modelId)) {
+                this.models.push({ id: row.modelId, name: row.modelName || '#' + row.modelId,
+                  distancePowerLoss: 0, floorPenetrationLoss: 0 });
+              }
+              const model = this.getModelById(row.modelId) ?? this.models[0];
               row.model = model;
               row.modelId = model?.id ?? null;
               row.modelName = model?.name ?? '';
             });
 
-            this.selectedModel = this.formRows.find((row) => !!row.model)?.model ?? firstModel;
+            this.selectedModel = this.formRows.find((row) => !!row.model)?.model ?? this.models[0];
           },
           error: (err) => {
             this.isLoadingModels = false;
@@ -134,7 +140,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
             this.formRows.forEach((row) => {
               row.model = null;
             });
-            console.error('[ZonePathLossSettingsModal] failed to load models', err);
+            console.error('[ZonePathLossSettingsModal] failed to load models');
           },
         });
     }
@@ -149,6 +155,7 @@ export class ZonePathlossSettingsModalComponent implements OnChanges {
   }
 
   onConfirm(): void {
+    if (this.isLoadingModels || this.modelLoadError) return;
     const payload: ZonePathlossConfirmPayload[] = this.formRows.map((row) => {
       return {
         rowId: row.rowId,

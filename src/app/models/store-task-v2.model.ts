@@ -69,7 +69,7 @@ export interface TaskInputPayload {
   bsList?: Record<string, unknown>;
   apList?: Record<string, unknown>;
   risList?: { defaultRis: TaskInputRisItem[]; candidateRis: TaskInputRisItem[] };
-  ueList?: Array<{ id: number; floorId: number; position: [number, number, number]; rxGain: number }>;
+  ueList?: Array<{ id: number; floorId?: number; position: [number, number, number]; rxGain: number }>;
   obstacleList?: unknown[];
   slice?: { list: unknown[]; bsMap: Record<string, unknown>; ueMap: Record<string, unknown> };
   algorithm?: Record<string, unknown>;

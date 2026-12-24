@@ -20,7 +20,7 @@ export function observeResultPathlossModels(
         ? request(session).pipe(
             map((response) => (Array.isArray(response) ? response : [])),
             catchError((error) => {
-              console.error('[PathLoss] error:', error);
+              console.error('[PathLoss] error:');
               return of([]);
             }),
           )

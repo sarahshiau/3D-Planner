@@ -33,7 +33,7 @@
 
     <!-- custom toolbar -->
     <div class="modal-toolbar" *ngIf="isCustom">
-      <div class="error-message" *ngIf="materialLoadError">{{ materialLoadError | translate }}</div>
+      <div class="error-message" *ngIf="materialLoadError">{{ materialLoadError | translate }} <button type="button" (click)="loadMaterialOptions()">{{ '再試一次' | translate }}</button></div>
       <button class="primary-btn" type="button" (click)="onAdd()" [disabled]="loadingMaterials">{{ '新增' | translate }}</button>
     </div>
 
@@ -41,7 +41,7 @@
     <!-- Table -->
     <div class="table-wrap">
       <div class="error-message" *ngIf="errorMsg">
-        {{ errorMsg | translate }}
+        {{ errorMsg | translate }} <button type="button" (click)="refreshList()">{{ '再試一次' | translate }}</button>
       </div>
 
       <div class="table-loading-overlay" *ngIf="loadingList">
@@ -69,7 +69,7 @@
         </thead>
         
         <tbody>
-          <tr *ngIf="!loadingList && currentRows.length === 0">
+          <tr *ngIf="!loadingList && !errorMsg && currentRows.length === 0">
             <td class="table-empty" [attr.colspan]="isCustom ? 11 : 10">{{ '無任何資料' | translate }}</td>
           </tr>
 

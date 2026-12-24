@@ -1,0 +1,277 @@
+[
+  {
+    "tool": "probe.cjs",
+    "id": "F38",
+    "label": "模擬回報射線失敗時保留引擎與原始原因"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F50",
+    "label": "Wi-Fi 效能分析清單首筆 apId 2 應顯示 AP 2"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F51",
+    "label": "僅有編號 7 的 AP 時，比較編輯序號與儲存編號"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F80",
+    "label": "觀測區可分開設定上下行，速率選項應有兩個"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F112",
+    "label": "舊的觀測區覆蓋率條件 ≤ 80% 應依引擎下限語意顯示為 ≥，不再提供 ≤"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F113",
+    "label": "規劃輪詢第一次斷線，第二次即完成，應接續原任務"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F09",
+    "label": "天線下載應為可供換檔的 xlsx 副檔名"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F10",
+    "label": "RIS 匯出內容不應出現佔位文字"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F14",
+    "label": "RIS 材質 500 後再試一次，應重發查詢並解鎖"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F16",
+    "label": "第一次刪除收到 409 後仍可再次發出刪除"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F17",
+    "label": "天線清單 500 後應結束讀取"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F18",
+    "label": "RIS 配置 500 後錯誤可見且讀取結束"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F19",
+    "label": "RIS 清單 500 後應送出錯誤訊號，不能當成成功的空陣列"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F22",
+    "label": "RIS 開窗後切換五次頁籤，清單請求總數"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F26",
+    "label": "同一個埠出現在兩個頻率，實體埠應只算一次"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F27",
+    "label": "RIS 材質錯誤不應將合成識別字串帶進 console.error"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F39",
+    "label": "getRis 只提供 materialName 時應顯示材質"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F49",
+    "label": "Wi-Fi 結果卡應使用 AP 名稱及位置名稱"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F54",
+    "label": "舊 RIS 兩個實例的編號及座標標籤"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F61",
+    "label": "AP 跳號天線的顯示標籤"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F100",
+    "label": "5G 射線 RSS 的提示應標示 RSS，路損應標示 RSRP"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F101",
+    "label": "建議站的平面欄位顯示頻率、頻寬、SCS"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F109",
+    "label": "UE 延遲條件在結果資料中必須為嚴格小於"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F01",
+    "label": "HaLow 2 MHz 有自動通道且沒有 36，40 MHz 複合通道保持字串"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F02",
+    "label": "n78 100 MHz 直接確認後保留，n79 排除 5、15、25 MHz"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F04",
+    "label": "歷史 AP 移動 1 m 後，儲存與模擬保留兩支天線編號、型號、座標與角度"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F11",
+    "label": "同一個材質服務先讀 A、再讀 B，必須重新查詢且只能讀到 B 的材質"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F23",
+    "label": "五片已有型號與配置的 RIS 還原時額外呼叫 getRis 的次數"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F29",
+    "label": "三頻段皆有 6E，6 GHz 不含 Wi-Fi 6"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F65",
+    "label": "混合草稿有一個基站候選點、兩個 AP 候選點，其中一個與基站重疊，還原後應仍有三點"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F81",
+    "label": "5G 重開後預設模型與儲存欄位"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F81",
+    "label": "Wi-Fi 重開後預設模型與儲存欄位"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F81",
+    "label": "5G + Wi-Fi 重開後預設模型與儲存欄位"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F88",
+    "label": "5G 切 Wi-Fi 後取消，存檔仍為 27"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F90",
+    "label": "重開 94.6% 延遲目標再直接確認"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F91",
+    "label": "TDD 上下行分別重存頻率、頻寬、SCS、時槽"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F92",
+    "label": "確認表單後上行 3 層、Wi-Fi 6 保護間隔 0 應保留"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F93",
+    "label": "分區原本沿用場域模型，重存後仍為 -1"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F94",
+    "label": "梯形 shape 3 還原時不可變成 box"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F95",
+    "label": "圓形觀測區重開後保留形狀 2 與半徑 10 m"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F96",
+    "label": "重開 0.5 m 網格"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F97",
+    "label": "第一台 UE 有樓層，第二台未指定，存檔不得加入樓層"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F98",
+    "label": "依序輸入 −81.8 dBW、0 dBW、−61 dBm，讀取熱圖格點及 dBm 標示"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F99",
+    "label": "舊案天線視窗 2 dB，切換到另一支後應為 0 dB"
+  },
+  {
+    "tool": "probe.cjs",
+    "id": "F111",
+    "label": "緯度 24.77° 東西向地面 100 m，經 GIS 相對座標再以舊案 Cartesian 輸出，容許 1 m"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F15",
+    "label": "模擬 409 並關閉提示後，兩組專案的刪除鈕不應停用"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F82",
+    "label": "首次顯示預覽一秒後，繪圖長寬比與顯示長寬比相符"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F28",
+    "label": "本機 2D 與 3D 預覽有圖磚請求且公用 OSM 圖磚請求為 0"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F102",
+    "label": "模擬進度 500 後失敗視窗的標題應離開進行中"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F103",
+    "label": "RIS 授權關閉，進入結果畫面後新增的 getRis 請求數"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F108",
+    "label": "儲存結果回 404 後須說明重新運算"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F11",
+    "label": "同一分頁 A 登出後以測試 B 登入，再次開啟 GIS，讀取編輯器材質服務"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F03",
+    "label": "FDD 小數頻率邊界、空天線清單選型與存檔重開"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F42",
+    "label": "換第二支天線後重開並核對型號、增益、角度與安裝方式"
+  },
+  {
+    "tool": "extra-browser.cjs",
+    "id": "F83",
+    "label": "Wi-Fi 草稿維持模擬，規劃草稿還原候選點、上下行、觀測區與場景"
+  }
+]

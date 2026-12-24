@@ -11,6 +11,8 @@
     "format": "node scripts/check-quality.cjs format",
     "format:check": "node scripts/check-quality.cjs format:check",
     "test": "node scripts/check-quality.cjs test",
+    "check:inventory": "node scripts/issue-audit/check.cjs --inventory",
+    "check:issues": "node scripts/issue-audit/check.cjs",
     "test:browser": "node scripts/check-quality.cjs test:browser",
     "check": "node scripts/check-quality.cjs"
   },

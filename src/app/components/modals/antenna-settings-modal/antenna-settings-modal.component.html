@@ -31,6 +31,17 @@
             </select>
           </div>
         </div>
+        <div class="form-row" *ngIf="variant === 'full'">
+          <label class="label-cell" for="antenna-model">{{ '天線型號' | translate }}</label>
+          <div class="field-cell">
+            <select id="antenna-model" class="select-input" formControlName="modelId">
+              <option *ngIf="!form.get('modelId')?.value" [ngValue]="null" disabled>{{ '請選擇天線型號' | translate }}</option>
+              <option *ngIf="savedModel as id" [ngValue]="id">#{{ id }}</option>
+              <option *ngFor="let opt of models" [ngValue]="opt.id" [title]="opt.name">{{ opt.name }}</option>
+            </select>
+            <span role="alert" *ngIf="modelLoadFailed">{{ '天線清單載入失敗' | translate }}</span>
+          </div>
+        </div>
         <div class="form-row">
           <div class="label-cell">{{ '安裝方式' | translate }}</div>
           <div class="field-cell">

@@ -119,6 +119,7 @@
                 >
                   {{ remoteXlsxName }}
                 </a>
+                <span role="alert" *ngIf="downloadError">{{ downloadError | translate }}</span>
               </ng-template>
             </span>
           </div>

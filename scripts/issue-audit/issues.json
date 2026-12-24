@@ -1,0 +1,1472 @@
+[
+  {
+    "id": "F01",
+    "title": "Wi-Fi 頻寬與通道",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "HaLow 選 2 MHz 時，通道清單應有 Auto-channel，且不會出現 36。在 2.4G 選 1+5 並存檔後，送出內容的通道應為字串 \"1+5\"。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F01 the AP dialog clears invalid channels, retains valid ones and requires a choice",
+      "F01 every supported Wi-Fi band, width and channel round-trips as a string",
+      "F01 auto selection survives result storage without changing the measured channel or other APs",
+      "F01 invalid historical Wi-Fi combinations are caught before compute"
+    ]
+  },
+  {
+    "id": "F02",
+    "title": "5G NR 的中心頻率、子載波間距與頻寬",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "既有基站選 n78、60 kHz 時，確認頻寬清單排除 5 MHz，並可選 100 MHz。選 n79 時，逐一查看 15、30、60 kHz，確認清單都排除 5、15、25 MHz。n257 與 n258 各選 120 kHz，確認可選 400 MHz。用 n78 TDD 分別輸入 3300、3800 與 3800.001 MHz，前兩個值應可確認，最後一個值應提示超界。候選基站選 FDD，下行用 28000 MHz 應可選 120 kHz × 400 MHz，上行用 3600 MHz 應可選 60 kHz × 50 MHz。把上行改成 10000 MHz，確認表單提示超出可用的頻率範圍。"
+      },
+      {
+        "batch": 2,
+        "check": "既有基站選 n78、60 kHz 時，確認頻寬清單排除 5 MHz，並可選 100 MHz。選 n79 時，逐一查看 15、30、60 kHz，確認清單都排除 5、15、25 MHz。n257 與 n258 各選 120 kHz，確認可選 400 MHz。用 n78 TDD 分別輸入 3300、3800 與 3800.001 MHz，前兩個值應可確認，最後一個值應提示超界。候選基站選 FDD，下行用 28000 MHz 應可選 120 kHz × 400 MHz，上行用 3600 MHz 應可選 60 kHz × 50 MHz。把上行改成 10000 MHz，確認表單提示超出可用的頻率範圍。\n再開啟一台存成 100 MHz、30 kHz 的 n78 基站，只改天線並按確定，確認送出的頻寬仍是 100 MHz。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F02/F77 existing NR bands offer valid bandwidths for the selected spacing and valid defaults",
+      "F02 radio validation checks both FDD directions and uses frequency range for planning",
+      "F02 missing historical NR parameters use valid field defaults without replacing explicit values",
+      "F02 F91 F92 a spacing edit clears only invalid widths and keeps the saved uplink and layers"
+    ]
+  },
+  {
+    "id": "F03",
+    "title": "歷史專案的 FDD 基站",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "重開上述 n1 FDD 草稿，核對上下行各自的頻率、頻寬和 SCS。將下行改為 2110.1236 MHz，存檔重開後應讀回數字 2110.124，上行仍是 1980。確認運算請求送出 params.band 為 n1、isFdd 為 true、isTdd 為 false，fddParam.dl 與 fddParam.ul 都帶各自讀回的資料。把上行改成 1980.001 MHz，確認表單提示超界。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F03/F36 FDD downlink and uplink edits survive confirmation with equivalent watt power",
+      "F03/F42 changing FDD carriers keeps saved antenna models, IDs and gain",
+      "F03 FDD validates and persists the same rounded MHz values in both directions"
+    ]
+  },
+  {
+    "id": "F04",
+    "title": "歷史專案搬移 Wi-Fi AP",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟有兩支天線的歷史 AP，移動後存檔。確認送出內容仍有兩支天線，每支座標的新舊差值都等於拖動的位移。另用可正常模擬的純 Wi-Fi 歷史草稿，例如 id:7 的 AP 帶一支 thetaDeg:21、phiDeg:328 的天線。在開發者工具的 Network 面板勾選 Preserve log，先儲存並模擬一次，比對 /api/storeTask 與 /api/simulation 的 apList.defaultAp[] 中同一筆 AP 的 position 與 antenna[0].angle。回到原草稿，用「位置設定」只將這台 AP 的 X 加 1 公尺，再儲存並模擬。確認兩個請求中的同一台 AP 都已移動，天線角度仍是原本的 21／328，天線支數、id 和 modelId 也都保留。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F04 F92 moving an AP then changing noise keeps its original parameters and two antennas"
+    ]
+  },
+  {
+    "id": "F07",
+    "title": "天線依名稱分 5G／Wi-Fi",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "建立一支名稱不含 WiFi、協定為 Wi-Fi 的天線，確認它只出現在 Wi-Fi 下拉選單。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F07 antenna protocol takes precedence over the name and never falls back to an incompatible antenna"
+    ]
+  },
+  {
+    "id": "F09",
+    "title": "天線場型下載變成 JSON",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "將下載的 .xlsx 原樣上傳換檔，確認後端接受，而且場型與換檔前一致。"
+      }
+    ],
+    "baseline": "R",
+    "browsers": [
+      "verify-antenna-forms-browser.cjs"
+    ]
+  },
+  {
+    "id": "F10",
+    "title": "RIS 配置場型「匯出」只有佔位文字",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "成功載入後，逐筆比對匯出檔數值與 API 回應。載入失敗時，確認匯出按鈕停用。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F11",
+    "title": "換帳號後看到上一個帳號的材質（資安）",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以 A 帳號建立自訂材質並登出，再用 B 帳號登入同一分頁。確認材質選單未顯示 A 的自訂材質，且有重新發出材質清單請求。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F12",
+    "title": "衰減模型「更換檔案」沒有重算原模型",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以會產生不同係數的檔案換檔，之後重新查詢該模型，確認係數已更新。"
+      },
+      {
+        "batch": 3,
+        "check": "準備一份會算出不同係數的路測檔。編輯一筆自訂模型，沿用原名換檔，確認 /calculatePathLossModel 的 multipart 帶 id 且等於該模型的 id、回 200、回應的 id 相同；清單筆數不變，該模型係數變成新值。再改名換檔一次，確認名稱與係數都更新，清單仍沒有多出模型。最後用所有量測點與基站距離都相同的檔案換檔，確認畫面顯示 400_009 的原因，該模型係數維持原值。"
+      }
+    ],
+    "baseline": "E",
+    "browsers": [
+      "verify-pathloss-forms-browser.cjs"
+    ],
+    "unit": [
+      "F12 prevents an invalid replacement id from accidentally creating a new path loss model"
+    ],
+    "next": "搭配新版後端測同名、改名、無效資料，核對模型總數與舊係數不被覆蓋。"
+  },
+  {
+    "id": "F13",
+    "title": "匯入衰減模型後仍固定等待，提示和實際狀態不符",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "後端計算失敗時，確認畫面顯示失敗狀態，且結果區未顯示 999。"
+      },
+      {
+        "batch": 3,
+        "check": "匯入一份有效的路測檔，確認收到 200 後不再等 2 秒就顯示結果，顯示的係數等於 getPathLossModel 中回應 id 那一筆。再匯入量測點少於 20 個的檔案，確認畫面顯示 400_007 的原因，清單沒有多出模型。"
+      }
+    ],
+    "baseline": "E",
+    "browsers": [
+      "verify-pathloss-forms-browser.cjs"
+    ],
+    "next": "核對部署服務回 200 時已完成寫入，並測異常檔及名稱衝突。"
+  },
+  {
+    "id": "F14",
+    "title": "RIS 材質載入失敗後卡住",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "當 /getRisMaterial 回 500，按下重試應重新發出請求。載入成功後，確認「新增」按鈕可使用。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F15",
+    "title": "專案列表刪除失敗後全部刪除鈕停用",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "刪除請求回 409 並顯示失敗訊息後，確認刪除按鈕仍可再按。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F16",
+    "title": "RIS 刪除失敗後無法再刪",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "刪除被引用的 RIS 並看到 409 提示後，確認其他未被引用的 RIS 仍可正常刪除。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F17",
+    "title": "天線清單載入失敗後一直顯示「讀取中」",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "當 /getAntenna 回 500，確認畫面顯示失敗提示和重試按鈕，且「讀取中」指示已結束。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F18",
+    "title": "RIS 配置清單載入失敗後同時顯示「失敗」和「讀取中」",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "當 /getRisProfiles 回 500，確認畫面只顯示失敗提示與重試操作。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F19",
+    "title": "RIS 清單載入錯誤被當成「沒有資料」",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "當 /getRis 回 500，確認畫面顯示失敗提示和重試操作。只有成功取得空清單時，才顯示「無任何資料」。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F20",
+    "title": "歷史專案清單載入失敗顯示「無任何資料」",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "登入過期後開啟專案列表，確認清單區顯示「請重新登入」，且未出現「無任何資料」提示。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-auth-session-browser.cjs"
+    ]
+  },
+  {
+    "id": "F21",
+    "title": "用 http 網址開啟時換檔會直接中斷",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以 http://<IP> 開啟網頁，確認天線換檔、新增 RIS 配置與編輯 RIS 配置皆可正常送出。"
+      }
+    ],
+    "baseline": "S",
+    "next": "在實際支援的存取環境檢查三種換檔，能力不可用時先提示。與 F33 一起核對。"
+  },
+  {
+    "id": "F22",
+    "title": "RIS 管理切換頁籤會重打 API",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "等開窗的清單載入完成後，來回切換頁籤 5 次，每次等載入狀態結束再切換。確認網路紀錄只有開窗時的一次 /getRis 請求。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F23",
+    "title": "開歷史專案時每片 RIS 都逐筆查預設型號",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟有 5 片 RIS 且兩個 ID 都齊全的歷史專案，確認網路紀錄沒有額外的 /getRis 請求。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F24",
+    "title": "快速切換 RIS 型號會存到別的型號的配置",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "讓型號 A 的配置查詢延遲，快速從 A 切到 B。等兩次回應都結束後，確認選中的配置屬於 B。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "F24/F68 only the latest RIS profile and an in-range vertical angle can be confirmed"
+    ]
+  },
+  {
+    "id": "F25",
+    "title": "覆蓋率小於等於 1% 時被放大 100 倍",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "讓統計來源分別提供 0.5、1、100，確認畫面依序顯示 0.5%、1%、100%。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-result-heatmap-report-browser.cjs"
+    ],
+    "unit": [
+      "F25 statistics are percentages even at or below 1%. Evaluation ratios keep their own unit",
+      "F25 goal verdict survives rounding for field, UE and subfield with legacy fallback"
+    ]
+  },
+  {
+    "id": "F26",
+    "title": "天線埠數重複計算",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用一支只有一個埠、涵蓋兩個頻率的天線，確認清單與編輯表單皆顯示 1。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F27",
+    "title": "錯誤紀錄把 sessionId 印到瀏覽器主控台",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "請求失敗後，確認在主控台搜尋該次 sessionId 時找不到它。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F28",
+    "title": "底圖使用公用 OSM 圖磚",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "確認網路紀錄未出現 tile.openstreetmap.org 的請求，而且 2D 和 3D 底圖都能正常顯示。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-project-map-styles-browser.cjs"
+    ]
+  },
+  {
+    "id": "F29",
+    "title": "Wi-Fi 協定選單與後端允許的頻段組合不一致",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "確認 6GHz 選單列有 Wi-Fi 6E，且不列出 Wi-Fi 6。分別在 2.4GHz、5GHz、6GHz 選 Wi-Fi 6E，搭配各頻段合法的頻寬與通道送出模擬，確認通過後端的協定與頻段檢查。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "F01 every supported Wi-Fi band, width and channel round-trips as a string"
+    ]
+  },
+  {
+    "id": "F30",
+    "title": "session 過期後仍停留在原畫面",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "登入後，請後端同事協助讓該 session 失效，例如刪除該 session 或縮短它的有效期限。在任一需要登入的頁面按下會呼叫 API 的按鈕，確認畫面回到登入頁，且 localStorage 裡保存的 sessionId 已清除。重新登入後，確認回到原本的頁面。"
+      }
+    ],
+    "baseline": "P",
+    "browsers": [
+      "verify-auth-session-browser.cjs"
+    ],
+    "next": "補從編輯頁逾時再登入的驗收，確認預期落點與未存草稿政策。"
+  },
+  {
+    "id": "F31",
+    "title": "RIS 的編號欄位改為 id",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "分別以後端回傳 id 和 risId 的情況，確認清單、新增與編輯均可正常操作。"
+      },
+      {
+        "batch": 3,
+        "check": "接上後端新版，打開 RIS 管理清單，確認每列編號與 getRis 回應中的 id 相同。新增一筆含配置的 RIS，確認 addRisProfile 的路徑用的是 addRis 回應的 id，畫面顯示「新增成功」。編輯這筆 RIS，確認 updateRis 的 body 帶 id（整數）、回 200 且清單內容更新。在反射面板設定視窗選這個型號，確認查配置的路徑帶正確編號。最後開一個有未指定型號反射面板的 GIS 專案存檔，確認不會出現「RIS 目錄為空」。"
+      }
+    ],
+    "baseline": "E",
+    "browsers": [
+      "verify-ris-catalog-forms-browser.cjs",
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F31 addRis supplies the model id and a message-only update returns that same id"
+    ],
+    "next": "先核對前後端部署版本。實測新增含配置的 RIS、修改、重開與缺預設型號的存檔。"
+  },
+  {
+    "id": "F32",
+    "title": "RIS 3D 場型圖由兩條切面相乘合成",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以非可分離型號比對前端 3D 圖與後端回傳的格點值，確認兩者一致。"
+      }
+    ],
+    "baseline": "S",
+    "next": "取得非可分離格點作比對。若資料只有切面，清楚標示近似圖。"
+  },
+  {
+    "id": "F33",
+    "title": "前端 API 位址是明文 HTTP",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "確認正式環境的網路紀錄中，所有請求都使用 HTTPS。"
+      }
+    ],
+    "baseline": "S",
+    "next": "核對正式建置、代理與瀏覽器網路紀錄，驗證登入、API 及圖磚全程 HTTPS。"
+  },
+  {
+    "id": "F34",
+    "title": "地址搜尋使用公用 Nominatim",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "確認網路紀錄沒有 nominatim.openstreetmap.org 的請求。模擬搜尋持續等待，確認到達逾時後按鈕可再次使用。"
+      }
+    ],
+    "baseline": "S",
+    "next": "改用核准來源，測慢回應與逾時可重試。"
+  },
+  {
+    "id": "F35",
+    "title": "建物查詢失敗時改送公用 Overpass",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "只使用本地服務可以避免將場域範圍送給第三方，本地服務無法回應時，預覽也會失敗。保留公用站點作為備援有助於預覽可用性。這裡可以一起確認要優先考量場域隱私或預覽可用性。"
+      }
+    ],
+    "baseline": "D",
+    "next": "先明定允許的服務清單，再以本地失敗測試所有外部請求。"
+  },
+  {
+    "id": "F36",
+    "title": "以 watt 存的功率被標成 mW 顯示",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以 txPower: 0.25, powerUnit: \"watt\" 存一座基站。開啟後若採 mW 顯示，應為 250 mW。若採 W 顯示，應為 0.25 W。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F03/F36 FDD downlink and uplink edits survive confirmation with equivalent watt power"
+    ]
+  },
+  {
+    "id": "F37",
+    "title": "圖示字型從 Google 下載",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在外網無法連線的環境開啟網頁，確認圖示正常顯示。"
+      }
+    ],
+    "baseline": "S",
+    "next": "字型改為本地資產或替代圖示，驗證離線首次開啟。"
+  },
+  {
+    "id": "F38",
+    "title": "模擬失敗時看不到原因",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "射線追蹤失敗時，確認畫面顯示引擎名稱和後端提供的原因。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F39",
+    "title": "場域 RIS 設定的材質永遠顯示「-」",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟一片有材質資料的 RIS，確認設定視窗顯示材質名稱。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F40",
+    "title": "開始模擬或規劃前會另存一份新專案",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟一個已存的 5G 專案，修改場域後各跑兩次模擬和規劃。確認歷史清單中這個專案的版本筆數沒有增加，運算請求帶的 taskId 與編輯中專案相同。儲存結果後從歷史清單重新開啟，能看到與本輪設定相符的結果。"
+      },
+      {
+        "batch": 2,
+        "check": "開啟一個還沒有結果的 5G 專案，跑一次模擬，確認歷史清單沒有多出版本，運算請求帶的 taskId 與編輯中專案相同。再跑一次（這時已有結果），確認同一個專案底下多一個版本、原本那筆的結果還在，之後的編輯與存檔寫入新的那筆。規劃照同樣步驟再做一次。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F40 compute marks just the submitted edits saved, avoiding an extra autosave after storing results",
+      "F40 failed fork preserves the original, and an old project ID cannot receive the new result",
+      "F40 a separate saved result ID must not be reused for the copy or its next run",
+      "F40 first run updates the draft and recomputing a saved result switches to a fresh version"
+    ]
+  },
+  {
+    "id": "F41",
+    "title": "改名存檔後顯示儲存失敗",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟一個已存專案，改名後儲存。畫面應顯示儲存成功，專案 ID 不變，歷史清單中這筆專案出現在新名稱底下。"
+      }
+    ],
+    "baseline": "D",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F41 Save As creates a separate task and can reopen both A and B"
+    ],
+    "next": "將改名與另存分成兩項需求，依各自的 ID 及舊結果保留規則決定是否結案。"
+  },
+  {
+    "id": "F42",
+    "title": "「新增天線」與「天線參數」共用標題，確認後設定未保留",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在地圖版分別從 5G 基站及 Wi-Fi AP 開啟「天線參數」與「新增天線」，核對中英文標題能辨識設備及操作。用可辨識的增益值編輯一支既有天線，再新增一支。確認同設備的 antenna[] 保留原有各支天線，包含本次變更與新增資料，儲存、重新開啟及運算時都能核對到。"
+      }
+    ],
+    "baseline": "P",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F42/F67 GIS antenna edits survive save and reopen without changing the other antennas",
+      "F03/F42 changing FDD carriers keeps saved antenna models, IDs and gain",
+      "F42 assigning the first antenna to an empty station and replacing only the second model round trips",
+      "F42 antenna dialogs identify the device, antenna and operation in both locales"
+    ],
+    "next": "在中英文分別從兩種設備右鍵新增、修改第二支，重開後逐支檢查。"
+  },
+  {
+    "id": "F43",
+    "title": "場域 RIS 的 3D 朝向與儲存、運算角度不同步",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用可正常模擬的純 5G GIS 草稿，放一片有效型號與配置的 RIS，在開發者工具的 Network 面板勾選 Preserve log。固定鏡頭和面板位置，先設定正面朝東、無傾斜並儲存，在 /api/storeTask 記下 risList.defaultRis[] 的 id 與 angle（{phiDeg:0, thetaDeg:90}）。再把同一片改為正面朝南、下傾 15°，確認 3D 朝向也更新。按「開始運算」，比對這次的 /api/storeTask 與 /api/simulation，兩個請求中同一筆 RIS 的 angle 都應是 {phiDeg:270, thetaDeg:105}。再從側欄將同一片逆時針轉 30°，核對面板、參數視窗與新一輪兩個請求都對應 {phiDeg:300, thetaDeg:105}。另從 Gizmo 重做一次，存檔後重開並確認 3D 還原到最後儲存的姿態。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F43/F44 RIS rotation, mounting and custom angles round-trip into the compute payload"
+    ]
+  },
+  {
+    "id": "F44",
+    "title": "候選 RIS 選「吸頂」後，規劃仍使用壁掛角度",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在可正常規劃的純 5G GIS 草稿中，選整體場域規劃並設定佈建一片 RIS，放一個候選位置並選有效型號。在開發者工具的 Network 面板勾選 Preserve log。先選「壁掛」並儲存，在 /api/storeTask 記下 risList.candidateRis[] 的 id、型號、配置與 angle（{phiDeg:0, thetaDeg:90}）。只把同一點改為「吸頂」，按確定、儲存，再按「開始規劃」。比對這次的 /api/storeTask 與 /api/calculate，同一筆候選點應維持原型號、配置，兩個請求都應帶 {phiDeg:0, thetaDeg:180}。重開草稿後，確認這一點的安裝方式仍顯示「吸頂」。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "F43/F44 RIS rotation, mounting and custom angles round-trip into the compute payload"
+    ]
+  },
+  {
+    "id": "F45",
+    "title": "重開 GIS 專案時重新查詢地圖建物，不用存檔的障礙物重建",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在 GIS 專案刪除一棟地圖建物、把另一棟外框不對稱的建物逆時針旋轉 30° 並改高度後存檔，記下 historyDetail 的 obstacleList。\n用 DevTools 封鎖 Overpass 網址後重開同一專案，確認可以開啟、刪掉的建物沒有出現、旋轉與高度保持。\n不做任何修改直接運算，比對送出的 obstacleList 與 historyDetail 存的那份，頂點、高度、材質一致。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-map-building-export-browser.cjs"
+    ],
+    "unit": [
+      "F45 opening a GIS snapshot with an empty or rotated footprint list never queries fresh buildings"
+    ]
+  },
+  {
+    "id": "F46",
+    "title": "Wi-Fi AP 在場景與編輯選單中被稱為基站",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在純 Wi-Fi 場域放置、複製及重新開啟 AP，查看懸停標籤、右鍵、場域清單、空白提示與參數視窗。在純 5G 及混合場域各核對一次，確認混合場域同時有基站與 AP 時，中英文畫面都能區分兩台設備。"
+      }
+    ],
+    "baseline": "S",
+    "next": "以純 Wi-Fi 及混合案驗證放置、複製、重開後的中英文名稱。"
+  },
+  {
+    "id": "F48",
+    "title": "結果場景的 AP 懸停卡顯示為天線或基站",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在純 Wi-Fi 與混合模擬結果上，將游標移過同一台 AP 的不同部位，再查 5G 基站及其天線。切換混合結果的 Wi-Fi／5G 視圖與介面語系，核對懸停標題、位置欄及有設備編號的覆蓋單點連線對象。"
+      }
+    ],
+    "baseline": "S",
+    "next": "用同一台 AP 的不同部位檢查兩種語系及連線對象。"
+  },
+  {
+    "id": "F49",
+    "title": "結果 AP 卡片與 PDF 沿用基站標題和位置欄名",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用純 Wi-Fi 及混合結果查看「場域物件 → 既有元件」，切換混合結果的 Wi-Fi／5G 視圖，核對分頁、卡片標題、位置與編號。下載 PDF，確認同一台 AP 的名稱及位置欄一致，中英文各核對一次。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F50",
+    "title": "AP 效能分析使用基站稱呼與清單順序編號",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用第一筆效能資料為 apId:2 的純 Wi-Fi 及混合結果，核對「深入分析」、場域物件和 PDF 都指向「AP 2」。也查看混合結果的 5G 視圖、沒有分析資料的狀態、舊格式 Wi-Fi 結果及英文介面。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F51",
+    "title": "同一台 AP 或基站在編輯與結果之間可能換號",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "重開有跳號的歷史草稿，例如只有編號 7 的 AP，對照編輯標籤、設備與天線設定、結果卡、連線對象及 PDF 標記。再在同時含 AP 與 5G 基站的專案核對兩種設備各自的編號。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F52",
+    "title": "Wi-Fi 與混合場域仍出現 5G 專用規劃設定",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在純 Wi-Fi、混合與純 5G 的地圖專案查看「規劃目標」和左側「通訊元件」。確認前兩類專案在開始填表之前就能看到適用範圍，純 5G 專案能開啟基站設定與候選點。"
+      }
+    ],
+    "baseline": "S",
+    "next": "在進入表單前顯示適用範圍，核對三種網路。"
+  },
+  {
+    "id": "F53",
+    "title": "DAS 的建議加裝天線被標成建議基站",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "分別看含既有站加裝天線、新增基站，以及同一座新站有多支天線的純 5G 規劃結果。核對建議標牌、懸停卡、檢視開關、由標牌補出的卡片與 PDF，確認稱呼都能對回所屬基站與安裝項目。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-result-heatmap-report-browser.cjs"
+    ],
+    "unit": [
+      "F53/F60/F61/F66 keep station, antenna and candidate IDs separate for planned and DAS cards",
+      "F53/F60/F66 GIS report export keeps station labels and ray chart formatters",
+      "F53 marker-only recommendations preserve station and DAS antenna labels and positions"
+    ]
+  },
+  {
+    "id": "F54",
+    "title": "RIS 卡片把座標標為類型，部分舊資料的編號會重複",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用兩片同型號、不同位置的 RIS 結果，核對既有與建議 RIS 卡及 PDF 的座標都列在位置欄。先以現行 id:11、id:12 搭配相同 modelId:2 驗證兩片編號各自保留，再以同時帶有相同頂層 risId 或 risID 的舊列資料驗證兩片仍可辨識，中英文各查一次。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F57",
+    "title": "GLB 的 Wi-Fi 與混合場域仍使用 5G 設備設定",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "分別用純 5G、Wi-Fi 和混合網路建立 GLB 專案，查看「通訊元件」、設備右鍵參數與本機預覽。確認各處說明的設備協定與實際可放置的模型及表單相符，英文介面的設備名稱也會翻譯。"
+      }
+    ],
+    "baseline": "S",
+    "next": "若不支援 AP，先在入口說明。三種網路分開驗收。"
+  },
+  {
+    "id": "F60",
+    "title": "DAS 加裝天線在建議卡與部分 PDF 標記中沒有獨立項目",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "取同時有新基站與既有站加裝天線的純 5G 結果，對照既有站的 antenna[].candidateId 與場景標牌，確認右側建議卡、PDF 物件表、2D 分布圖標記，以及 3D 截圖上另外加註的資料標籤都能辨認加裝位置。再用只有既有站加裝天線的結果核對同樣的四處。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-result-heatmap-report-browser.cjs"
+    ],
+    "unit": [
+      "F53/F60/F61/F66 keep station, antenna and candidate IDs separate for planned and DAS cards",
+      "F60/F66 report overlay uses the station number for new sites and separates DAS additions",
+      "F53/F60/F66 GIS report export keeps station labels and ray chart formatters",
+      "F53 marker-only recommendations preserve station and DAS antenna labels and positions"
+    ]
+  },
+  {
+    "id": "F61",
+    "title": "結果的天線位置用清單順序當作天線編號",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用編號依序為 19、4 的既有基站天線，以及第一支編號為 4 的 AP，核對懸停卡、設備卡和 PDF 中的天線位置。用純 5G 的 DAS 規劃結果再核對同一座基站下新增的天線。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-result-heatmap-report-browser.cjs"
+    ],
+    "unit": [
+      "F53/F60/F61/F66 keep station, antenna and candidate IDs separate for planned and DAS cards",
+      "F53/F60/F66 GIS report export keeps station labels and ray chart formatters"
+    ]
+  },
+  {
+    "id": "F62",
+    "title": "GLB 預覽按清單順序另編基站與候選位置的號碼",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "開啟基站序號有跳號的 GLB 測試場域，例如只有序號 2 的基站，進入本機預覽並打開左欄清單，確認既有列和位置列都能辨認「基站 2」。加放候選位置後再預覽，核對各自的稱呼與位置。"
+      }
+    ],
+    "baseline": "S",
+    "next": "用跳號站點與候選位置核對左右欄。"
+  },
+  {
+    "id": "F64",
+    "title": "GLB 預覽左右欄的網路與設備資訊不一致",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "分別以純 5G、Wi-Fi 與混合網路開 GLB 專案，用含一座基站的本機預覽對照右欄「場域設定」「場域物件」「深入分析」及點選設備卡後的左欄。確認設備名稱、台數、專案網路與分析狀態各自符合這個預覽，中英文各查一次。"
+      }
+    ],
+    "baseline": "S",
+    "next": "用三種網路的單站預覽核對兩側名稱、數量、分析可用性。"
+  },
+  {
+    "id": "F65",
+    "title": "歷史草稿的 AP 候選位置被讀成基站候選位置",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "重開含 AP 候選位置的 Wi-Fi 草稿，查看場景右鍵與可顯示候選點的側欄。再重開同時含基站候選點及座標不同的 AP 候選點的混合草稿，核對兩種名稱和可用操作，中英文各查一次。"
+      }
+    ],
+    "baseline": "R",
+    "browsers": [
+      "verify-scene-identity-browser.cjs"
+    ]
+  },
+  {
+    "id": "F66",
+    "title": "建議基站的場景標牌與結果卡使用不同編號",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "取新站編號 2、來源候選位置 1 的純 5G 規劃結果，核對場景標牌、懸停卡、場域物件卡與 PDF 分布圖都能對回「建議基站 2」。再用同一新站有多支 DAS 天線的結果核對所屬基站編號。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-result-heatmap-report-browser.cjs"
+    ],
+    "unit": [
+      "F53/F60/F61/F66 keep station, antenna and candidate IDs separate for planned and DAS cards",
+      "F60/F66 report overlay uses the station number for new sites and separates DAS additions",
+      "F53/F60/F66 GIS report export keeps station labels and ray chart formatters",
+      "F53 marker-only recommendations preserve station and DAS antenna labels and positions"
+    ]
+  },
+  {
+    "id": "F67",
+    "title": "基站天線的「自訂」角度與歷史角度未接到設定視窗",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "重開含歷史天線角度 thetaDeg:21、phiDeg:328 的 5G 基站草稿，在「天線參數」選「自訂」，確認該支天線回填這兩個值。改為另一組角度後，確認重開視窗、儲存以及運算都會讀到新值。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F42/F67 GIS antenna edits survive save and reopen without changing the other antennas"
+    ]
+  },
+  {
+    "id": "F68",
+    "title": "RIS 垂直角超出契約範圍時仍可確認",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在既有 RIS 的角度視窗分別輸入天頂角 0°、90°、180°，確認都能送出對應的 thetaDeg。輸入 -1° 和 181° 時，視窗應直接提示範圍並暫停確認。再輸入水平角 450°，核對結果方位等同 phiDeg:90。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "F24/F68 only the latest RIS profile and an in-range vertical angle can be confirmed"
+    ]
+  },
+  {
+    "id": "F69",
+    "title": "運算、檢視與切換網路的設備提示沿用基站稱呼",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在純 5G、純 Wi-Fi 及混合場域各看空場的運算提示，再到有設備的結果頁核對「檢視」開關與受影響的物件。查看純 Wi-Fi 的場域設定與 PDF 章名。從同時有基站與 AP 的場域切往 Wi-Fi，核對確認文字後取消，中英文各查一次。"
+      }
+    ],
+    "baseline": "S",
+    "next": "依場域和實際受影響的設備選詞，測試兩種語系。"
+  },
+  {
+    "id": "F71",
+    "title": "英文介面的規劃標牌與部分驗證提示仍是中文",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "切換英文，查看 5G 規劃結果的基站與 RIS 標牌，再用候選位置不足和未選天線型號的規劃設定查看提示。切回中文確認同一批標牌與提示都能對應。"
+      }
+    ],
+    "baseline": "S",
+    "next": "在英文介面觸發候選不足、缺天線及規劃標牌。"
+  },
+  {
+    "id": "F74",
+    "title": "地圖版刪除確認在英文介面仍顯示中文正文",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在英文地圖版分別對基站、AP 與可選用的 RIS 開啟刪除確認後取消，核對整句與物件名稱。切回中文查看同一處。"
+      }
+    ],
+    "baseline": "S",
+    "next": "先以字典鍵翻譯再帶入物件名，核對英文對話框正文。"
+  },
+  {
+    "id": "F75",
+    "title": "英文結果下載的 PDF 仍使用中文設備章名與圖例",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在英文介面從純 5G、純 Wi-Fi 及混合結果下載 PDF，對照設備及分析章名、設備 ID 型覆蓋圖圖例與分布圖圖例。再以含 RIS 和 DAS 的 5G 規劃檢查相關稱呼，切回中文確認對應文字。"
+      }
+    ],
+    "baseline": "S",
+    "next": "切英文逐頁查章名、圖例、安裝項目與備註。"
+  },
+  {
+    "id": "F76",
+    "title": "RIS 結果的安裝角未標明轉向與量測基準",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "以有非零方位與傾角的 5G 規劃結果，查看「既有元件 → RIS」「建議規劃元件 → RIS」及建議 RIS 浮標。以 phiDeg:270、thetaDeg:105 為例，確認三處都顯示 270°／105° 並標明基準，可核對到正面朝南、下傾 15°。"
+      }
+    ],
+    "baseline": "S",
+    "next": "用 270°、105° 核對角度表示與朝南下傾 15° 的意義。"
+  },
+  {
+    "id": "F77",
+    "title": "純 5G 選單的 n1 與 n41 頻段",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在純 5G 的新增專案與場域設定確認可選 n1、n41。用 n1 FDD 建一座既有基站，下行填 2110 MHz、上行填 1920 MHz，兩個方向選 15 kHz × 5 MHz。再用 n41 TDD 建一座既有基站，上下行用 2496 MHz、30 kHz × 100 MHz。各自存檔重開，確認畫面保留原選擇，且運算請求中 bsList.defaultBs[].params.band 分別是 n1、n41，作用中的雙工與上下行設定也符合所選值。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F02/F77 existing NR bands offer valid bandwidths for the selected spacing and valid defaults",
+      "F03/F36 FDD downlink and uplink edits survive confirmation with equivalent watt power"
+    ]
+  },
+  {
+    "id": "F78",
+    "title": "整體規劃的數量預設 0",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "用預設值進入整體規劃並按開始，確認發射源與 RIS 都是「自訂」0 時出現提示，並可確認或調整。在有可用候選位置的場域，將「欲佈建的發射源數量」改為「自訂」1 後送出，確認請求的 algorithm.bs.plannedCount 為 1，結果出現一筆建議基站或 DAS 加裝。"
+      }
+    ],
+    "baseline": "S",
+    "next": "允許只評估既有配置，但清楚提示不會新增設備，再用 1 台驗證建議結果。"
+  },
+  {
+    "id": "F79",
+    "title": "規劃等待約 10 分鐘就顯示「運算逾時」，後端仍在計算",
+    "criteria": [
+      {
+        "batch": 1,
+        "check": "在程式中確認規劃模式的總等待時間（查詢次數 × 間隔）約 60 分鐘。\n用大型場景（數十台基站、候選 RIS）跑一次固定數量規劃，計算超過 10 分鐘時畫面仍顯示進度，完成後正常顯示結果。\n用 DevTools 讓進度請求持續回報計算中，確認約 60 分鐘後才出現「運算逾時」。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "planning accepts completion on poll 201 without resubmitting the job",
+      "planning polls immediately and every three seconds for 60 minutes while ray tracing is pending",
+      "planning stops an outstanding progress request at the one-hour deadline even after just two polls",
+      "simulation accepts completion on poll 201 without resubmitting the job",
+      "simulation polls immediately and every three seconds for 60 minutes while ray tracing is pending",
+      "simulation stops an outstanding progress request at the one-hour deadline even after just two polls",
+      "planning keeps the same job after a progress gateway timeout at minute ten",
+      "a planning engine TIMEOUT stops polling and identifies the backend, not the browser deadline"
+    ]
+  },
+  {
+    "id": "F80",
+    "title": "觀測區規劃目標沒有「上行傳輸速率」",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在同一個觀測區各設一筆下行與上行目標，數值設成不同，送出後確認請求的 func 內有 dlThroughput 與 ulThroughput 各一筆且數值正確。結果頁兩張卡分別顯示下行與上行的數值。重開原本已存傳輸速率目標的專案，確認該筆顯示為下行。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F80 F112 independent DL and UL targets and a coverage floor survive the full round trip"
+    ]
+  },
+  {
+    "id": "F81",
+    "title": "重開專案後，場域的衰減模型變回預設",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "建立 5G 專案，選一個不是 1 號的衰減模型並存檔。重新打開後確認畫面顯示同一個模型，不做修改直接運算，確認 /api/simulation 送出的 field.defaultPathLossModel[\"5g\"] 與存檔時相同。Wi-Fi 與混合網路各做一次，分別確認 wifi 與兩個欄位。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F84/F85 history preserves zero thresholds, all solver flags and the selected model through every request"
+    ]
+  },
+  {
+    "id": "F82",
+    "title": "第一次開 3D 地圖預覽時畫面較窄且模糊",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "重新開啟地圖選取視窗，選一塊接近正方形的範圍並按「預覽確認」，不調整視窗大小，確認地面比例正確、邊緣清晰。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F83",
+    "title": "重開規劃專案後變回模擬，候選點與規劃目標清空",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "建立規劃專案，放 2 個候選基站位置，佈建 1 台，覆蓋目標 90%，終端速率係數 0.75，然後存檔。重新打開後確認仍是規劃模式，直接再存一次，確認 /api/storeTask 的候選點、algorithm 與 field.ueScalingFactor 和第一次相同。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "draft history restores whole and UE settings including radio and disabled objectives",
+      "F83 incomplete planning drafts keep candidates, manual counts and scaling without inventing a coverage goal",
+      "draft history maps subfield goals to the restored observation and leaves simulation alone",
+      "F83 Wi-Fi AP candidates alone stay in simulation and asymmetric planning carriers survive the panel"
+    ]
+  },
+  {
+    "id": "F84",
+    "title": "重開專案後，RSRP 與 SINR 門檻變回預設",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "把 RSRP 門檻設為 −105、SINR 設為 0 並存檔。重新打開後確認畫面是相同數值，直接運算，確認 /api/simulation 的 field.threshold.rsrp 為 −105、sinr 為 0。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F84/F85 history preserves zero thresholds, all solver flags and the selected model through every request"
+    ]
+  },
+  {
+    "id": "F85",
+    "title": "重開專案後，最多反射次數變回 3 次",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "把反射次數設為 0 並存檔。重新打開後確認畫面是 0，直接存檔，確認 /api/storeTask 的 solverConfig 四個欄位都和原本相同。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F84/F85 history preserves zero thresholds, all solver flags and the selected model through every request"
+    ]
+  },
+  {
+    "id": "F86",
+    "title": "重開 5 GHz Wi-Fi 專案後，確認 AP 設定會變成 2.4 GHz",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "建立 5 GHz Wi-Fi 專案，AP 設通道 36、頻寬 20 MHz 並存檔。重新打開後確認場域頻段是 5 GHz，打開 AP 參數直接按「確定」再存檔，確認 apList.defaultAp[].params.band 仍是 5G、channel 仍是 36。6 GHz 與 900 MHz 也各做一次。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F86 a reopened Wi-Fi AP keeps its own band and channel even in a mixed-band project"
+    ]
+  },
+  {
+    "id": "F87",
+    "title": "確認基站參數或複製基站後，天線變成預設型號",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "基站選用自訂天線並存檔。重新打開後在基站參數直接按「確定」再存檔，確認 bsList.defaultBs[].antenna[].modelId 與 gain 不變。另用有兩支天線的基站測試複製，確認副本也有兩支相同型號的天線。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F87 confirming a custom station or copying it preserves all antenna models, gains and relative locations"
+    ]
+  },
+  {
+    "id": "F88",
+    "title": "取消切換網路種類後，衰減模型仍變回預設",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "把 5G 衰減模型改成不是 1 號的模型。把網路種類換成 Wi-Fi，在確認視窗按「取消」，再存檔，確認 field.defaultPathLossModel[\"5g\"] 仍是剛才選的模型。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ]
+  },
+  {
+    "id": "F89",
+    "title": "旋轉後的自訂分區與觀測區，運算時會多轉一次",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "建立 60 × 20 公尺的自訂分區，角度設為 30° 並送出模擬，確認後端計算的範圍和畫面上的範圍一致。觀測區也做一次。"
+      }
+    ],
+    "baseline": "E",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ],
+    "unit": [
+      "F89 3D sends final vertices for both area lists to store, simulation and planning",
+      "F89 history rotates raw 2D vertices once and leaves final or legacy 3D outlines untouched"
+    ],
+    "next": "用相同 30° 矩形分別送轉前、轉後，核對引擎內外測點及持久化。"
+  },
+  {
+    "id": "F90",
+    "title": "規劃比例有小數時，重開視窗會四捨五入",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "把行動終端延遲目標設為 94.6%，按「確定」後再打開，確認仍顯示 94.6。再按一次「確定」並存檔，確認 algorithm.evaluationFunc.ue.latency.ratio 是 0.946。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F91",
+    "title": "5G 上行與下行設定不同時，重開存檔會改成相同",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一台 n78 基站：下行 3600 MHz、50 MHz、30 kHz、時槽 60，上行 3550 MHz、20 MHz、60 kHz、時槽 40。在畫面重新打開後直接存檔，確認 tddParam 的上下行和原本相同。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F02 F91 F92 a spacing edit clears only invalid widths and keeps the saved uplink and layers",
+      "F91 defaults split 70/30 and explicit 60/40 shares survive repeated serialization"
+    ]
+  },
+  {
+    "id": "F92",
+    "title": "選單沒有的層數與保護間隔，確認後會被換掉",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一台上行 3 層的 n78 基站，在畫面重新打開並按「確定」後存檔，確認 tddParam.ul.mimo 仍是 3。另用保護間隔 0 的 Wi-Fi 6 AP 做一次，確認 guardInterval 仍是 0。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F02 F91 F92 a spacing edit clears only invalid widths and keeps the saved uplink and layers",
+      "F04 F92 moving an AP then changing noise keeps its original parameters and two antennas"
+    ]
+  },
+  {
+    "id": "F93",
+    "title": "分區沿用場域模型的設定，重開後變成指定模型",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一個 pathLossModel.id 為 -1 的分區，在畫面重新打開後直接存檔，確認仍是 -1。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F93 only a missing model uses the field fallback",
+      "F93 a zone dialog preserves inherited, explicit and temporarily unavailable models"
+    ]
+  },
+  {
+    "id": "F94",
+    "title": "梯形障礙物重開後變成矩形",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一個 shape: 3 的障礙物，在畫面重新打開後直接存檔，確認 shape 仍是 3，長、寬、高不變。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F95",
+    "title": "圓形觀測區重開後再存檔會消失",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一個 shape.id: 2、半徑 10 公尺、只有圓心的觀測區。在畫面重新打開後確認顯示為圓形，直接存檔，確認這筆資料仍在，radius 與圓心不變。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F96",
+    "title": "小於 1 公尺的熱圖網格，重開後變成 4 公尺",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存一個 map.resolution: 0.5 的專案，在畫面重新打開後確認顯示 0.5 公尺，直接存檔，確認仍是 0.5。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F97",
+    "title": "沒有指定樓層的終端，重開後會算進 1 樓",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用 API 存兩個終端，一個 floorId: 1，一個不帶 floorId。在畫面重新打開後直接存檔，確認第二個終端仍然沒有 floorId。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F98",
+    "title": "射線功率未換算就標為 dBm",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用已標明單位的 RSS 格點核對熱圖與游標提示，再儲存並重開核對一次。若回傳 −81.8 dBW，畫面選擇用 dBm 時應顯示 −51.8 dBm，0 dBW 應對應 30 dBm。另以原本就是 −61 dBm 的格點核對顯示值為 −61 dBm。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F99",
+    "title": "舊案天線增益被顯示為零",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "重開一個既有基站的天線 gain 為 2 的專案，直接開啟「天線參數」，確認「發射增益」顯示 2 dB。再用原值為 0 的舊案核對 0 dB。"
+      }
+    ],
+    "baseline": "V"
+  },
+  {
+    "id": "F100",
+    "title": "射線接收功率被標成 RSRP",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在同一份 5G 結果切換兩種引擎，分別查看訊號強度的格點提示。確認射線追蹤的提示名稱和讀值對應 radioMap.rss，路徑損耗的提示名稱和讀值對應 rsrpMap。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F101",
+    "title": "建議基站缺少無線電參數",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用一筆符合契約的 5G 規劃回應，讓建議站回傳下行 3500 MHz、100 MHz 頻寬及 30 kHz 子載波間距，核對三個值都出現在該站結果卡。若畫面分別標示上下行頻率，可再用兩者不同的結果核對。"
+      }
+    ],
+    "baseline": "V",
+    "unit": [
+      "planned radio cards read flat output before matching input and retain TDD and FDD values"
+    ]
+  },
+  {
+    "id": "F102",
+    "title": "失敗畫面仍顯示進行中",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "讓模擬啟動被拒、查進度失敗、舊案底圖載入失敗各發生一次，確認覆蓋層顯示相應的失敗提示。按「再試一次」後，確認新一輪操作才顯示進行中的標題。另以規劃失敗核對規劃分支。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F103",
+    "title": "未授權仍查詢反射面板清單",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "以未開啟 RIS 授權的帳號開啟結果頁，確認結果正常顯示，網路面板的 /api/getRis 請求筆數為 0。再用有 RIS 授權的帳號開啟含面板的運算結果，確認可載入型錄並顯示面板資料。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F104",
+    "title": "行動終端設定按鈕缺圖示",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "開啟有行動終端的場域，確認該列顯示設定圖示，按下後會開啟該終端的設定視窗。"
+      }
+    ],
+    "baseline": "S",
+    "next": "確認離線及英文介面都有齒輪圖示、可存取名稱與正確點擊行為。"
+  },
+  {
+    "id": "F105",
+    "title": "天線場型已繪出卻標示先留空",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "以已匯入場型的 3500 MHz 天線開啟場型視窗，確認圖名與繪出的 3D 場型一致，並核對 0° 與 90° 的增益與原檔相符。"
+      }
+    ],
+    "baseline": "S",
+    "next": "以真實場型核對標題及 0°、90° 的增益。"
+  },
+  {
+    "id": "F106",
+    "title": "場型列欄數不符時，提示沒有說明原因",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "以需要 2 列、3 欄場型的面板，分別匯入 3 × 3 與 2 × 4 的場型檔，確認各自指出超出的是列或欄，並顯示預期與實際數量。原本的配置仍可開啟查看。"
+      }
+    ],
+    "baseline": "S",
+    "next": "分別測 3×3、2×4 相對 2×3 的訊息，保留原配置。"
+  },
+  {
+    "id": "F107",
+    "title": "刪除時未說明項目仍被使用",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在四個視窗分別以固定的引用衝突回應重現刪除受阻，確認提示說明項目仍被使用，且清單保有該項目。若材質提示有列群組，確認名稱與回應一致。"
+      }
+    ],
+    "baseline": "S",
+    "next": "對材質、RIS 配置、天線、衰減模型分別模擬被引用，核對提示及資料保留。"
+  },
+  {
+    "id": "F108",
+    "title": "儲存失敗提示省略原因或重算指示",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "分別用 404 結果過期、500 服務內部錯誤、500 路徑損耗已存但射線追蹤未存的回應測試。確認畫面依序提示重新運算、服務內部錯誤及重試本輪儲存。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F109",
+    "title": "終端延遲門檻顯示為「≤」，契約為「小於」",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "開啟延遲門檻 12.5 ms、目標比例 87.5% 的規劃結果，確認門檻標示為小於 12.5 ms。分別以後端回傳的合格比例 87.5% 和 62.5% 檢查卡片顯示「達標」及「未達標」。"
+      }
+    ],
+    "baseline": "R"
+  },
+  {
+    "id": "F110",
+    "title": "終端速率下限與上限同列在「上限」群組",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在同一份結果查看「下行至少 17.5 Mbps」及「上行至多 9 Mbps」兩個目標，確認群組名稱可涵蓋兩種門檻或各自分組，並逐一核對方向與比較符號。用既有案例核對下行 80% 達標，上行 62.5% 低於 70% 而未達標。"
+      }
+    ],
+    "baseline": "S",
+    "next": "依方向及比較符號分組，或採中性名稱。"
+  },
+  {
+    "id": "F111",
+    "title": "地圖投影公尺用於水平尺寸與部分舊案座標",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用工研院緯度的 GIS 場域核對沿用 cartesian 的舊案，確認實距 100 m 的兩點送出後仍約相距 100 m，地圖上畫的 50 m 圓形分區送出的半徑仍約 50 m。另核對地圖上拉伸的方塊長寬與圓柱直徑符合地面尺寸，直接輸入的長寬照原值送出。用同一地點建立 GIS 新案，確認位置送出正確的經緯度、顯示的場域長寬與地面尺寸相符，且熱圖底板與底圖對齊。"
+      }
+    ],
+    "baseline": "R",
+    "browsers": [
+      "verify-gis-reopened-project-browser.cjs"
+    ]
+  },
+  {
+    "id": "F112",
+    "title": "觀測區覆蓋目標可選「≤」，運算以「≥」計算",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在觀測區選「訊號覆蓋」並輸入 80%，確認條件只提供「≥」，送出的目標比例為 0.8，結果卡也顯示「≥ 80%」。用實際覆蓋 80% 及 79% 的結果核對達標及未達標。另以原本存有「≤」的觀測區覆蓋目標核對回填方向。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F80 F112 independent DL and UL targets and a coverage floor survive the full round trip"
+    ]
+  },
+  {
+    "id": "F113",
+    "title": "網路短暫中斷後無法接續同一輪運算進度",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在輪詢期間短暫斷線，恢復後確認畫面查詢本輪的 taskId 並接續顯示進度或結果。分別模擬運算前的儲存或送出運算未收到回應，確認已知本輪 taskId 時會先查同一筆進度。分別核對後端已受理、確認未受理及無法確認三種情況，畫面應依序接續同一輪、提供重送或提示狀態尚無法確認。"
+      }
+    ],
+    "baseline": "R",
+    "unit": [
+      "F113 lost writes check the same project once and never automatically repeat a POST",
+      "F113 a missing progress record cannot confirm rejection or justify replaying a copy"
+    ],
+    "browsers": [
+      "verify-gis-planning-browser.cjs"
+    ]
+  },
+  {
+    "id": "F114",
+    "title": "3D 畫面點選基站後，「既有基站」列表未同步標示",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "在有兩台以上既有基站的場域，從 3D 畫面依序點選不同基站，確認列表的選取標示會換到對應項目。再從列表點選另一台基站，確認 3D 畫面也會切換到該台。"
+      }
+    ],
+    "baseline": "S",
+    "next": "兩個方向來回點選兩台基站，核對高亮和實際選取。"
+  },
+  {
+    "id": "F115",
+    "title": "熱圖沒有可畫的格點時，畫面沒有說明",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "用熱圖資料為空物件和所選切面的格點全為空值的結果各確認一次，畫面都應顯示「這一層沒有熱圖資料」。切換到有有效格點的切面，確認熱圖正常繪出，提示隨切面更新。"
+      }
+    ],
+    "baseline": "S",
+    "next": "分別測空物件、全空格點、改切有資料的層。"
+  },
+  {
+    "id": "F116",
+    "title": "已有結果的專案存檔後，運算結果被清除",
+    "criteria": [
+      {
+        "batch": 2,
+        "check": "開啟一個已有結果的 5G 專案，改一個設定後手動存檔，確認原本那筆的結果仍可查看，存檔寫入的是同一個專案群組下的新一筆。再改一個設定後等自動存檔，確認同樣不清除原本的結果。開啟一個還沒有結果的專案存檔，確認仍更新同一筆、不多出版本。"
+      }
+    ],
+    "baseline": "V",
+    "browsers": [
+      "verify-gis-task-workflow-browser.cjs"
+    ],
+    "unit": [
+      "F116 first edit to a saved result forks once, then manual and automatic saves stay on that version",
+      "F116 queued saves of a project with results create only one new version",
+      "F40 first run updates the draft and recomputing a saved result switches to a fresh version"
+    ]
+  }
+]

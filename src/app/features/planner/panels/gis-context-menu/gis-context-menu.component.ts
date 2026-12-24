@@ -30,6 +30,7 @@ export type GisPropertyChange =
   | { kind: 'yaw'; value: number };
 
 export interface GisContextMenuView {
+  apCandidate?: boolean;
   kind: ContextMenuKind | null;
   subtitle: string | null;
   properties: {
@@ -189,7 +190,8 @@ export class GisContextMenuComponent implements OnInit, OnDestroy {
       : '物件參數調整';
   }
 
-  items(kind: ContextMenuKind | null): readonly ContextMenuItem[] {
+  items(kind: ContextMenuKind | null, apCandidate = false): readonly ContextMenuItem[] {
+    if (apCandidate) return this.itemsByKind.candidateBs.filter((item) => item.id !== 'antennaParams');
     return kind ? this.itemsByKind[kind] : this.itemsByKind.obstacle.slice(0, 4);
   }
 

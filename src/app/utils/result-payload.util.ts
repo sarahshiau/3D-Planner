@@ -458,8 +458,8 @@ export function convertRayTracingRadioMapSectionToLegacyRaw(
   const max = Number(sec['max']);
   return {
     raw,
-    min: Number.isFinite(min) ? min : 0,
-    max: Number.isFinite(max) ? max : 1,
+    min: Number.isFinite(min) ? min : Number.NaN,
+    max: Number.isFinite(max) ? max : Number.NaN,
     title: String(sec['title'] ?? ''),
     unit: String(sec['unit'] ?? 'dB'),
   };
@@ -479,7 +479,15 @@ export function resolveRayTracingHeatmapLegacyRaw(
 
   const metric = rayTracingMetricForDistributionMode(mode);
   const section = radioMap[metric];
-  return convertRayTracingRadioMapSectionToLegacyRaw(section, sliceIndex);
+  const frame = convertRayTracingRadioMapSectionToLegacyRaw(section, sliceIndex);
+  if (!frame || metric !== 'rss' || frame.unit.trim().toLowerCase() !== 'dbw') return frame;
+  // Only the newly materialized slice is changed. The stored response stays in its original unit.
+  for (const column of frame.raw) {
+    for (let i = 0; i < column.length; i++) {
+      if (Number.isFinite(column[i])) column[i] += 30;
+    }
+  }
+  return { ...frame, min: frame.min + 30, max: frame.max + 30, unit: 'dBm' };
 }
 
 /** Per-protocol block from merged `completeCalcResult.heatmap` (v2 getHeatmap). */
@@ -715,7 +723,8 @@ function bridgeBsPerformanceList(proto: Record<string, unknown>): unknown[] | un
 
   return list.map((item, index) => {
     const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-    const bsId = row['bsId'] ?? row['id'] ?? index + 1;
+    const ap = row['apId'] != null || row['apID'] != null || analysis === proto['apPerformanceAnalysis'];
+    const bsId = row['apId'] ?? row['apID'] ?? row['bsId'] ?? row['id'] ?? index + 1;
     const dlTpt = row['dlTpt'];
     const ulTpt = row['ulTpt'];
     const avgDlTpt = row['avgDlTpt'];
@@ -725,7 +734,7 @@ function bridgeBsPerformanceList(proto: Record<string, unknown>): unknown[] | un
 
     return {
       ...row,
-      siteLabel: `基站 ${bsId}`,
+      siteLabel: (ap ? 'AP ' : '基站 ') + bsId,
       bsName: String(bsId),
       ueCount: Number(row['ueCount'] ?? 0),
       totalDl: fmt(dlTpt),

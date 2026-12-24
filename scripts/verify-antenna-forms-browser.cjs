@@ -25,20 +25,24 @@ async function check({ page, settings }, origin, viewport) {
     protocol: '5G', freqStartMHz: 4800, freqEndMHz: 4900, ports: 4, property: 'customized' }];
   const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS' };
   const writes = [];
+  let downloadedBytes;
   let releaseDownload;
   const ready = new Promise(resolve => { releaseDownload = resolve; });
   await page.route(/\/api\/getAntennaRawData\//, async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     await ready;
-    return route.fulfill({ headers, json: { fixture: 'pattern' } });
+    return route.fulfill({ headers, json: { rawData: [4800,4900].map(frequency=>({
+      portName:'P1',portGain:8.5,frequency,pattern:[[0,0,0,1,1],[10,-1.2,-2.1,1,1]]
+    })) } });
   });
   await page.route(/\/api\/(updateAntenna|uploadAntenna)\//, async route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     const form = await new Response(req.postDataBuffer(), { headers: { 'Content-Type': req.headers()['content-type'] } }).formData();
     const name = form.get('antennaName'), file = form.get('file');
+    assert.ok(file, 'add and replacement both send an Excel file');
     if (file) {
-      assert.equal(form.get('sha256sum'), sha(fs.readFileSync(workbook)));
+      assert.equal(form.get('sha256sum'), sha(req.method() === 'POST' ? fs.readFileSync(workbook) : downloadedBytes));
       assert.equal(form.get('band'), '[4800,4900]');
       assert.equal(sha(Buffer.from(await file.arrayBuffer())), form.get('sha256sum'));
     }
@@ -87,8 +91,13 @@ async function check({ page, settings }, origin, viewport) {
   assert.equal(await remote.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
   releaseDownload();
   const downloaded = await downloading;
-  assert.equal(downloaded.suggestedFilename(), 'Original.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(await downloaded.path(), 'utf8')), { fixture: 'pattern' });
+  assert.equal(downloaded.suggestedFilename(), 'Original.xlsx');
+  downloadedBytes = fs.readFileSync(await downloaded.path());
+  const book = require('xlsx').read(downloadedBytes);
+  assert.deepEqual(book.SheetNames.map(name => {
+    const sheet = book.Sheets[name];
+    return [sheet.B1.v, sheet.B2.v, sheet.B3.v, sheet.B7.v, sheet.C7.v, sheet.E7.v, sheet.F7.v];
+  }), [4800,4900].map(frequency => ['P1',frequency,8.5,10,-1.2,10,-2.1]));
   await edit.locator('input[type=file]').setInputFiles(upload);
   await edit.getByText(path.basename(workbook), { exact: true }).waitFor();
   assert.equal(await remote.count(), 0);
@@ -97,6 +106,7 @@ async function check({ page, settings }, origin, viewport) {
   await edit.waitFor({ state: 'detached' });
   await button(row('Original'), '編輯').click();
   assert.equal(await edit.getByRole('textbox').first().inputValue(), 'Original');
+  await edit.locator('input[type=file]').setInputFiles({name:'Original.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:downloadedBytes});
   await edit.getByRole('textbox').first().fill('Edited');
   await edit.getByRole('combobox').selectOption('指向');
   await button(edit, '確定').click();

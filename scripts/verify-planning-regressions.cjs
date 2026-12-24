@@ -20,6 +20,8 @@ const code = buildSync({
       export * from './src/app/builders/planning-algorithm';
       export * from './src/app/builders/planning-history';
       export * from './src/app/features/planner/field/device-settings';
+      export { AntennaSettingsModalComponent } from './src/app/components/modals/antenna-settings-modal/antenna-settings-modal.component';
+      export { ZonePathlossSettingsModalComponent } from './src/app/components/modals/zone-pathloss-settings-modal/zone-pathloss-settings-modal.component';
       export { ExistingBsSettingsModalComponent } from './src/app/components/modals/existing-bs-settings-modal/existing-bs-settings-modal.component';
       export * from './src/app/components/modals/intelligent-panel-settings-modal/intelligent-panel-settings-modal.component';
       export * from './src/app/builders/ris-serializer.builder';
@@ -1036,4 +1038,196 @@ test('F03/F42 changing FDD carriers keeps saved antenna models, IDs and gain', (
     field.snapshot.existingBs[0].restoredAntennas,
     antennas.map((a) => ({ ...a, dlFrequency: 2145, ulFrequency: 1955 })),
   );
+});
+
+test('F80 F112 independent DL and UL targets and a coverage floor survive the full round trip', () => {
+  const field = {observes:[{id:'area',meshId:37}],subfields:[{subfieldID:17,sceneObjectId:'37'}]};
+  const saved = {subfield:[{id:17,func:[
+    {type:'coverage',areaRatio:.8,compliance:'lessThan'},
+    {type:'dlThroughput',areaRatio:1,compliance:'moreThan',value:60},
+    {type:'ulThroughput',areaRatio:1,compliance:'moreThan',value:12},
+  ]}]};
+  const plan = f.restorePlanningSettings({algorithm:{evaluationFunc:saved}},field);
+  assert.deepEqual(plan.observeAreaPlans.area.map(r=>[r.goal,r.value,r.op]),[
+    ['coverage',80,'>='],['throughput',60,'>='],['ulThroughput',12,'>=']
+  ]);
+  const evaluationFunc = f.buildPlanningAlgorithm(plan,{...field,observe:field.observes}).evaluationFunc;
+  saved.subfield[0].func[0].compliance='moreThan';
+  assert.deepEqual(evaluationFunc,saved);
+  for(const actual of [.8,.79]){
+    const evaluationResult={subfield:[{id:17,coverage:{ratio:actual},throughput:{ratio:[{dlThroughput:1,ulThroughput:.4}]}}]};
+    const groups=f.buildResultPanelVm({evaluationFunc,output:{evaluationResult},observations:[],subfields:field.subfields}).groups;
+    const cards=groups.map(g=>g.cards[0]);
+    assert.deepEqual(cards.map(c=>c.status),[actual===.8?'passed':'failed','passed','failed']);
+    assert.match(cards[1].targetText,/DL >= 60 Mbps/);
+    assert.match(cards[2].targetText,/UL >= 12 Mbps/);
+  }
+});
+
+function openRadioForReview(params) {
+  const field = new f.FieldDomainStoreService();
+  const row = field.addExistingBs({ protocol:'5G', x:1, y:2, z:3, ...f.mapBsParamsToExistingBsRow(params) });
+  const dialog = create(() => new f.ExistingBsSettingsModalComponent(new f.FormBuilder(), {
+    getAntennas: () => of([{ id: 22, name: 'NR', network: '5G', property: 'default' }]),
+  }));
+  Object.assign(dialog, { visible:true, row });
+  dialog.ngOnChanges({ visible:{}, row:{} });
+  let confirmations = 0;
+  dialog.confirm.subscribe(change => { f.applyExistingBsSettings(field, change); confirmations++; });
+  return { dialog, controls:dialog.form.controls, save() {
+    const count = confirmations;
+    dialog.onConfirm();
+    if (count === confirmations) return null;
+    const item = f.buildStoreTaskDefaultBsItemFromRow(field.snapshot.existingBs[0],0);
+    return f.buildStoreTaskV2Payload({bsList:{defaultBs:[item]}}).bsList.defaultBs[0];
+  }};
+}
+
+test('F02 F91 F92 a spacing edit clears only invalid widths and keeps the saved uplink and layers', () => {
+  for (const bandwidth of [100,50]) {
+    const {dialog,controls,save} = openRadioForReview({band:'n78',duplex:{isTdd:true,isFdd:false,tddParam:{
+      dl:{frequency:3600,bandwidth,scs:30,frameRatio:60,mimo:2},
+      ul:{frequency:3500,bandwidth:20,scs:15,frameRatio:40,mimo:3},
+    }}});
+    controls.subcarrierSpacing.setValue(15);
+    assert.equal(controls.bandwidth.value,bandwidth === 100 ? null : 50);
+    if(bandwidth===100) {
+      assert.match(dialog.carrierError,/頻寬/);
+      assert.equal(save(),null);
+      controls.bandwidth.setValue(50);
+    }
+    assert.ok(dialog.layerOptions.some(o=>o.value===3));
+    const {dl,ul}=save().params.duplex.tddParam;
+    assert.deepEqual([dl.frequency,dl.bandwidth,dl.scs,dl.frameRatio],[3600,50,15,60]);
+    assert.deepEqual([ul.frequency,ul.bandwidth,ul.scs,ul.frameRatio,ul.mimo],[3500,20,15,40,3]);
+    controls.subcarrierSpacing.setValue(60);
+    controls.bandwidth.setValue(40);
+    assert.deepEqual(save().params.duplex.tddParam.ul,ul);
+  }
+});
+
+test('F03 FDD validates and persists the same rounded MHz values in both directions', () => {
+  const {dialog,controls,save}=openRadioForReview({band:'n1',duplex:{isFdd:true,isTdd:false,fddParam:{
+    dl:{frequency:2140,scs:15,bandwidth:5}, ul:{frequency:1950,scs:30,bandwidth:10},
+  }}});
+  controls.centerFrequency.setValue(2110.1236);
+  controls.ulFrequency.setValue(1980.001);
+  assert.match(dialog.carrierError,/上行.*1920.*1980/);
+  assert.equal(save(),null);
+  controls.ulFrequency.setValue(1980.0004);
+  assert.equal(dialog.carrierError,'');
+  const station=save();
+  const next=openRadioForReview(station.params).save().params.duplex.fddParam;
+  assert.deepEqual([next.dl.frequency,next.dl.scs,next.dl.bandwidth],[2110.124,15,5]);
+  assert.deepEqual([next.ul.frequency,next.ul.scs,next.ul.bandwidth],[1980,30,10]);
+});
+
+test('F04 F92 moving an AP then changing noise keeps its original parameters and two antennas', () => {
+  const field=new f.FieldDomainStoreService();
+  const params={band:'5G',channel:'36',wifiProtocol:'Wi-Fi 6',bandwidth:20,guardInterval:0,noiseFigure:3,wifiMimo:2};
+  const antenna=[3,8].map((id,i)=>({id,modelId:id+10,position:{coordinate:[i+4,2,3]},angle:{thetaDeg:4,phiDeg:8,fixed:true},gain:1}));
+  const ap={id:7,params,position:[4,2,3],floorId:2,antenna};
+  const row=field.addExistingBs({protocol:'Wi-Fi',x:4,y:2,z:3,restoredAp:ap,restoredAntennas:antenna,...f.mapApParamsToExistingBsRow(params,ap)},7);
+  field.updateExistingBs(row.id,{x:5});
+  const saved=()=>f.buildStoreTaskDefaultApItemFromRow(field.snapshot.existingBs[0],0);
+  assert.deepEqual(saved().params,params);
+  assert.equal(saved().floorId,2);
+  assert.deepEqual(saved().position,[5,2,3]);
+  const current=field.snapshot.existingBs[0];
+  f.applyExistingBsSettings(field,{...f.readExistingBsSettingsFromRow(current),noiseFigure:4});
+  assert.deepEqual(saved().params,{...params,noiseFigure:4});
+  assert.deepEqual(saved().antenna,antenna.map((a,i)=>({...a,position:{coordinate:[i+5,2,3]}})));
+  assert.deepEqual(ap.antenna[0].position.coordinate,[4,2,3]);
+});
+
+test('F42 assigning the first antenna to an empty station and replacing only the second model round trips', () => {
+  const field=new f.FieldDomainStoreService();
+  const row=field.addExistingBs({protocol:'5G',x:1,y:2,z:3,...f.mapBsParamsToExistingBsRow({band:'n78'}),restoredAntennas:[]});
+  f.applyExistingBsSettings(field,{...f.readExistingBsSettingsFromRow(row),antennaId:77});
+  const read=()=>{const bs=f.buildStoreTaskDefaultBsItemFromRow(field.snapshot.existingBs[0],0);return f.buildStoreTaskV2Payload({bsList:{defaultBs:[bs]}}).bsList.defaultBs[0].antenna;};
+  const first=read();
+  assert.deepEqual(first.map(a=>[a.id,a.modelId]),[[1,77]]);
+  const editor=new f.SceneAntennaSettings(field);
+  const change={rowId:row.id,installation:'ceiling',theta:5,phi:40,gain:7,angleMode:'custom'};
+  editor.apply({...change,modelId:88},2);
+  editor.apply({...change,modelId:99},2);
+  const saved=read();
+  assert.deepEqual(saved[0],first[0]);
+  assert.deepEqual(saved.map(a=>[a.id,a.modelId]),[[1,77],[2,99]]);
+  const reopened=editor.read({...row,restoredAntennas:saved},2).row;
+  assert.deepEqual([reopened.modelId,reopened.antennaGain,reopened.antennaTheta,reopened.antennaPhi,reopened.installation],[99,7,5,40,'Ceiling']);
+  editor.apply({...change,modelId:55},1);
+  assert.equal(field.snapshot.existingBs[0].antennaId,55);
+  assert.deepEqual(read().map(a=>a.modelId),[55,99]);
+});
+
+test('F83 Wi-Fi AP candidates alone stay in simulation and asymmetric planning carriers survive the panel', () => {
+  assert.equal(f.restorePlanningSettings({}, {candidateBs:[{pool:'ap'}]}),null);
+  const scene={candidateBs:[{pool:'bs'},{pool:'bs'}],observes:[{id:'area'}],subfields:[{id:'area',subfieldID:1}]};
+  const input={field:{ueScalingFactor:0.75},algorithm:{
+    bs:{plannedCount:1,setting:{duplex:{isTdd:true,isFdd:false,tddParam:{
+      dl:{frequency:3700,scs:30,bandwidth:100,frameRatio:60},ul:{frequency:3550,scs:60,bandwidth:40,frameRatio:40},
+    }}}},evaluationFunc:{subfield:[{id:1,func:[{type:'ulThroughput',value:12},{type:'dlThroughput',value:30}]}]},
+  }};
+  const restored=f.restorePlanningSettings(input,scene);
+  const panel=create(()=>new f.EditTaskPanelComponent({}, {}, new f.FieldDomainStoreService(), {onDestroy(){}}));
+  panel.initialPlanningSnapshot=restored;
+  panel.ngOnChanges({initialPlanningSnapshot:{}});
+  const snapshot=panel.getPlanningPayloadSnapshot();
+  const a=f.buildPlanningAlgorithm(snapshot,{...scene,observe:scene.observes});
+  assert.equal(snapshot.tddConfig.spreadFactor,0.75);
+  assert.equal(a.bs.plannedCount,1);
+  const {dl,ul}=a.bs.setting.duplex.tddParam;
+  assert.deepEqual([dl.frequency,dl.scs,dl.bandwidth,dl.frameRatio],[3700,30,100,60]);
+  assert.deepEqual([ul.frequency,ul.scs,ul.bandwidth,ul.frameRatio],[3550,60,40,40]);
+  assert.deepEqual(a.evaluationFunc.subfield[0].func.map(t=>[t.type,t.value]),[['ulThroughput',12],['dlThroughput',30]]);
+});
+
+test('F42 antenna dialogs identify the device, antenna and operation in both locales', () => {
+  for (const language of ['zh','en']) {
+    const messages = require('../src/assets/i18n/'+language+'.json');
+    const injector = f.Injector.create({providers:[{provide:f.TranslationService,useValue:{
+      instant(key,params={}) {
+        const template=messages[key] ?? key;
+        if (Object.keys(params).length) assert.ok(messages[key], 'missing title translation '+key);
+        return template.replace(/\{\{(\w+)\}\}/g,(_,k)=>params[k]);
+      }
+    }}]});
+    for (const [protocol,objectName,zh,en] of [
+      ['5G','bs','基站','Base station'],['Wi-Fi','ap','AP','AP'],['5G','das_antenna','基站','Base station']
+    ]) {
+      for (const addingAntenna of [false,true]) {
+        const modal=f.runInInjectionContext(injector,()=>new f.AntennaSettingsModalComponent(new f.FormBuilder(),{getAntennas:()=>of([])}));
+        Object.assign(modal,{row:{protocol,objectName,seq:7,addingAntenna},selectedNumber:3});
+        const title=modal.title;
+        assert.ok(title.includes((language==='zh'?zh:en)+' 7'),title);
+        assert.ok(title.includes((language==='zh'?'天線':'antenna')+' 3') || title.includes('Antenna 3'),title);
+        assert.equal(title.includes('DAS'),objectName==='das_antenna');
+        assert.ok(title.includes(language==='zh'?(addingAntenna?'新增':'編輯'):(addingAntenna?'Add':'Edit')));
+      }
+    }
+  }
+});
+
+test('F93 a zone dialog preserves inherited, explicit and temporarily unavailable models', () => {
+  const modal=new f.ZonePathlossSettingsModalComponent({getPathLossModels:()=>of([{id:27,name:'Field'},{id:17,name:'Hall'}])});
+  modal.visible=true;
+  modal.defaultPathLossModelId=27;
+  modal.rows=[-1,17,99].map((pathLossModelId,i)=>({pathLossModelId,id:'z'+i}));
+  modal.ngOnChanges({visible:{}});
+  assert.equal(modal.formRows[0].model.name,'沿用場域模型');
+  let result;
+  modal.confirm.subscribe(p=>result=p);
+  modal.onConfirm();
+  assert.deepEqual(result.map(r=>r.pathLossModelId),[-1,17,99]);
+});
+
+test('F91 defaults split 70/30 and explicit 60/40 shares survive repeated serialization', () => {
+  for (const [dlRatio,ulRatio,expected] of [[70,70,30],[70,30,30],[60,40,40],[55,45,45]]) {
+    const p=f.normalizeStoreTaskBsParams({band:'n78',duplex:{isTdd:true,isFdd:false,tddParam:{
+      dl:{frameRatio:dlRatio,frequency:3500,bandwidth:50,scs:30}, ul:{frameRatio:ulRatio,frequency:3550,bandwidth:40,scs:60}
+    }}});
+    const {dl,ul}=f.normalizeStoreTaskBsParams(p).duplex.tddParam;
+    assert.deepEqual([dl.frameRatio,ul.frameRatio],[dlRatio,expected]);
+  }
 });

@@ -2,7 +2,7 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
 import type { AntennaEditConfirmPayload, AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
 import { AntennaService } from '../../../services/antenna.service';
-import { finalize } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 
 export interface AntennaEditDraft {
   name: string;
@@ -55,6 +55,7 @@ export class AntennaEditModalComponent {
   }
 
   downloadingRemoteXlsx = false;
+  downloadError = '';
 
   // 表單 draft
   draft: AntennaEditDraft = {
@@ -172,7 +173,7 @@ export class AntennaEditModalComponent {
       }
 
   // ===== [WP2][RemoteXlsxClick] =====
-  onDownloadRemoteXlsx(): void {
+  async onDownloadRemoteXlsx(): Promise<void> {
     if (this.downloadingRemoteXlsx) return;
 
     const antennaId = this.antenna?.id ?? 0;
@@ -182,30 +183,36 @@ export class AntennaEditModalComponent {
     }
 
     this.downloadingRemoteXlsx = true;
-
-    this.antennaService
-      .getAntennaRawData(antennaId)
-      .pipe(finalize(() => (this.downloadingRemoteXlsx = false)))
-      .subscribe({
-        next: (data) => {
-          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-
-          const base = (this.draft?.name || this.antenna?.name || 'antenna').trim();
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${base}.json`;
-          a.rel = 'noopener';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          URL.revokeObjectURL(url);
-
-                  },
-        error: (err) => {
-          console.error('[AntennaEditModal][WP2] rawData download failed', err);
-        },
-      });
+    this.downloadError = '';
+    try {
+      const [data, { antennaPatternWorkbook }] = await Promise.all([
+        firstValueFrom(this.antennaService.getAntennaRawData(antennaId)),
+        import('../../../utils/antenna-pattern-export'),
+      ]);
+      let blob: Blob;
+      try {
+        blob = antennaPatternWorkbook(data);
+      } catch {
+        this.downloadError = '場型資料不完整，無法產生 Excel。';
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = this.remoteXlsxName;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      this.downloadError = '天線場型下載失敗，請稍後再試。';
+    } finally {
+      this.downloadingRemoteXlsx = false;
+    }
   }
 
   private parseFreqRange(freqMHz: string): [string, string] {

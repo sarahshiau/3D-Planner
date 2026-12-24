@@ -198,9 +198,14 @@ export class AntennaService {
   }
 
   private countPorts(dto: AntennaApiDto): number {
-    return (dto.availableFrequencies ?? []).reduce((total, availableFrequency) => {
-      return total + (Array.isArray(availableFrequency.ports) ? availableFrequency.ports.length : 0);
-    }, 0);
+    const ports = new Set<string>();
+    for (const frequency of dto.availableFrequencies ?? []) {
+      for (const [index, port] of (frequency.ports ?? []).entries()) {
+        const name = port.portName?.trim();
+        ports.add(name ? 'name:' + name : 'id:' + (port.portId ?? index));
+      }
+    }
+    return ports.size;
   }
 
   // ===== [AP][WP-A1][API] getAntennaRawData =====
@@ -325,12 +330,7 @@ export class AntennaService {
       };
     }
 
-    console.error('[AntennaService] upload failed', {
-      status: err?.status,
-      statusCode: code,
-      msg,
-      error: err?.error,
-    });
+    console.error('[AntennaService] upload failed', { status: Number(err?.status) });
 
     return { kind: 'unknown', code: code || undefined, messageKey: 'antenna.add.failed' };
   }

@@ -304,7 +304,7 @@ export async function captureGisProjectTaskSnapshot(
 export function parseGisHeatmapGrid(raw: string): number {
   const match = String(raw ?? '')
     .trim()
-    .match(/^(\d+)x(\d+)$/);
+    .match(/^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/i);
   return match ? Number(match[1]) : 1;
 }
 
@@ -358,6 +358,7 @@ export function buildGisProjectTaskSnapshot({
 
   const ueListNormalized = (ueSource as any[]).map((ue: any) => ({
     id: ue.entityId ?? ue.seq,
+    floorId: ue.floorId,
     x: safeNumberOr(ue?.x ?? ue?.position?.x, 0),
     y: safeNumberOr(ue?.y ?? ue?.position?.y, 0),
     z: safeNumberOr(ue?.z ?? ue?.position?.z, 1.5),

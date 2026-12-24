@@ -97,7 +97,7 @@ test('planning goals check the selected scope and metric, including zero and an 
     [
       ['覆蓋率 >= 95%', 'failed', '0%'],
       ['終端數量 95% DL >= 5 Mbps', 'failed', '20%'],
-      ['終端數量 95% <= 5 ms', 'passed', '95%'],
+      ['終端數量 95% < 5 ms', 'passed', '95%'],
     ],
   );
   assert.deepEqual(

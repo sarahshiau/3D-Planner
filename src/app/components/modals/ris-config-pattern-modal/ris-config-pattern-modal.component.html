@@ -4,7 +4,7 @@
       <div class="modal-title">{{ 'ui.risPattern' | translate: { name: configName } }}</div>
 
       <div class="header-actions">
-        <button class="view-btn" type="button" (click)="onExport()">{{ '匯出' | translate }}</button>
+        <button class="view-btn" type="button" (click)="onExport()" [disabled]="isLoading || !!errorMsg || !rawData">{{ '匯出' | translate }}</button>
         <button class="close-btn" type="button" (click)="onClose()" aria-label="close">✕</button>
       </div>
     </div>

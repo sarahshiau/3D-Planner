@@ -80,6 +80,8 @@ function restoreAreas(saved: Algorithm['evaluationFunc']['subfield'], scene: Sce
     ['signalQuality', 'quality'],
     ['signalStrength', 'strength'],
     ['dlThroughput', 'throughput'],
+    ['ulThroughput', 'ulThroughput'],
+    ['throughput', 'throughput'],
   ]);
   for (const entry of saved ?? []) {
     const region = scene.subfields?.find((row) => row.subfieldID === Number(entry.id));
@@ -95,7 +97,7 @@ function restoreAreas(saved: Algorithm['evaluationFunc']['subfield'], scene: Sce
       const value = goal === 'coverage' ? Number((item.areaRatio * 100).toFixed(10)) : item.value;
       return !goal || value == null || !Number.isFinite(value)
         ? []
-        : [{ goal, op: item.compliance === 'lessThan' ? '<=' : '>=', value }];
+        : [{ goal, op: goal !== 'coverage' && item.compliance === 'lessThan' ? '<=' : '>=', value }];
     });
   }
   return plans;
@@ -141,6 +143,15 @@ function restoreRadio(input: SavedInput, algorithm: Partial<Algorithm>) {
       tdd.centerFreqMHz = dl?.frequency ?? tdd.centerFreqMHz;
       tdd.scsKHz = dl?.scs ?? tdd.scsKHz;
       tdd.bandwidthMHz = dl?.bandwidth ?? tdd.bandwidthMHz;
+      const uplink = {
+        ulCenterFreqMHz: ul?.frequency ?? tdd.centerFreqMHz,
+        ulScsKHz: ul?.scs ?? tdd.scsKHz,
+        ulBandwidthMHz: ul?.bandwidth ?? tdd.bandwidthMHz,
+      };
+      if (uplink.ulCenterFreqMHz !== tdd.centerFreqMHz ||
+          uplink.ulScsKHz !== tdd.scsKHz || uplink.ulBandwidthMHz !== tdd.bandwidthMHz) {
+        tdd.uplink = uplink;
+      }
       if (dl?.frameRatio === 60) tdd.ulDlRatio = 'D:U=6:4';
     }
   }
@@ -155,12 +166,12 @@ export function restorePlanningSettings(
   if (!input) return null;
   const algorithm = input.algorithm ?? {};
   const { field, ue, subfield } = algorithm.evaluationFunc ?? {};
-  const hasGoal = field || ue || Array.isArray(subfield);
+  const hasGoal = field || ue || (Array.isArray(subfield) && subfield.length > 0);
   // Simulation drafts also have algorithm.enabled and zero station counts.
   // Incomplete planning drafts can already contain placements before a goal is set.
   if (
     !hasGoal &&
-    !scene.candidateBs?.length &&
+    !scene.candidateBs?.some(row => row.pool !== 'ap') &&
     !scene.candidateRis?.length &&
     !algorithm.bs?.plannedCount &&
     !algorithm.ris?.plannedCount &&

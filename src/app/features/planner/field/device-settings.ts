@@ -17,6 +17,7 @@ const installationNames = { custom: 'Customized', ceiling: 'Ceiling', wall: 'Han
 
 export interface AntennaSettingsConfirmPayload {
   antennaNo?: number;
+  modelId?: number;
   rowId: string;
   installation: Installation;
   theta: number;
@@ -44,7 +45,23 @@ export function applyExistingBsSettings(
   change: ExistingBsSettingsConfirmPayload,
 ): void {
   const row = field.snapshot.existingBs.find((item) => item.id === change.rowId) ?? null;
-  field.updateExistingBs(change.rowId, buildExistingBsSettingsPatch(change, row));
+  const patch = buildExistingBsSettingsPatch(change, row);
+  if (
+    row &&
+    change.antennaId != null &&
+    change.antennaId > 0 &&
+    (row.restoredAntennas?.length === 0 ||
+      (Array.isArray(row.restoredAp?.['antenna']) && !row.restoredAp['antenna'].length))
+  ) {
+    patch.restoredAntennas = [
+      {
+        ...buildStoreTaskAntennaInBsFromRow({ ...row, ...patch }),
+        id: 1,
+        modelId: change.antennaId,
+      },
+    ];
+  }
+  field.updateExistingBs(change.rowId, patch);
 }
 
 // In legacy rows id was the catalog model. Public payloads carry a separate
@@ -66,6 +83,7 @@ export function antennaChoices(row: ExistingBsFieldRow) {
     const position = entry['position'] as Record<string, unknown> | undefined;
     return {
       number: Number(entry['id']),
+      modelId: Number(entry['modelId']),
       installation: String(entry['installation'] ?? position?.['installation'] ?? 'Customized'),
       antennaGain: Number(entry['gain'] ?? 0),
       antennaTheta: Number(angle?.['thetaDeg'] ?? angle?.['theta'] ?? 0),
@@ -94,7 +112,7 @@ export function applyFieldAntennaSettings(
   const antenna = {
     ...(index >= 0 ? items[index] : buildStoreTaskAntennaInBsFromRow(row)),
     id,
-    modelId: (items[index] ?? items[0]).modelId,
+    modelId: change.modelId ?? (items[index] ?? items[0]).modelId,
     installation,
     angle,
     gain,
@@ -105,6 +123,7 @@ export function applyFieldAntennaSettings(
     restoredAntennas: items,
     ...(row.restoredAp && { restoredAp: { ...row.restoredAp, antenna: items } }),
     ...(index === 0 && {
+      antennaId: antenna.modelId,
       placementConfig: { installation, angle },
       antennaRuntime: {
         selectedFrequency: null,

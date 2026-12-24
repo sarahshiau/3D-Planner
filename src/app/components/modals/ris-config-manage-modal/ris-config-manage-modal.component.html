@@ -12,7 +12,7 @@
 
     <div class="table-wrap">
       <div class="error-message" *ngIf="errorMsg">
-        {{ errorMsg | translate }}
+        {{ errorMsg | translate }} <button type="button" (click)="refreshProfiles()">{{ '再試一次' | translate }}</button>
       </div>
 
       <!-- <div class="table-loading-overlay" *ngIf="isLoading">
@@ -37,7 +37,7 @@
         </thead>
 
         <tbody>
-          <tr *ngIf="!isLoading && currentRows.length === 0">
+          <tr *ngIf="!isLoading && !errorMsg && currentRows.length === 0">
             <td class="table-empty" [attr.colspan]="isCustom ? 8 : 7">{{ '無任何資料' | translate }}</td>
           </tr>
 

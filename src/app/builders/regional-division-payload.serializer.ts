@@ -132,7 +132,7 @@ export function serializeGisRegionalDivisions(
       ...createDefaultRegionalDivisionRow({
         ...buildGisZoneRegionGeometry(zone),
         color: 'color' in zone && typeof zone.color === 'string' ? zone.color : GIS_ZONE_COLOR,
-        pathLossModelId: Number.isFinite(modelId) && modelId > 0 ? modelId : null,
+        pathLossModelId: Number.isFinite(modelId) && (modelId > 0 || modelId === -1) ? modelId : null,
       }),
     });
   }

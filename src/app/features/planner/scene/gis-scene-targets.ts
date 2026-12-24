@@ -510,6 +510,9 @@ export class GisSceneTargets {
       if (typeof rowId === 'string' && new RegExp(`^${shape}_\\d{3}$`).test(rowId)) return rowId;
       if (seq != null) return formatFieldObjectId(shape, seq);
     }
+    if (row?.category === 'candidateBs' && row.pool === 'ap') {
+      return 'AP ' + (row.candidateId ?? row.seq);
+    }
     if (typeof rowId === 'string' && rowId) return rowId;
     if (
       kind === 'obstacle' &&

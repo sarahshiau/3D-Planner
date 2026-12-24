@@ -208,7 +208,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
               label: row.risName,
               frequency: row.frequency ?? [],
               manufacturer: row.manufacturer ?? row.vendor ?? '',
-              material: row.material ?? '',
+              material: row.materialName?.trim() || row.material || '',
               elementNumber: row.elementNumber ?? [],
               risEnergy: row.risEnergy ?? null,
               risCost: row.risCost ?? null,
@@ -235,7 +235,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
           }
         },
         error: (err) => {
-          console.error('[IntelligentPanelSettingsModal] failed to load RIS options', err);
+          console.error('[IntelligentPanelSettingsModal] failed to load RIS options');
           this.loadingRisOptions = false;
         },
       });
@@ -288,7 +288,7 @@ export class IntelligentPanelSettingsModalComponent implements OnChanges {
         },
         error: (err) => {
           if (request !== this.profileRequest) return;
-          console.error('[IntelligentPanelSettingsModal] failed to load RIS profiles', err);
+          console.error('[IntelligentPanelSettingsModal] failed to load RIS profiles');
           this.loadingProfileOptions = false;
           this.profileOptions = [];
           this.clearProfileSelection();

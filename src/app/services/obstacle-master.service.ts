@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, map, tap } from 'rxjs';
+import { Observable, of, map, tap, filter } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { environment } from 'src/environments/environment';
@@ -24,17 +24,32 @@ export class ObstacleMasterService {
   constructor(
     private readonly http: HttpClient,
     private readonly authService: AuthService
-  ) {}
+  ) {
+    this.authService.state$.subscribe(() => this.syncSession());
+  }
+
+  private cacheSession = '';
+
+  private syncSession(): string {
+    const current = this.authService.getSessionInfo();
+    if (current !== this.cacheSession) {
+      this.clearCache();
+      this.cacheSession = current;
+    }
+    return current;
+  }
 
   public getObstacles(forceRefresh = false): Observable<ObstacleOption[]> {
+    const sessionToken = this.syncSession();
+    if (!sessionToken) return of([]);
     if (!forceRefresh && this.cache) {
       return of(this.cache);
     }
 
-    const sessionToken = this.authService.getSessionInfo();
     const url = `${environment.apiUrl}/api/getObstacle/${sessionToken}`;
 
     return this.http.get<any>(url).pipe(
+      filter(() => sessionToken === this.syncSession()),
       map((resp) => this.normalizeObstacleResponse(resp)),
       tap((list) => {
         this.cache = list;
@@ -50,11 +65,13 @@ export class ObstacleMasterService {
   }
 
   public getObstacleById(id: number | null | undefined): ObstacleOption | null {
+    this.syncSession();
     if (id == null) return null;
     return this.mapById.get(Number(id)) ?? null;
   }
 
   public getObstacleByName(name: string | null | undefined): ObstacleOption | null {
+    this.syncSession();
     const key = String(name ?? '').trim();
     if (!key) return null;
     return this.mapByName.get(key) ?? null;

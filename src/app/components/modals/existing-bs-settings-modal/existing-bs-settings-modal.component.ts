@@ -20,6 +20,7 @@ import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.he
 import { AntennaService } from 'src/app/services/antenna.service';
 import {
   antennaModeToProperty,
+  carrierMHz,
   ensureOptionValue,
   getNrBandFormOptions,
   nrFrequencyRange,
@@ -68,13 +69,13 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
   get carrierError(): string {
     if (this.isWifiMode) return '';
     const raw = this.form.getRawValue();
-    for (const up of this.isFdd ? [false, true] : [false]) {
+    for (const up of [false, true]) {
       const [min, max] = up ? this.ulRange : this.dlRange;
-      const frequency = Number(up ? raw.ulFrequency : raw.centerFrequency);
-      const label = this.isFdd ? (up ? '上行' : '下行') : '';
+      const frequency = carrierMHz(up ? raw.ulFrequency : raw.centerFrequency);
+      const label = up ? '上行' : '下行';
       if (!(frequency >= min && frequency <= max)) return this.activeBand + ' ' + label + '中心頻率須介於 ' + min + '–' + max + ' MHz';
       const options = up ? this.ulBandwidthOptions : this.filteredBandwidthOptions;
-      if (!options.some(o => o.value === Number(up ? raw.ulBandwidth : raw.bandwidth))) return label + '請選擇有效的子載波間距與頻寬';
+      if (!options.some(o => o.value === Number(up ? raw.ulBandwidth : raw.bandwidth))) return this.language.instant(up ? '請重新選擇上行頻寬' : '請重新選擇下行頻寬');
     }
     return '';
   }
@@ -245,12 +246,10 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       payload.guardInterval = Number(raw.guardInterval);
       payload.wifiModulation = raw.wifiModulation;
     } else {
-      if (this.isFdd) {
-        payload.ulFrequency = Number(raw.ulFrequency);
-        payload.ulSubcarrierSpacing = Number(raw.ulSubcarrierSpacing);
-        payload.ulBandwidth = Number(raw.ulBandwidth);
-      }
-      payload.centerFrequency = Number(raw.centerFrequency);
+      payload.ulFrequency = carrierMHz(raw.ulFrequency);
+      payload.ulSubcarrierSpacing = Number(raw.ulSubcarrierSpacing);
+      payload.ulBandwidth = Number(raw.ulBandwidth);
+      payload.centerFrequency = carrierMHz(raw.centerFrequency);
       payload.subcarrierSpacing = Number(raw.subcarrierSpacing);
       payload.bandwidth = Number(raw.bandwidth);
       payload.ulLayers = Number(raw.ulLayers);
@@ -288,7 +287,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
           this.applySelectedAntenna(idAfter != null ? Number(idAfter) : null);
         },
         error: (err) => {
-          console.error('[ExistingBsSettings] failed to load antenna options', err);
+          console.error('[ExistingBsSettings] failed to load antenna options');
           this.loadingAntennaOptions = false;
         },
       });
@@ -354,40 +353,31 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     this.ulBandwidthOptions = getNrBandFormOptions(this.activeBand, Number(this.form.get('ulSubcarrierSpacing')?.value)).bandwidths;
     this.subcarrierSpacingOptions = nrOpts.subcarrierSpacings;
     this.filteredBandwidthOptions = nrOpts.bandwidths;
-    this.layerOptions = nrOpts.layers;
+    const { ulLayers, dlLayers } = this.form.getRawValue();
+    // Include a saved value such as 3 even when the usual choices are powers of two.
+    this.layerOptions = this.withSavedOptions(nrOpts.layers, ulLayers, dlLayers);
     this.modulationOptions = nrOpts.modulations;
 
     if (clampCurrentValues) {
-      this.form.patchValue(
-        {
-          ulBandwidth: ensureOptionValue(Number(this.form.get('ulBandwidth')?.value), this.ulBandwidthOptions),
-          subcarrierSpacing: ensureOptionValue(
-            Number(this.form.get('subcarrierSpacing')?.value),
-            this.subcarrierSpacingOptions
-          ),
-          bandwidth: ensureOptionValue(
-            Number(this.form.get('bandwidth')?.value),
-            this.filteredBandwidthOptions
-          ),
-          ulLayers: ensureOptionValue(
-            Number(this.form.get('ulLayers')?.value),
-            this.layerOptions
-          ),
-          dlLayers: ensureOptionValue(
-            Number(this.form.get('dlLayers')?.value),
-            this.layerOptions
-          ),
-          ulModulation: ensureOptionValue(
-            this.form.get('ulModulation')?.value,
-            this.modulationOptions
-          ),
-          dlModulation: ensureOptionValue(
-            this.form.get('dlModulation')?.value,
-            this.modulationOptions
-          ),
-        },
-        { emitEvent: false }
-      );
+      this.clearInvalidWidth('bandwidth', this.filteredBandwidthOptions);
+      this.clearInvalidWidth('ulBandwidth', this.ulBandwidthOptions);
+    }
+  }
+
+  private withSavedOptions(options: SelectOptionNumber[], ...saved: number[]): SelectOptionNumber[] {
+    const result = [...options];
+    for (const value of saved) {
+      if (Number.isInteger(value) && value >= 0 && !result.some(opt => opt.value === value)) {
+        result.push({ value, label: String(value) });
+      }
+    }
+    return result;
+  }
+
+  private clearInvalidWidth(key: string, options: SelectOptionNumber[]): void {
+    const control = this.form.get(key)!;
+    if (!options.some(option => option.value === control.value)) {
+      control.setValue(null, { emitEvent: false });
     }
   }
 
@@ -398,7 +388,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
     this.wifiBandwidthOptions = options.bandwidths;
     this.wifiChannelOptions = options.channels;
     this.wifiMimoOptions = options.spatialStreams;
-    this.guardIntervalOptions = options.guardIntervals;
+    this.guardIntervalOptions = this.withSavedOptions(options.guardIntervals, raw.guardInterval);
     this.wifiModulationOptions = options.modulations;
 
     // Never pick another channel on the user's behalf when the old one disappears.
@@ -407,7 +397,7 @@ export class ExistingBsSettingsModalComponent implements OnChanges {
       wifiBandwidth: ensureOptionValue(Number(raw.wifiBandwidth), options.bandwidths),
       wifiChannel: this.needsWifiChannel ? '' : raw.wifiChannel,
       wifiMimo: ensureOptionValue(Number(raw.wifiMimo), options.spatialStreams),
-      guardInterval: ensureOptionValue(Number(raw.guardInterval), options.guardIntervals),
+      guardInterval: ensureOptionValue(Number(raw.guardInterval), this.guardIntervalOptions),
       wifiModulation: ensureOptionValue(raw.wifiModulation, options.modulations),
     }, { emitEvent: false });
   }

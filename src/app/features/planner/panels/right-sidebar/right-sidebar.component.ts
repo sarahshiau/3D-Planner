@@ -459,9 +459,9 @@ export class RightSidebarComponent implements OnInit, OnChanges {
 
   readonly bsObjectEmptyText = computed<string>(() => {
     if (this.objectSourceMode() === 'planned') {
-      return '目前沒有建議規劃基站';
+      return this.resultProtocolSignal() === 'Wi-Fi' ? '目前沒有建議 AP' : '目前沒有建議規劃基站';
     }
-    if (this.data.isSimulationModeEffective() && this.resultProtocolSignal() === 'Wi-Fi') {
+    if (this.resultProtocolSignal() === 'Wi-Fi') {
       return '目前沒有 AP 資料';
     }
     return '目前沒有既有基站資料';

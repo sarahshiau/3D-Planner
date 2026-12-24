@@ -19,6 +19,8 @@
   "檔案偵測：埠數={{ports}}，頻段={{low}}~{{high}}": "檔案偵測：埠數={{ports}}，頻段={{low}}~{{high}}",
   "確定要刪除天線「{{name}}」？": "確定要刪除天線「{{name}}」？",
   "可安裝無線基站位置【No.{{id}}】天線參數設定": "可安裝無線基站位置【No.{{id}}】天線參數設定",
+  "為{{device}} {{station}} 新增{{antenna}} {{number}}": "為{{device}} {{station}} 新增{{antenna}} {{number}}",
+  "編輯{{device}} {{station}} 的{{antenna}} {{number}}": "編輯{{device}} {{station}} 的{{antenna}} {{number}}",
   "天線【No.{{station}}.{{antenna}}】參數設定": "天線【No.{{station}}.{{antenna}}】參數設定",
   "AP 【No.{{id}}】 參數設定": "AP 【No.{{id}}】 參數設定",
   "基站【No.{{id}}】 參數設定": "基站【No.{{id}}】 參數設定",

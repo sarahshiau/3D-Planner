@@ -65,6 +65,7 @@ function evaluation(settings: PlanningSettings, field: BuilderBasicFieldInput) {
       quality: 'signalQuality',
       strength: 'signalStrength',
       throughput: 'dlThroughput',
+      ulThroughput: 'ulThroughput',
     };
     const subfield = Object.entries(settings.observeAreaPlans).flatMap(([key, goals]) => {
       const observe = field.observe.find((row) => row.id === key);
@@ -79,7 +80,7 @@ function evaluation(settings: PlanningSettings, field: BuilderBasicFieldInput) {
           func: goals.map(({ goal, op, value }) => ({
             type: types[goal],
             areaRatio: goal === 'coverage' ? value / 100 : 1,
-            compliance: compliance(op),
+            compliance: compliance(goal === 'coverage' ? '>=' : op),
             ...(goal !== 'coverage' && { value }),
           })),
         },
@@ -95,14 +96,15 @@ export function buildPlanningAlgorithm(settings: PlanningSettings, field: Builde
   const fdd = settings.fddConfig;
   const isTdd = settings.duplexMode === 'TDD';
   const dlShare = radio.ulDlRatio === 'D:U=6:4' ? 60 : 70;
+  const uplink = isTdd ? radio.uplink : fdd;
   const band = (direction: 'dl' | 'ul') => ({
     frequency: Number(
-      isTdd ? radio.centerFreqMHz : direction === 'dl' ? fdd.dlCenterFreqMHz : fdd.ulCenterFreqMHz,
+      direction === 'ul' ? uplink?.ulCenterFreqMHz ?? radio.centerFreqMHz : isTdd ? radio.centerFreqMHz : fdd.dlCenterFreqMHz,
     ),
     bandwidth: Number(
-      isTdd ? radio.bandwidthMHz : direction === 'dl' ? fdd.dlBandwidthMHz : fdd.ulBandwidthMHz,
+      direction === 'ul' ? uplink?.ulBandwidthMHz ?? radio.bandwidthMHz : isTdd ? radio.bandwidthMHz : fdd.dlBandwidthMHz,
     ),
-    scs: Number(isTdd ? radio.scsKHz : direction === 'dl' ? fdd.dlScsKHz : fdd.ulScsKHz),
+    scs: Number(direction === 'ul' ? uplink?.ulScsKHz ?? radio.scsKHz : isTdd ? radio.scsKHz : fdd.dlScsKHz),
     mcsTable: radio[direction === 'dl' ? 'dlMcsTable' : 'ulMcsTable'],
     mimo: Number(radio[direction === 'dl' ? 'dlLayers' : 'ulLayers']),
     ...(isTdd && { frameRatio: direction === 'dl' ? dlShare : 100 - dlShare }),

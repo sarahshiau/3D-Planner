@@ -342,7 +342,7 @@
             </div>
 
             <div class="cfg-item" *ngIf="tddConfig.duplexMode === 'TDD'">
-              <span class="cfg-label">{{ '中心頻率' | translate }}</span>
+              <span class="cfg-label">{{ (tddConfig.uplink ? '下行中心頻率' : '中心頻率') | translate }}</span>
               <div class="cfg-control">
                 <div class="input-group">
                   <input
@@ -354,19 +354,21 @@
               </div>
             </div>
 
-            <ng-container *ngIf="tddConfig.duplexMode === 'FDD'">
+            <ng-container *ngIf="independentUplink as uplink">
               <div class="cfg-item">
                 <span class="cfg-label">{{ '上行中心頻率' | translate }}</span>
                 <div class="cfg-control">
                   <div class="input-group">
                     <input
                       type="number"
-                      [(ngModel)]="fddConfig.ulCenterFreqMHz"
+                      [(ngModel)]="uplink.ulCenterFreqMHz"
                       (ngModelChange)="refreshCarrier('ul'); onPlanningFieldChanged()" />
                     <span class="suffix">MHz</span>
                   </div>
                 </div>
               </div>
+            </ng-container>
+            <ng-container *ngIf="tddConfig.duplexMode === 'FDD'">
               <div class="cfg-item">
                 <span class="cfg-label">{{ '下行中心頻率' | translate }}</span>
                 <div class="cfg-control">
@@ -396,7 +398,7 @@
 
             <ng-container *ngIf="tddConfig.duplexMode === 'TDD'">
               <div class="cfg-item">
-                <span class="cfg-label">{{ '子載波間距 (KHz)' | translate }}</span>
+                <span class="cfg-label">{{ (tddConfig.uplink ? '下行子載波間距' : '子載波間距 (KHz)') | translate }}</span>
                 <div class="cfg-control">
                   <select
                     class="field-select"
@@ -407,7 +409,7 @@
                 </div>
               </div>
               <div class="cfg-item">
-                <span class="cfg-label">{{ '頻寬' | translate }}</span>
+                <span class="cfg-label">{{ (tddConfig.uplink ? '下行頻寬' : '頻寬') | translate }}</span>
                 <div class="cfg-control">
                   <div class="select-group">
                     <select class="field-select" [(ngModel)]="tddConfig.bandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
@@ -419,14 +421,14 @@
               </div>
             </ng-container>
 
-            <ng-container *ngIf="tddConfig.duplexMode === 'FDD'">
+            <ng-container *ngIf="independentUplink as uplink">
               <div class="cfg-item">
                 <span class="cfg-label">{{ '上行子載波間距' | translate }}</span>
                 <div class="cfg-control">
                   <div class="select-group">
                     <select
                       class="field-select"
-                      [(ngModel)]="fddConfig.ulScsKHz"
+                      [(ngModel)]="uplink.ulScsKHz"
                       (ngModelChange)="refreshCarrier('ul'); onPlanningFieldChanged()">
                       <option *ngFor="let n of ulScsKHzOptions" [ngValue]="n">{{ n }}</option>
                     </select>
@@ -437,11 +439,13 @@
               <div class="cfg-item">
                 <span class="cfg-label">{{ '上行頻寬(MHz)' | translate }}</span>
                 <div class="cfg-control">
-                  <select class="field-select" [(ngModel)]="fddConfig.ulBandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
+                  <select class="field-select" [(ngModel)]="uplink.ulBandwidthMHz" (ngModelChange)="onPlanningFieldChanged()">
                     <option *ngFor="let n of ulBandwidthMHzOptionsFiltered" [ngValue]="n">{{ n }}</option>
                   </select>
                 </div>
               </div>
+            </ng-container>
+            <ng-container *ngIf="tddConfig.duplexMode === 'FDD'">
               <div class="cfg-item">
                 <span class="cfg-label">{{ '下行子載波間距' | translate }}</span>
                 <div class="cfg-control">

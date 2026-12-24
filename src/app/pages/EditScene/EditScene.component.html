@@ -3,7 +3,7 @@
   <div class="loading-overlay" *ngIf="loading">
     <div class="loading-card">
       <div class="spinner" *ngIf="!loadingError"></div>
-      <div class="loading-title">{{ (loadingMessage || '載入中…') | translate }}</div>
+      <div class="loading-title">{{ (loadingError ? '地圖載入失敗' : (loadingMessage || '載入中…')) | translate }}</div>
 
       <div class="loading-error" role="alert" *ngIf="loadingError">
         {{ (loadingErrorMessage || '地圖載入失敗，請再試一次') | translate }}
@@ -25,7 +25,7 @@
     <div class="loading-card">
       <div class="spinner" *ngIf="!computeLoadingError"></div>
 
-      <div class="loading-title">{{ (goalMode === 'planning' ? '規劃中...' : '運算中...') | translate }}</div>
+      <div class="loading-title">{{ (computeLoadingError ? (goalMode === 'planning' ? '規劃失敗' : '運算失敗') : (goalMode === 'planning' ? '規劃中...' : '運算中...')) | translate }}</div>
       <div *ngIf="goalMode === 'planning' && !computeLoadingError" role="status">{{ computeProgressPercent }}%</div>
 
       <div class="loading-error" *ngIf="computeLoadingError">
@@ -33,7 +33,7 @@
       </div>
 
       <div class="loading-actions">
-        <button *ngIf="computeLoadingError" class="retry-btn secondary" type="button" (click)="retryStartCompute()">
+        <button *ngIf="computeLoadingError && !computeStatusUnknown" class="retry-btn secondary" type="button" (click)="retryStartCompute()">
           {{ '再試一次' | translate }}
         </button>
         <button class="retry-btn secondary" type="button" (click)="cancelStartCompute()">

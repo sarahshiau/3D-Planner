@@ -131,7 +131,7 @@ export function getWifiProtocolDependentOptions(
     bandwidths,
     channels: toStringOptions(Object.keys(table[width])),
     spatialStreams: toNumberOptions(rangeInclusive(1, wifi7 ? 16 : wifi6 ? 8 : 4)),
-    guardIntervals: toNumberOptions(wifi7 || wifi6 ? [800, 1600, 3200] : [400, 800]),
+    guardIntervals: toNumberOptions(wifi7 || wifi6 ? [800, 1600, 3200, 0] : [400, 800]),
     modulations: wifiModulationsUpTo(
       wifi7 ? '4096-QAM' : wifi6 ? '1024-QAM' : protocol === 'Wi-Fi 4' ? '64-QAM' : '256-QAM'
     ),
@@ -176,6 +176,11 @@ const widths: Record<FiveGFieldBand, Widths> = {
   n79: fr1Band([10, 20, 30, 40, 50], [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]),
   n257: fr2, n258: fr2,
 };
+// The task API stores centre frequencies in MHz at kHz precision.
+export function carrierMHz(value: unknown): number {
+  return Math.round(Number(value) * 1000) / 1000;
+}
+
 export function nrFrequencyRange(band: FiveGFieldBand, uplink = false): number[] {
   return {
     n1: uplink ? [1920, 1980] : [2110, 2170], n41: [2496, 2690],

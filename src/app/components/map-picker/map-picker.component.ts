@@ -1,3 +1,4 @@
+import { groundScale, measureGpsBounds } from '../../utils/gps-coordinate.util';
 import { TranslateModule } from '@ngx-translate/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -169,9 +170,7 @@ export class MapPickerComponent implements AfterViewInit, OnDestroy {
   }
 
   private measureBBoxSizeMeters(bbox: { south: number; west: number; north: number; east: number }): { widthM: number; heightM: number } {
-    const widthM = Math.abs(this.lonToMercX(bbox.east) - this.lonToMercX(bbox.west));
-    const heightM = Math.abs(this.latToMercY(bbox.north) - this.latToMercY(bbox.south));
-    return { widthM, heightM };
+    return measureGpsBounds(bbox);
   }
 
   private validateBBoxSize(bbox: { south: number; west: number; north: number; east: number }): { ok: boolean; message?: string } {
@@ -726,7 +725,10 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
       const ground = assets.ground;
       this.previewCamera?.setTarget(ground.getBoundingInfo().boundingBox.centerWorld);
       if (this.previewCamera) this.previewCamera.radius = Math.max(80, ground.getBoundingInfo().boundingSphere.radiusWorld * 2.2);
-      this.previewEngine?.resize();
+      // Angular reveals the preview canvas on the next render.
+      requestAnimationFrame(() => {
+        if (requestId === this.previewRequestId && this.previewReady) this.previewEngine?.resize();
+      });
     } catch (error) {
       if (requestId !== this.previewRequestId) return;
       this.isGenerating = false;
@@ -988,8 +990,9 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
 
     const centerMercX = (this.lonToMercX(west) + this.lonToMercX(east)) / 2;
     const centerMercY = (this.latToMercY(south) + this.latToMercY(north)) / 2;
-    const halfWidth = widthM / 2;
-    const halfHeight = heightM / 2;
+    const scale = groundScale(this.mercYToLat(centerMercY));
+    const halfWidth = widthM / (2 * scale.east);
+    const halfHeight = heightM / (2 * scale.north);
 
     const newWest = this.mercXToLon(centerMercX - halfWidth);
     const newEast = this.mercXToLon(centerMercX + halfWidth);
@@ -1016,8 +1019,8 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
     // Keep center point and use compact default bbox size.
     const centerMercX = this.lonToMercX(lng);
     const centerMercY = this.latToMercY(lat);
-    const halfW = this.SEARCH_DEFAULT_WIDTH_M / 2;
-    const halfH = this.SEARCH_DEFAULT_HEIGHT_M / 2;
+    const halfW = this.SEARCH_DEFAULT_WIDTH_M / (2 * groundScale(lat).east);
+    const halfH = this.SEARCH_DEFAULT_HEIGHT_M / (2 * groundScale(lat).north);
 
     this.bboxWest = this.mercXToLon(centerMercX - halfW);
     this.bboxEast = this.mercXToLon(centerMercX + halfW);

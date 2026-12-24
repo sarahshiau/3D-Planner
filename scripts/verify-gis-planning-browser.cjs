@@ -167,14 +167,23 @@ async function run() {
     for (const [failure, text] of [
       [{ status: 409, body: {} }, '規劃任務忙碌中'],
       [{ status: 422, body: { errors: ['invalid test radio'] } }, 'invalid test radio'],
-      [{ status: 504, body: {} }, '單次請求逾時'],
+      [{ status: 504, body: {} }, '目前無法確認'],
       [null, 'PLAN_NO_ANSWER'],
     ]) {
       settings.calculateError = failure;
+      settings.progressStatus = failure?.status === 504 ? 404 : 200;
+      const beforeRequests = requests.length;
       settings.percent = { pathLoss: { progress: -1, error: { code: 'PLAN_NO_ANSWER', msg: 'planning found no valid plan', detail: { terminationReason: 'noProgress' } } } };
       await start.click();
       const overlay = page.locator('.loading-overlay').filter({ hasText: text });
       await overlay.waitFor();
+      if (failure?.status === 504) {
+        const batch = requests.slice(beforeRequests);
+        const submitted = batch.filter(r=>r.endpoint === '/api/calculate');
+        assert.equal(submitted.length,1);
+        assert.ok(batch.some(r=>r.endpoint === '/api/progress/'+submitted[0].body.taskId+'/fixture'));
+        assert.equal(await overlay.getByRole('button',{name:'再試一次'}).count(),0);
+      }
       assert.equal(completedReads(), reads);
       await overlay.getByRole('button', { name: '取消', exact: true }).click();
     }

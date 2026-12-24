@@ -83,7 +83,7 @@ export interface BuilderBasicFieldInput {
   rsrpThreshold?: number;
   sinrThreshold?: number;
   solverConfig?: PublicSolverConfig;
-  ueList?: Array<{ id?: number; x: number; y: number; z: number; rxGain?: number }>;
+  ueList?: Array<{ id?: number; floorId?: number; x: number; y: number; z: number; rxGain?: number }>;
   /**
    * RIS rows normalized at collect time from {@link FieldDomainState.intelligentPanels}.
    * Preferred by {@link BaseTaskPayloadBuilder} RIS section when non-empty.

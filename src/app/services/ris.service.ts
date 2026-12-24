@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
-import { BehaviorSubject, Observable, catchError, distinctUntilChanged, filter, map, of, take, tap, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, catchError, distinctUntilChanged, filter, map, of, take, tap, throwError } from 'rxjs';
 import {
   RisApi,
   RisProperty,
@@ -205,14 +205,10 @@ export class RisService {
         this.refreshSync();
       }),
       catchError((err) => {
-        // service 不做 UI：這裡回空陣列避免整條 observable chain 炸裂造成 UI 卡住
-        // UI 層仍會依需求顯示「載入失敗」
-        console.error('[RisService] loadRisListFromApi error', err);
-        if (session === this.getSession()) {
-          this.mockApiList = [];
-          this.refreshSync();
-        }
-        return of([] as RisApi[]);
+        if (session !== this.getSession()) return EMPTY;
+        this.mockApiList = [];
+        this.refreshSync();
+        return throwError(() => err);
       })
     );
   }
@@ -252,8 +248,9 @@ export class RisService {
         this._materials$.next(materials);
       }),
       catchError((err) => {
-        console.error('[RisService] loadRisMaterialFromApi error', err);
-        if (session === this.getSession()) this._materials$.next([]);
+        console.error('[RisService] loadRisMaterialFromApi error');
+        if (session !== this.getSession()) return EMPTY;
+        this._materials$.next([]);
         return throwError(() => err);
       })
     );
@@ -502,7 +499,7 @@ export class RisService {
           return { risID };
         }),
         catchError((err) => {
-          console.error('[RisService] addRis error', err);
+          console.error('[RisService] addRis error');
           return throwError(() => err);
         })
       );
@@ -549,7 +546,7 @@ export class RisService {
     // Do not set Content-Type: the browser must add multipart/form-data with boundary.
     return this.http.post(url, fd).pipe(
       catchError((err) => {
-        console.error('[RisService] addRisProfile error', err);
+        console.error('[RisService] addRisProfile error');
         return throwError(() => err);
       })
     );
@@ -614,7 +611,7 @@ export class RisService {
     return this.http.get<RisRawDataApi>(url).pipe(
       map((raw) => this.normalizePatternRaw(raw)),
       catchError((err) => {
-        console.error('[RisService] getRisRawDataOnApi error', err);
+        console.error('[RisService] getRisRawDataOnApi error');
         return throwError(() => err);
       })
     );
@@ -674,7 +671,7 @@ export class RisService {
     
     return this.http.put(url, fd).pipe(
       catchError((err) => {
-        console.error('[RisService] updateRisProfileOnApi error', err);
+        console.error('[RisService] updateRisProfileOnApi error');
         return throwError(() => err);
       })
     );

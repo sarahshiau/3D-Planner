@@ -218,7 +218,11 @@ export class GisProjectSettings {
     }
 
     const heatmapGrid = String(meta.heatmapGrid ?? '').trim();
-    if (/^\d+x\d+$/i.test(heatmapGrid)) field.heatmapGrid = heatmapGrid;
+    if (
+      /^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/i.test(heatmapGrid) &&
+      heatmapGrid.split(/x/i).every((v) => Number(v) > 0)
+    )
+      field.heatmapGrid = heatmapGrid;
     const heights = Array.isArray(meta.cutHeights)
       ? meta.cutHeights.map((value) => String(value ?? '').trim()).filter(Boolean)
       : [];

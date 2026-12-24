@@ -12,6 +12,7 @@
 
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
+import { buildApParamsFromExistingBsRow } from '../models/existing-bs-settings.helper';
 import { buildStoreTaskAntennaInBsFromRow } from '../builders/bs-legacy-serializer';
 
 import {
@@ -222,7 +223,9 @@ export class FieldDomainStoreService {
       ? formatFieldObjectId(sanitizeFieldObjectName(objectName), savedId) : null;
     const id = preferred && !findFieldRow(this.snapshot, preferred) ? preferred : this.takeNextObjectId('existingBs', objectName);
     if (id === preferred) this.rememberFieldRowSequence('existingBs', id);
-    const seq = this.takeNextSeq('existingBs');
+    const seq = id === preferred && savedId != null
+      ? savedId : this.takeNextSeq('existingBs');
+    this.seqState.existingBs = Math.max(this.seqState.existingBs, seq + 1);
 
     const newRow: ExistingBsFieldRow = {
       id,
@@ -375,6 +378,7 @@ export class FieldDomainStoreService {
       id,
       seq,
       category: 'ue',
+      floorId: 1,
       ...data,
       entityId: this.availableEntityId(this.snapshot.ueList, seq),
     };
@@ -521,7 +525,7 @@ export class FieldDomainStoreService {
     rectangle: ObservationRectangle,
   ): ObserveFieldRow {
     const subfield = this.findObservationSubfield(this.snapshot, source);
-    if (!subfield || subfield.vertices.length < 3) return this.addGisObservationArea(position, rectangle);
+    if (!subfield || (subfield.shapeType !== 'circle' && subfield.vertices.length < 3)) return this.addGisObservationArea(position, rectangle);
 
     const row = this.createObserveRow(position);
     const shape = this.translateObservationShape(subfield, row.x - source.x, row.y - source.y);
@@ -563,7 +567,7 @@ export class FieldDomainStoreService {
       id: `subf_${subfieldID}`,
       subfieldID,
       name: `觀測區域 ${displayNumber}`,
-      shapeType: 'rectangle',
+      shapeType: shape.vertices.length === 1 && Number(shape.radius) > 0 ? 'circle' : 'rectangle',
       visible: true,
       ...shape,
       sceneObjectId: String(row.meshId),
@@ -865,7 +869,7 @@ export class FieldDomainStoreService {
     if (subfield) {
       const dx = next.x - row.x;
       const dy = next.y - row.y;
-      if (rectangle) {
+      if (rectangle && subfield.shapeType !== 'circle') {
         const shape = this.observationRectangleShape(next, rectangle);
         const sameShape = shape.rotateAngle === subfield.rotateAngle
           && shape.rotateCenter.every((axis, i) => axis === subfield.rotateCenter[i])
@@ -902,9 +906,8 @@ export class FieldDomainStoreService {
     const existingBs = this.changedRowsById(state.existingBs, id, patch);
     if (existingBs === state.existingBs) return;
     const row = existingBs.find(item => item.id === id)!;
-    if (row.restoredAp && !patch.restoredAp) delete row.restoredAp;
+    const previous = state.existingBs.find(item => item.id === id)!;
     if (row.restoredAntennas?.length && !patch.restoredAntennas) {
-      const previous = state.existingBs.find(item => item.id === id)!;
       const axes = ['x', 'y', 'z'] as const;
       const moved = axes.some(axis => previous[axis] !== row[axis]);
       const edited = buildStoreTaskAntennaInBsFromRow(row);
@@ -922,6 +925,29 @@ export class FieldDomainStoreService {
         if (moved) this.moveAntenna(next, previous, row);
         return next;
       });
+    }
+    if (previous.restoredAp && !patch.restoredAp) {
+      // Preserve historical fields the editor does not own. Only merge changes
+      // relative to the previous UI state, never its derived defaults.
+      const saved = previous.restoredAp;
+      const params = { ...(saved['params'] as Record<string, unknown>) };
+      const before = buildApParamsFromExistingBsRow(previous);
+      const after = buildApParamsFromExistingBsRow(row);
+      for (const key of Object.keys(after)) {
+        if (after[key] !== before[key]) params[key] = after[key];
+      }
+      if (after['channel'] !== before['channel']) delete params['isAutoChannel'];
+      // Channel numbers are strings on the public API, including legacy numbers.
+      if (params['channel'] != null) params['channel'] = String(params['channel']);
+      row.restoredAp = {
+        ...saved,
+        params,
+        position: [row.x, row.y, row.z],
+        ...(row.restoredAntennas && { antenna: row.restoredAntennas }),
+        ...(row.txPower !== previous.txPower || row.txPowerUnit !== previous.txPowerUnit
+          ? { txPower: row.txPower, powerUnit: row.radioConfig?.powerUnit ?? row.txPowerUnit }
+          : {}),
+      };
     }
     this.setState({ ...state, existingBs });
   }

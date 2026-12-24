@@ -44,7 +44,7 @@ export function prepareProjectTaskPayloads(snapshot: ProjectTaskSnapshot, builde
   const settings = snapshot.input.planning as unknown as PlanningSettings;
   const field = snapshot.input.basicField;
   const terminals = field.ueList?.map((ue, i) => ({
-    id: ue.id ?? i + 1, floorId: 1, position: [ue.x, ue.y, ue.z], rxGain: ue.rxGain ?? 0,
+    id: ue.id ?? i + 1, ...(ue.floorId != null && { floorId: ue.floorId }), position: [ue.x, ue.y, ue.z], rxGain: ue.rxGain ?? 0,
   }));
   const members = {
     ...(snapshot.slice && { slice: snapshot.slice }),
@@ -62,11 +62,16 @@ function buildProjectStorePayload(snapshot: ProjectTaskSnapshot, payload: BaseTa
   const { input, floorHeight, planningMode } = snapshot;
   const field = input.basicField;
   const { cellularRows, wifiRows } = partitionExistingBsRowsByProtocol(field.existingBs);
-  const candidateBs = planningMode ? buildStoreTaskCandidateBsFromFieldRows(field.candidateBs, {
+  // Keep both independent pools in drafts, even when their coordinates coincide.
+  // Calculation filtering is performed separately by the workflow.
+  const candidates = field.candidateBs ?? [];
+  const keepPools = planningMode || candidates.some(row => row.pool != null);
+  const candidateAp = buildStoreTaskCandidateBsFromFieldRows(candidates.filter(row => row.pool === 'ap'));
+  const candidateBs = keepPools ? buildStoreTaskCandidateBsFromFieldRows(candidates.filter(row => row.pool !== 'ap'), {
     id: Number(settings.tddConfig?.antenna), frequency: Number(settings.duplexMode === 'FDD'
       ? settings.fddConfig?.dlCenterFreqMHz : settings.tddConfig?.centerFreqMHz),
   }) : null;
-  const listOptions = { planningMode, candidateBs, wifiBand: field.wifiBand, fiveGBand: field.band };
+  const listOptions = { planningMode: keepPools, candidateBs, candidateAp, wifiBand: field.wifiBand, fiveGBand: field.band };
   const defaultPathLossModel = normalizeDefaultPathLossModel(
     field.defaultPathLossModel,
     normalizeProjectNetworkType(field.networkType),
@@ -75,8 +80,8 @@ function buildProjectStorePayload(snapshot: ProjectTaskSnapshot, payload: BaseTa
   return Object.assign({}, payload, snapshot.mapContext, {
     altitude: floorHeight,
     sceneFloorHeight: floorHeight,
-    bsList: normalizeStoreTaskBsList(buildStoreTaskBsListV2(cellularRows, listOptions), { planningMode }),
-    apList: normalizeStoreTaskApList(buildStoreTaskApListV2(wifiRows, listOptions), { planningMode }),
+    bsList: normalizeStoreTaskBsList(buildStoreTaskBsListV2(cellularRows, listOptions), { planningMode: keepPools }),
+    apList: normalizeStoreTaskApList(buildStoreTaskApListV2(wifiRows, listOptions), { planningMode: keepPools }),
     defaultBs: '',
     defaultBsAnt: '',
     candidateBs: '',

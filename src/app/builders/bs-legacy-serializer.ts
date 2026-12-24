@@ -140,7 +140,7 @@ const DEFAULT_BS_PARAMS = {
     isFdd: false,
     tddParam: {
       dl: { frameRatio: 70, frequency: 4850, bandwidth: '100', scs: '30', mcsTable: '256QAM-table', mimo: 1 },
-      ul: { frameRatio: 70, frequency: 4850, bandwidth: '100', scs: '30', mcsTable: '64QAM-table', mimo: 1 },
+      ul: { frameRatio: 30, frequency: 4850, bandwidth: '100', scs: '30', mcsTable: '64QAM-table', mimo: 1 },
     },
     fddParam: {},
   },
@@ -293,7 +293,7 @@ export function buildLegacyDefaultBsItemFromRow(
   const tddParam = duplex?.tddParam;
   const dl = tddParam?.dl;
   const ul = tddParam?.ul;
-  const legacyFrameRatio = Number(tddParam?.frameRatio ?? 70);
+  const legacyFrameRatio = Number(dl?.frameRatio ?? tddParam?.frameRatio ?? DEFAULT_FRAME_RATIO);
   const params = {
     txPower: Number(rc?.txPower ?? 24),
     powerUnit: String(rc?.powerUnit ?? 'dbm'),
@@ -408,13 +408,17 @@ function normalizeStoreTaskTddParam(tddParam: unknown): Record<string, unknown> 
       : null;
 
   const frameRatio = parseStoreTaskNumericField(
-    source['frameRatio'] ?? dlRaw?.['frameRatio'] ?? ulRaw?.['frameRatio'],
-    STORE_TASK_TDD_FRAME_RATIO_DEFAULT
+    dlRaw?.['frameRatio'] ?? source['frameRatio'],
+    100 - parseStoreTaskNumericField(ulRaw?.['frameRatio'], 100 - STORE_TASK_TDD_FRAME_RATIO_DEFAULT)
   );
+  // Some legacy templates copied the downlink share onto both sides.
+  const uplink = Number(ulRaw?.['frameRatio']) === frameRatio
+    ? { ...ulRaw, frameRatio: 100 - frameRatio }
+    : ulRaw;
 
   return {
     dl: normalizeStoreTaskDuplexParamSide(dlRaw, STORE_TASK_TDD_DL_DEFAULTS, frameRatio),
-    ul: { ...normalizeStoreTaskDuplexParamSide(ulRaw, STORE_TASK_TDD_UL_DEFAULTS, 100 - frameRatio), frameRatio: 100 - frameRatio },
+    ul: normalizeStoreTaskDuplexParamSide(uplink, STORE_TASK_TDD_UL_DEFAULTS, 100 - frameRatio),
   };
 }
 
@@ -605,7 +609,7 @@ export function buildStoreTaskDefaultBsItemFromRow(
   const ulLayers = Number(row?.ulLayers ?? ul?.mimo ?? defaults.ulLayers);
   const dlModulation = String(row?.dlModulation ?? dl?.mcsTable ?? defaults.dlModulation);
   const ulModulation = String(row?.ulModulation ?? ul?.mcsTable ?? defaults.ulModulation);
-  const frameRatio = Number(tdd?.frameRatio ?? DEFAULT_FRAME_RATIO);
+  const frameRatio = Number(dl?.frameRatio ?? tdd?.frameRatio ?? DEFAULT_FRAME_RATIO);
   const band =
     String(rc?.band ?? '').trim() ||
     fieldBand ||
@@ -630,10 +634,10 @@ export function buildStoreTaskDefaultBsItemFromRow(
         mimo: dlLayers,
       },
       ul: {
-        frameRatio: 100 - frameRatio,
-        frequency,
-        bandwidth,
-        scs,
+        frameRatio: Number(ul?.frameRatio ?? (100 - frameRatio)),
+        frequency: Number(ul?.frequency ?? frequency),
+        bandwidth: Number(ul?.bandwidth ?? bandwidth),
+        scs: Number(ul?.scs ?? scs),
         mcsTable: ulModulation || DEFAULT_UL_MCS_TABLE,
         mimo: ulLayers,
       },
@@ -682,7 +686,7 @@ export function buildStoreTaskDefaultBsItemFromRow(
     antenna: antennas.map(antenna => ({
       ...antenna,
       dlFrequency: Number(fdd?.dl?.frequency ?? frequency),
-      ulFrequency: Number(fdd?.ul?.frequency ?? frequency),
+      ulFrequency: Number(fdd?.ul?.frequency ?? ul?.frequency ?? frequency),
     })),
   });
 }

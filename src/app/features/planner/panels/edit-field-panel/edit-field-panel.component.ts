@@ -138,10 +138,16 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   private static readonly PLANNING_ONLY_SECTION_IDS = new Set(['availableBs', 'availablePanel']);
 
+  get hasApCandidates(): boolean {
+    return this.availableBsList.some((row) => row.pool === 'ap');
+  }
+
   get visibleFieldSettingSections() {
     if (this.goalMode === 'planning') return this.fieldSettingSections;
     return this.fieldSettingSections.filter(
-      (s) => !EditFieldPanelComponent.PLANNING_ONLY_SECTION_IDS.has(s.id),
+      (s) =>
+        !EditFieldPanelComponent.PLANNING_ONLY_SECTION_IDS.has(s.id) ||
+        (s.id === 'availableBs' && this.hasApCandidates),
     );
   }
 
@@ -314,6 +320,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   heatmapGridOptions = [
+    { value: '0.5x0.5', label: '0.5 x 0.5 (公尺)' },
     { value: '1x1', label: '1 x 1 (公尺)' },
     { value: '2x2', label: '2 x 2 (公尺)' },
     { value: '4x4', label: '4 x 4 (公尺)' },
@@ -382,7 +389,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
           this.syncObstacleMaterialDefaultsFromStore();
         },
         error: (error) => {
-          console.error('[EditFieldPanel][ObstacleMaterial] failed to load', error);
+          console.error('[EditFieldPanel][ObstacleMaterial] failed to load');
           this.obstacleMasterService
             .getObstacles()
             .pipe(take(1))
@@ -958,7 +965,7 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
       this.pathlossModels = list;
       this.ensureDraftIdsInList();
     } catch (err) {
-      console.error('[Pathloss] getPathLossModel failed', err);
+      console.error('[Pathloss] getPathLossModel failed');
       this.pathlossModels = [];
     } finally {
       this.pathlossModelsLoading = false;

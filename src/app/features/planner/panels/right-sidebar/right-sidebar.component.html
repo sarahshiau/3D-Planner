@@ -181,7 +181,7 @@
                 class="capsule-btn"
                 [class.active]="activeAnalysisItem() === 'bs'"
                 (click)="onAnalysisItemClick('bs')">
-                {{ '基站分析' | translate }}
+                {{ (resultProtocolSignal() === 'Wi-Fi' ? 'AP 分析' : '基站分析') | translate }}
               </button>
 
               <button
@@ -294,7 +294,7 @@
                 </ng-container>
 
                 <ng-template #bsAnalysisEmptyState>
-                  <div class="empty-state">{{ '尚無基站分析資料' | translate }}</div>
+                  <div class="empty-state">{{ (resultProtocolSignal() === 'Wi-Fi' ? '尚無 AP 分析資料' : '尚無基站分析資料') | translate }}</div>
                 </ng-template>
               </div>
             </div>
@@ -548,7 +548,7 @@
                 class="object-segment-btn"
                 (click)="activeObjectTab.set('bs')"
                 [class.active]="activeObjectTab() === 'bs'">
-                {{ '基站' | translate }}
+                {{ (resultProtocolSignal() === 'Wi-Fi' ? 'AP' : '基站') | translate }}
               </button>
               <button
                 type="button"

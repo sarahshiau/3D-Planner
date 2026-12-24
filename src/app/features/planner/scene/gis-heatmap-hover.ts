@@ -75,6 +75,7 @@ interface TransmitPowerInput {
   params?: { txPower?: unknown };
 }
 interface HeatmapHoverState {
+  engine: string;
   active: boolean;
   mode: DistributionMode;
   protocol: ResultProtocolKey;
@@ -556,7 +557,13 @@ export class GisHeatmapHover {
               label: this.localize('天線 {{id}} 位置', { id: locations.antennaIds[i] }),
               value,
             }))
-          : [{ label: hit.kind === 'antenna' ? '天線位置' : '基站位置', value: locations.station }];
+          : [
+              {
+                label:
+                  hit.kind === 'antenna' ? '天線位置' : state.protocol === 'Wi-Fi' ? 'AP 位置' : '基站位置',
+                value: locations.station,
+              },
+            ];
     this.publish({
       visible: true,
       screenX: screen.x,
@@ -677,6 +684,7 @@ export class GisHeatmapHover {
     if (mode === 'coverage') return '覆蓋狀態';
     if (mode === 'ul_rate' || mode === 'dl_rate') return '傳輸速率';
     if (mode === 'rsrp') {
+      if (state.engine === 'rayTracing') return '訊號強度(RSS)';
       return state.protocol === 'Wi-Fi' ? '訊號強度(RSSI)' : '訊號強度(RSRP)';
     }
     return '訊號強度';

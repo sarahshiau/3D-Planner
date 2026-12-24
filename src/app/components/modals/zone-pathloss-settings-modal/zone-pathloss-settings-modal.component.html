@@ -40,7 +40,7 @@
                   [disabled]="isLoadingModels"
                 >
                   <option *ngFor="let model of models" [ngValue]="model">
-                    {{ model.name }}
+                    {{ model.id === -1 ? ('沿用場域模型' | translate) : model.name }}
                   </option>
                 </select>
                 <div class="formula-text" *ngIf="modelLoadError">{{ modelLoadError | translate }}</div>
@@ -63,7 +63,7 @@
 
     <div class="modal-footer modal-footer--right">
       <button class="view-btn" type="button" (click)="onCancel()">{{ '取消' | translate }}</button>
-      <button class="primary-btn" type="button" (click)="onConfirm()">
+      <button class="primary-btn" type="button" [disabled]="isLoadingModels || !!modelLoadError" (click)="onConfirm()">
         {{ '確定' | translate }}
       </button>
     </div>

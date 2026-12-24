@@ -137,7 +137,7 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
       } catch (error) {
         if (this.destroyed) return;
         this.errorMessage = '天線場型載入失敗，目前顯示示範場型。';
-        console.error('[AntennaPatternModal] Failed to load pattern', error);
+        console.error('[AntennaPatternModal] Failed to load pattern');
         
         // Fallback: build fake pattern to ensure 3D visualization always appears
         this.viewer?.buildFakePattern();

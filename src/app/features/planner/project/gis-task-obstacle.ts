@@ -34,7 +34,9 @@ export function serializeGisTaskObstacle({ row, position, footprintPoints }: Gis
         ? 1
         : kind === 'cylinder'
           ? 2
-          : 0;
+          : kind === 'trapezoid'
+            ? 3
+            : 0;
   return {
     floorId: 1,
     position,

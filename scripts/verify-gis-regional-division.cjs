@@ -75,7 +75,7 @@ test('mixed legacy and paired zones send matching regions to both endpoints', ()
   const standalone = store.addRegionalDivision({ ...shape, shapeType: 'polygon', pathLossModelId: 77, visible: true });
   let regions = serializeGisRegionalDivisions(store.snapshot, options);
   assert.equal(new Set(regions.map((region) => region.regionId)).size, 3);
-  assert.deepEqual(regions.map((region) => region.pathLossModel.id), [31, 77, 8]);
+  assert.deepEqual(regions.map((region) => region.pathLossModel.id), [31, 77, -1]);
   assert.deepEqual(regions.map(region => region.shape.id), [1, 1, 0]);
 
   store.removeZone(restored.id);
@@ -119,4 +119,11 @@ test('a historical circle retains its radius and separate pivot through a move, 
   const [original, resized] = serializeGisRegionalDivisions(store.snapshot, options);
   assert.deepEqual(original.shape, { id: 2, verticesRotated: true, vertices: [[10, 12]], radius: 4, rotateAngle: 0, rotateCenter: [8, 12] });
   assert.deepEqual(resized.shape, { id: 2, verticesRotated: true, vertices: [[20, 22]], radius: 6, rotateAngle: 0, rotateCenter: [17, 22] });
+});
+
+test('F93 only a missing model uses the field fallback', () => {
+  const store = new FieldDomainStoreService();
+  store.addZone({ ...zone, meshId: 11, pathLossModelId: null });
+  store.addZone({ ...zone, meshId: 12, pathLossModelId: -1 });
+  assert.deepEqual(serializeGisRegionalDivisions(store.snapshot, options).map(r=>r.pathLossModel.id),[8,-1]);
 });

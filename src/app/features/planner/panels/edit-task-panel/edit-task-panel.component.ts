@@ -153,7 +153,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       areaObjectives: structuredClone(this.areaObjectives),
       observeAreaPlans: structuredClone(this.observeAreaPlans),
       duplexMode: this.tddConfig.duplexMode,
-      tddConfig: { ...this.tddConfig },
+      tddConfig: structuredClone(this.tddConfig),
       fddConfig: { ...this.fddConfig },
     };
   }
@@ -394,23 +394,35 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   }
 
   onDuplexModeChange(mode: 'TDD' | 'FDD'): void {
-    if (mode === 'TDD') this.refreshCarrier('tdd');
-    else {
+    if (mode === 'TDD') {
+      this.refreshCarrier('tdd');
+      if (this.tddConfig.uplink) this.refreshCarrier('ul');
+    } else {
       this.refreshCarrier('ul');
       this.refreshCarrier('dl');
     }
   }
 
+  get independentUplink() {
+    return this.tddConfig.duplexMode === 'TDD' ? this.tddConfig.uplink : this.fddConfig;
+  }
+
   refreshCarrier(direction: 'tdd' | 'ul' | 'dl'): void {
     const tdd = this.tddConfig;
     const fdd = this.fddConfig;
-    const freq = direction === 'tdd' ? tdd.centerFreqMHz : fdd[`${direction}CenterFreqMHz`];
+    const ul = this.independentUplink ?? fdd;
+    const freq =
+      direction === 'tdd' ? tdd.centerFreqMHz : direction === 'ul' ? ul.ulCenterFreqMHz : fdd.dlCenterFreqMHz;
     const table = planningWidths(Number(freq));
     const spacings = Object.keys(table).map(Number);
-    const current = Number(direction === 'tdd' ? tdd.scsKHz : fdd[`${direction}ScsKHz`]);
+    const current = Number(
+      direction === 'tdd' ? tdd.scsKHz : direction === 'ul' ? ul.ulScsKHz : fdd.dlScsKHz,
+    );
     const scs = spacings.includes(current) ? current : (spacings[0] ?? current);
     const options = table[scs] ?? [];
-    const bw = Number(direction === 'tdd' ? tdd.bandwidthMHz : fdd[`${direction}BandwidthMHz`]);
+    const bw = Number(
+      direction === 'tdd' ? tdd.bandwidthMHz : direction === 'ul' ? ul.ulBandwidthMHz : fdd.dlBandwidthMHz,
+    );
     const width = options.includes(bw) ? bw : (options[0] ?? bw);
     if (direction === 'tdd') {
       this.scsKHzOptions = spacings;
@@ -420,8 +432,13 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     } else {
       this[`${direction}ScsKHzOptions`] = spacings;
       this[`${direction}BandwidthMHzOptionsFiltered`] = options;
-      fdd[`${direction}ScsKHz`] = scs;
-      fdd[`${direction}BandwidthMHz`] = width;
+      if (direction === 'ul') {
+        ul.ulScsKHz = scs;
+        ul.ulBandwidthMHz = width;
+      } else {
+        fdd.dlScsKHz = scs;
+        fdd.dlBandwidthMHz = width;
+      }
     }
   }
 
@@ -437,7 +454,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
     const ref = this.dialog.open(
       UeDelayTargetDialogComponent,
       this.dialogConfig('560px', {
-        countPct: Math.round((Number(this.ueObjectives.delay.ratio) || 0) * 100),
+        countPct: Number(((Number(this.ueObjectives.delay.ratio) || 0) * 100).toPrecision(15)),
         delayMs: Number(this.ueObjectives.delay.threshold ?? 5),
       }),
     );
@@ -523,7 +540,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       OverallAreaPlanningDialogComponent,
       this.dialogConfig('480px', {
         title,
-        coveragePct: Math.round((Number(target.ratio) || 0) * 100),
+        coveragePct: Number(((Number(target.ratio) || 0) * 100).toPrecision(15)),
       }),
     );
 
@@ -539,7 +556,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       ? target.rows
       : [
           {
-            areaPct: Math.round((Number(target.ratio) || 0) * 100),
+            areaPct: Number(((Number(target.ratio) || 0) * 100).toPrecision(15)),
             op: '>=',
             qualityDb: Number(target.threshold ?? 15),
           },
@@ -567,7 +584,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       ? target.rows
       : [
           {
-            areaPct: Math.round((Number(target.ratio) || 0) * 100),
+            areaPct: Number(((Number(target.ratio) || 0) * 100).toPrecision(15)),
             op: '>=',
             strengthDbm: Number(target.threshold ?? -110),
           },
@@ -604,13 +621,13 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
       ? target.rows
       : (options?.defaultRows ?? [
           {
-            areaPct: Math.round((Number(target.ratio) || 0) * 100),
+            areaPct: Number(((Number(target.ratio) || 0) * 100).toPrecision(15)),
             ulDl: 'UL' as const,
             op: '>=' as const,
             mbps: Number(target.ulMbps ?? 250),
           },
           {
-            areaPct: Math.round((Number(target.ratio) || 0) * 100),
+            areaPct: Number(((Number(target.ratio) || 0) * 100).toPrecision(15)),
             ulDl: 'DL' as const,
             op: '>=' as const,
             mbps: Number(target.dlMbps ?? 350),

@@ -1,3 +1,4 @@
+import { gpsToRelative } from '../utils/gps-coordinate.util';
 // src/app/services/map-coordinate.service.ts
 // 目的：
 // - 維護「ReferencePoint（中心點）」狀態，作為 2D/3D 對齊的唯一基準
@@ -81,11 +82,6 @@ export class MapCoordinateService {
 
   private readonly R = 6378137; // WebMercator sphere radius
 
-  private lonToMercX(lonDeg: number): number {
-    const lonRad = lonDeg * Math.PI / 180;
-    return this.R * lonRad;
-  }
-
   private latToMercY(latDeg: number): number {
     const maxLat = 85.05112878;
     const lat = Math.max(Math.min(latDeg, maxLat), -maxLat);
@@ -111,10 +107,8 @@ export class MapCoordinateService {
   convertAtReference(lat: number, lon: number, reference: ReferencePoint): Vector3 {
     const { lat: lat0, lon: lon0 } = reference;
 
-    const x = this.lonToMercX(lon) - this.lonToMercX(lon0);
-    const z = this.latToMercY(lat) - this.latToMercY(lat0);
-
-    return new Vector3(x, 0, z);
+    const { x, y } = gpsToRelative({ lat, lon, alt: 0 }, { originLat: lat0, originLon: lon0, originAlt: 0 });
+    return new Vector3(x, 0, y);
   }
 
 }

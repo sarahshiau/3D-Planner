@@ -61,7 +61,7 @@
         </thead>
 
         <tbody>
-          <tr *ngIf="!loadingList && currentRows.length === 0">
+          <tr *ngIf="!loadingList && !listFailed && currentRows.length === 0">
             <td class="table-empty" [attr.colspan]="isCustom ? 9 : 8">{{ '無任何資料' | translate }}</td>
           </tr>
 
@@ -88,6 +88,7 @@
         </tbody>
       </table>
 
+      <div role="alert" *ngIf="listFailed">{{ '天線清單載入失敗' | translate }} <button type="button" (click)="refresh()">{{ '再試一次' | translate }}</button></div>
       <!-- List loading indicator (below table) -->
       <div class="list-loading" *ngIf="loadingList">
         <span class="spinner" aria-hidden="true"></span>

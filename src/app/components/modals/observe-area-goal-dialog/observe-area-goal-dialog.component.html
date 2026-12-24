@@ -26,7 +26,7 @@
       <label class="dt-grid-field">
         <span class="dt-field-caption">{{ '條件' | translate }}</span>
         <select class="dt-select" [(ngModel)]="row.op">
-          <option *ngFor="let op of opOptions" [value]="op">{{ op }}</option>
+          <option *ngFor="let op of (row.goal === 'coverage' ? opOptions : thresholdOps)" [value]="op">{{ op }}</option>
         </select>
       </label>
 

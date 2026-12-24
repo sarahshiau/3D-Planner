@@ -256,7 +256,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         existingTaskNames = await this.taskWorkflow.readExistingProjectNames(this.auth.getUserId(), this.auth.getSessionInfo(), signal);
       } catch (error) {
         if (!signal.aborted && this.scene === scene) {
-          console.error('[GIS tasks] load project names failed', error);
+          console.error('[GIS tasks] load project names failed');
           this.alertService.error('無法查詢專案名稱，請稍後再試。');
         }
         return;
@@ -312,7 +312,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       this.alertService.success('儲存成功！');
     } catch (error) {
       if (signal.aborted || !this.scene) return;
-      console.error('[SaveTask] error', { action, error });
+      console.error('[SaveTask] error', { action });
       this.alertService.error(error instanceof TaskInputError ? error.message : '儲存失敗，請稍後再試。');
     }
   }
@@ -352,8 +352,17 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.alertService.success('運算結果儲存成功。');
       } catch (error) {
         if (!isCurrent()) return;
-        console.error('[StoreResult] error', error);
-        this.alertService.error('儲存結果失敗，請稍後再試。');
+        console.error('[StoreResult] error');
+        const failure = error as { status?: number; error?: unknown };
+        const details = typeof failure.error === 'string' ? failure.error : JSON.stringify(failure.error ?? {});
+        const partial = /ray[ _-]?tracing|射線追蹤/i.test(details) &&
+          /(?:path[ _-]?loss|路徑損耗).{0,32}(?:已存|已儲存|stored|saved|succeeded)/i.test(details);
+        const message = failure.status === 404 || failure.status === 422
+          ? '運算結果或輸入已過期，請重新運算後再儲存。'
+          : failure.status === 500 && partial
+            ? '路徑損耗已儲存，射線追蹤尚未儲存。請在下次運算前重試本輪儲存。'
+            : failure.status === 500 ? '儲存結果失敗，服務內部錯誤，請稍後再試。' : '儲存結果失敗，請稍後再試。';
+        this.alertService.error(message);
       }
     });
   }
@@ -813,7 +822,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const subtitle = this.isPropertiesMode || this.selectionVisuals.selectedMesh
       ? this.getContextMenuDisplayId(target.displayId)
       : null;
-    if (!this.isPropertiesMode) return { kind: target.kind, subtitle, properties: null };
+    if (!this.isPropertiesMode) {
+      const apCandidate = target.row?.category === 'candidateBs' && target.row.pool === 'ap';
+      return { kind: target.kind, subtitle, apCandidate, properties: null };
+    }
 
     const mesh = this.getPropertiesEditMesh();
     const { gpsOriginLat, gpsOriginLon, gpsOriginAlt } = this.fieldSettingsState;
@@ -941,7 +953,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         },
       }, ratio => this.setReportProgress(ratio));
     } catch (error) {
-      console.error('[Report] generation failed', error);
+      console.error('[Report] generation failed');
       this.alertService.error('報告產生失敗，請稍後再試');
     } finally {
       this.reportGenerating = false;
@@ -961,7 +973,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.heatmapPresentation,
     () => ({
       active: this.isSimulationDone && !this.isEditMode(),
-      mode: this.resultView.mode, protocol: this.resultProtocol, coordInputMode: this.coordInputMode,
+      mode: this.resultView.mode, engine: this.computeEngineMode, protocol: this.resultProtocol, coordInputMode: this.coordInputMode,
       coverageThreshold: this.resultView.threshold, displayedSlice: this.heatmapPresentation.displayedSlice,
       result: this.resultView.result,
       input: this.resultView.result?.input,
@@ -1055,8 +1067,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (!signal.aborted) this.closeComputeLoading();
       } catch (error) {
         if (signal.aborted) return;
-        console.error('[SIM_API] flow failed', error);
+        console.error('[SIM_API] flow failed');
         const failure = this.taskWorkflow.classifyComputeFailure(error, mode === 'planning');
+        this.computeStatusUnknown = failure.kind === 'unknown';
         this.showComputeFailure(failure.message);
       }
     });
@@ -1105,6 +1118,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   loadingError = false;
   loadingErrorMessage = '';
   computeLoading = false;
+  computeStatusUnknown = false;
   computeLoadingError = false;
   computeLoadingErrorMessage = '';
 
@@ -1112,6 +1126,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   computeProgressPercent = 0;
 
   private openComputeLoading(): void {
+    this.computeStatusUnknown = false;
     this.computeProgressPercent = 0;
     this.computeLoading = true;
     this.computeLoadingError = false;
@@ -1178,7 +1193,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         }, signal);
       } catch (error: any) {
         if (signal.aborted || this.scene !== scene) return;
-        console.error('[HistoryResult] load failed', error);
+        console.error('[HistoryResult] load failed');
         this.alertService.error(plannerErrorText(error?.error?.msg ?? error, '載入運算結果失敗，請稍後再試。'));
       } finally {
         if (this.scene === scene) this.setLoading(false);
@@ -1228,7 +1243,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     saved: (action, name) => this.onProjectSaved(action, name),
     duplicateName: () => this.alertService.error('自動儲存失敗，專案名稱重複。'),
     failed: error => {
-      console.error('[Autosave] error', error);
+      console.error('[Autosave] error');
       if (!this.storedTaskId) {
         this.initialSaveFailed = true;
         return;
@@ -1417,7 +1432,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
         void firstValueFrom(this.obstacleMasterService.getObstacles()).catch((err) => {
-      console.warn('[EditScene][ObstacleMaterial] preload failed', err);
+      console.warn('[EditScene][ObstacleMaterial] preload failed');
     });
     this.radioPlacement.preloadAntennas(this.antennaService, this.auth.getSessionInfo());
   }
@@ -1490,7 +1505,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private showSceneLoadError(error: unknown): void {
-    console.error('[EditScene] bootstrap failed', error);
+    console.error('[EditScene] bootstrap failed');
     this.loading = true;
     this.loadingError = true;
     const invalidInput = error instanceof TaskInputError;
@@ -1604,7 +1619,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (info.type !== PointerEventTypes.POINTERDOWN || info.event.button !== 0 || !this.placementActive) return;
     void this.placement
       .place(scene, this.floorMesh, this.stageModels, () => this.scene === scene && this.isEditMode())
-      .catch(error => console.error('[EditScene] placement failed', error));
+      .catch(() => console.error('[EditScene] placement failed'));
   }
 
   private spawnAntennaAt(point: Vector3, placedOn: GisPlacementSurface): void {

@@ -414,7 +414,7 @@ function parseUeList(payload: Record<string, unknown>, ctx: ApiCoordinateContext
         const point = readRelativeMeters(r['position'], ctx.anchor);
         return {
           id: Number.isFinite(id) ? id : idx + 1,
-          floorId: Number(r['floorId'] ?? 1),
+          ...(r['floorId'] != null && { floorId: Number(r['floorId']) }),
           position: point ? [point.x, point.y, point.z] as [number, number, number] : readLegacyPosition(r['position']),
           rxGain: Number(r['rxGain'] ?? 0),
         };

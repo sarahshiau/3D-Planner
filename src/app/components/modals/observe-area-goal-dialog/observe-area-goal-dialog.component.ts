@@ -2,7 +2,7 @@ import { TranslationService } from '../../../services/translation.service';
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
-export type ObserveGoalKind = 'quality' | 'strength' | 'coverage' | 'throughput';
+export type ObserveGoalKind = 'quality' | 'strength' | 'coverage' | 'throughput' | 'ulThroughput';
 export type ObserveGoalOp = '>=' | '<=';
 
 export interface ObserveAreaGoalRow {
@@ -30,17 +30,19 @@ export class ObserveAreaGoalDialogComponent {
     { value: 'quality', label: '訊號品質', unit: 'dB', defaultValue: 15 },
     { value: 'strength', label: '訊號強度', unit: 'dBm', defaultValue: -90 },
     { value: 'coverage', label: '訊號覆蓋', unit: '%', defaultValue: 95 },
-    { value: 'throughput', label: '傳輸速率', unit: 'Mbps', defaultValue: 5 },
+    { value: 'throughput', label: '下行傳輸速率', unit: 'Mbps', defaultValue: 5 },
+    { value: 'ulThroughput', label: '上行傳輸速率', unit: 'Mbps', defaultValue: 5 },
   ];
 
-  opOptions: ObserveGoalOp[] = ['>=', '<='];
+  readonly opOptions: ObserveGoalOp[] = ['>='];
+  readonly thresholdOps: ObserveGoalOp[] = ['>=', '<='];
   rows: ObserveAreaGoalRow[] = [];
 
   constructor() {
     const source = this.data?.rows?.length ? this.data.rows : [this.createRow()];
     this.rows = source.map((row) => ({
       goal: row.goal,
-      op: row.op === '<=' ? '<=' : '>=',
+      op: row.goal !== 'coverage' && row.op === '<=' ? '<=' : '>=',
       value: Number(row.value),
     }));
   }
@@ -55,6 +57,7 @@ export class ObserveAreaGoalDialogComponent {
 
   onGoalChange(row: ObserveAreaGoalRow, goal: ObserveGoalKind): void {
     row.goal = goal;
+    if (goal === 'coverage') row.op = '>=';
     const option = this.goalOptions.find((item) => item.value === goal);
     if (option) {
       row.value = option.defaultValue;

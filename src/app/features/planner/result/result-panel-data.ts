@@ -970,6 +970,7 @@ export class ResultPanelData {
 
     const storeRows = this.source.fieldDomainState()?.existingBs ?? [];
     return storeRows
+      .filter((row) => isAccessPointRow(row) === (this.selection().protocol === 'Wi-Fi'))
       .map((row) => this.buildBsObjectRowVm(row, 'default'))
       .filter((row): row is BsObjectRowVm => !!row)
       .sort((a, b) => a.id - b.id);
@@ -1306,6 +1307,7 @@ export class ResultPanelData {
     const out = this.bsAnalysisApiSource;
     if (!out) return [];
 
+    const wifi = this.selection().network !== '5G' && this.selection().protocol === 'Wi-Fi';
     const raw =
       out.bsPerformanceList ??
       (Array.isArray(out.bsAnalysis) ? out.bsAnalysis : null) ??
@@ -1318,6 +1320,12 @@ export class ResultPanelData {
           pick(b.siteLabel) || pick(b.bsName) || pick(b.name) || this.localize('基站 {{id}}', { id: i + 1 });
         if (this.isForbiddenBsAnalysisCardTitle(siteLabel)) {
           siteLabel = this.localize('基站 {{id}}', { id: i + 1 });
+        }
+        if (wifi) {
+          const id = asFiniteNumber(b.apId ?? b.apID ?? b.id ?? b.ID ?? b.bsId);
+          if (id != null || !pick(b.siteLabel) || /^基站|^既有基地/.test(siteLabel)) {
+            siteLabel = this.localize('AP {{id}}', { id: id ?? i + 1 });
+          }
         }
         return {
           siteLabel,
@@ -1332,7 +1340,6 @@ export class ResultPanelData {
       });
     }
 
-    const wifi = this.selection().network !== '5G' && this.selection().protocol === 'Wi-Fi';
     const chosenBs =
       wifi && Array.isArray(out.chosenApList?.defaultAp)
         ? out.chosenApList.defaultAp
@@ -1361,9 +1368,10 @@ export class ResultPanelData {
           : [];
 
     const mappedRows: BsTptRowVm[] = chosenBs.map((bs: any, index: number) => {
-      const id = asFiniteNumber(bs?.ID ?? bs?.id ?? bs?.bsID);
-      const siteLabel =
-        id != null
+      const id = asFiniteNumber(bs?.apId ?? bs?.apID ?? bs?.ID ?? bs?.id ?? bs?.bsID ?? bs?.bsId);
+      const siteLabel = wifi
+        ? this.localize('AP {{id}}', { id: id ?? index + 1 })
+        : id != null
           ? this.localize('既有基地{{id}}', { id: Math.trunc(id) })
           : this.localize('基站 {{id}}', { id: index + 1 });
 

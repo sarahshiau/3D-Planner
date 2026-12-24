@@ -2,9 +2,9 @@ const { installGisEditorAccess } = require('./gis-editor-browser.cjs');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fullProtocolRequestBaselines = {
-  '5G': { count: 8, digest: '359d2e8597235be50f7803014d76749ce8ab9a1ad76839cdfdf5da59527d9584' },
-  'WiFi': { count: 8, digest: '959031fa18b90d4feadc576a9d3d9690ef51c49f0c735b13909bd28151496964' },
-  '5G+WiFi': { count: 8, digest: '71747dc2ded51ea4e5ad190631243c37e5c631d0b4ccc74f80aebd7d30df6bc7' },
+  '5G': { count: 8, digest: '8785770ab89bd9c68c4e9d9d89321febbcca2b592cf27bbbd5bc412ad7448237' },
+  'WiFi': { count: 8, digest: '33ac526821672dd54ad954834a2a8531ab3193f5aac24d91012775cfc53dcfbc' },
+  '5G+WiFi': { count: 8, digest: '2ef87462dc2203590a5ca43bff5bb512333f6ceab1627db32dd0155c0ec45604' },
 };
 const fs = require('node:fs');
 const http = require('node:http');
@@ -112,7 +112,7 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
       requests.push({ endpoint, body });
       if (settings.holdStoreResult) await settings.holdStoreResult;
       status = settings.storeResultStatus ?? 200;
-      json = { msg: 'saved' };
+      json = { msg: settings.storeResultMessage ?? 'saved' };
     }
     try {
       await route.fulfill({ status, headers, json });

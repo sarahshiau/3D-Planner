@@ -49,6 +49,9 @@ export function defaultTddConfig() {
     txPowerMax: 24,
     txPowerUnit: 'dBm' as 'dBm' | 'mW',
     centerFreqMHz: 3600,
+    // Old TDD projects can carry an independent uplink. New symmetric
+    // configurations continue to use their shared set of controls.
+    uplink: undefined as { ulCenterFreqMHz: number; ulScsKHz: number; ulBandwidthMHz: number } | undefined,
     spreadFactor: 1,
     scsKHz: 30,
     bandwidthMHz: 100,

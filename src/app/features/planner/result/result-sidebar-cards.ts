@@ -98,9 +98,9 @@ function normalizeObjectPanelFieldLabel(label: string): string {
     發射功率: bs.power,
     下行參數: bs.dlMcs,
     上行參數: bs.ulMcs,
-    Position: objectPanelLabels.ris.type,
+    Position: objectPanelLabels.ris.position,
     Angle: objectPanelLabels.ris.frequencyBand,
-    位置: objectPanelLabels.ris.type,
+    位置: objectPanelLabels.ris.position,
     角度: objectPanelLabels.ris.frequencyBand,
     'Signal Quality': objectPanelLabels.ue.signalQuality,
     'Signal Strength': objectPanelLabels.ue.signalStrength,
@@ -265,7 +265,7 @@ export function pickNumericId(row: any, fallbackIndex?: number): number {
 
 export function resolveBsId(row: any): number | null {
   if (!row || typeof row !== 'object') return null;
-  for (const key of ['seq', 'bsId', 'bsID', 'id', 'ID'] as const) {
+  for (const key of ['apId', 'apID', 'seq', 'bsId', 'bsID', 'id', 'ID'] as const) {
     const n = asFiniteNumber(row[key]);
     if (n !== null) return Math.trunc(n);
   }
@@ -317,13 +317,13 @@ function formatAngleRange(range: unknown): string {
   return `${a} ~ ${b}`;
 }
 
-function resolveBsTitle(row: any, localize: UiText): string {
+function resolveBsTitle(row: any, localize: UiText, wifi = false): string {
   const explicit = row?.title ?? row?.name;
   if (explicit != null && String(explicit).trim() !== '' && String(explicit).trim() !== '—') {
     return String(explicit).trim();
   }
   const id = resolveBsId(row);
-  return localize('基站 {{id}}', { id: id ?? '—' });
+  return localize(wifi ? 'AP {{id}}' : '基站 {{id}}', { id: id ?? '—' });
 }
 
 function formatBsMimoLayer(value: unknown): string {
@@ -343,12 +343,9 @@ function resolveRisTitle(row: any, rowIndex?: number): string {
   // seq = instance 序號（若 API 有回傳）
   const seq = asFiniteNumber(row?.seq);
   if (seq !== null) return `RIS ${seq}`;
-  // rowIndex = 在 chosen 陣列中的位置，作為穩定的 instance 顯示編號
-  if (rowIndex !== undefined) return `RIS ${rowIndex + 1}`;
-
-  // id/ID = API 分配的 per-instance 數字 ID（若存在且 > 0 才使用）
-  const instId = asFiniteNumber(row?.id ?? row?.ID);
-  if (instId !== null && instId > 0) return `RIS ${instId}`;
+  const instId = asFiniteNumber(row?.id ?? row?.ID ?? row?.entityId);
+  if (instId !== null && instId > 0) return 'RIS ' + instId;
+  if (rowIndex !== undefined) return 'RIS ' + (rowIndex + 1);
   // risID 為 model 型號 ID，多個 instance 會重複，僅作最後手段
   const rid = asFiniteNumber(row?.risID);
   if (rid !== null) return `RIS ${rid}`;
@@ -477,10 +474,17 @@ export function buildBsObjectRowVm(
   const idNum = resolveBsId(row) ?? -1;
   const L = objectPanelLabels.bs;
   const idShown = resolveBsId(row);
-  const isWifi = row?.protocol === 'Wi-Fi' || row?.params?.wifiProtocol != null || data.protocol === 'Wi-Fi';
+  const isWifi =
+    row?.apId != null ||
+    row?.apID != null ||
+    row?.protocol === 'Wi-Fi' ||
+    row?.params?.wifiProtocol != null ||
+    data.protocol === 'Wi-Fi';
   const localize = data.localize ?? sourceText;
   const locations = [
-    ...(row.installKind === 'das' ? [] : [{ label: '基站位置', value: data.location() }]),
+    ...(row.installKind === 'das'
+      ? []
+      : [{ label: isWifi ? 'AP 位置' : '基站位置', value: data.location() }]),
     ...(data.antennaLocations ?? []).map((value, index) => ({
       label: localize('天線 {{id}} 位置', {
         id: data.antennaIds?.[index] ?? row.antenna?.[index]?.id ?? index + 1,
@@ -505,7 +509,7 @@ export function buildBsObjectRowVm(
               : row?.ID != null
                 ? String(row.ID)
                 : null,
-      title: resolveBsTitle(row, localize),
+      title: resolveBsTitle(row, localize, true),
       type,
       items: [
         { label: 'AP編號', value: idShown != null ? String(idShown) : '—' },
@@ -572,7 +576,9 @@ export function buildRisObjectRowVm(
   if (!row) return null;
   const L = objectPanelLabels.ris;
   const idNum = pickNumericId(row, rowIndex);
-  const displayId = asFiniteNumber(row?.risId ?? row?.risID ?? row?.id ?? row?.ID) ?? idNum;
+  const displayId =
+    asFiniteNumber(row?.id ?? row?.ID ?? row?.entityId ?? row?.seq) ??
+    (rowIndex != null ? rowIndex + 1 : idNum);
 
   const vm: RisObjectRowVm = {
     id: idNum,

@@ -1,3 +1,4 @@
+import { Matrix } from '@babylonjs/core';
 import {
   AbstractMesh,
   Color3,
@@ -384,7 +385,25 @@ export function createGisPrimitive(
       ? MeshBuilder.CreateSphere(`obstacle_sphere_${stamp}`, { diameter: size }, scene)
       : kind === 'cylinder'
         ? MeshBuilder.CreateCylinder(`obstacle_cylinder_${stamp}`, { height: size, diameter: size }, scene)
-        : MeshBuilder.CreateBox(`obstacle_box_${stamp}`, { size }, scene);
+        : kind === 'trapezoid'
+          ? MeshBuilder.ExtrudePolygon(
+              `obstacle_trapezoid_${stamp}`,
+              {
+                // The shape is a trapezoid in plan view. The API supplies the
+                // bounding dimensions only, so centre a half-width short edge.
+                shape: [
+                  new Vector3(-size / 2, 0, -size / 2),
+                  new Vector3(size / 2, 0, -size / 2),
+                  new Vector3(size / 4, 0, size / 2),
+                  new Vector3(-size / 4, 0, size / 2),
+                ],
+                depth: size,
+              },
+              scene,
+              earcut,
+            )
+          : MeshBuilder.CreateBox(`obstacle_box_${stamp}`, { size }, scene);
+  if (kind === 'trapezoid') mesh.bakeTransformIntoVertices(Matrix.Translation(0, size / 2, 0));
   mesh.position.set(point.x, point.y + size / 2, point.z);
   mesh.isPickable = true;
   mesh.metadata = { ...mesh.metadata, type: 'obstacle', obstacleKind: kind, placedOn };

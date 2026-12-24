@@ -11,7 +11,7 @@ import { GlbTestService } from 'src/app/services/glb-test.service';
 import { CommittedMapData } from 'src/app/models/committed-map-data.model';
 import { AlertService } from 'src/app/services/alert.service';
 import { ProjectHistoryService } from 'src/app/services/project-history.service';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, finalize } from 'rxjs';
 import { take } from 'rxjs/operators';
 import { AuthService } from 'src/app/services/auth.service';
 import { TaskApiService } from 'src/app/services/task-api.service';
@@ -258,7 +258,7 @@ export class NewProjectComponent implements OnInit {
         },
         error: (err) => {
           if (requestVersion !== this.launchRequestVersion) return;
-          console.error('[NewProject] getHistoryDetail failed', err);
+          console.error('[NewProject] getHistoryDetail failed');
           const msg = String(err?.error?.msg ?? err?.message ?? '').trim();
           this.alertService.error(msg ? this.language.instant('編輯失敗：{{message}}', { message: msg }) : '編輯失敗，請稍後再試。');
         },
@@ -283,7 +283,7 @@ export class NewProjectComponent implements OnInit {
       const sessionId = this.auth.getSessionInfo();
       this.taskApi
         .deleteTaskGroup(groupId, sessionId)
-        .pipe(take(1))
+        .pipe(take(1), finalize(() => { this.deleting = false; }))
         .subscribe({
           next: (res) => {
             const count = res?.deletedCount;
@@ -294,11 +294,8 @@ export class NewProjectComponent implements OnInit {
             this.loadHistoryProjects();
           },
           error: (err) => {
-            console.error('[NewProject] deleteTaskGroup failed', err);
+            console.error('[NewProject] deleteTaskGroup failed');
             this.alertService.error(this.resolveDeleteErrorMessage(err));
-          },
-          complete: () => {
-            this.deleting = false;
           },
         });
     });
@@ -325,18 +322,15 @@ export class NewProjectComponent implements OnInit {
         const sessionId = this.auth.getSessionInfo();
         this.taskApi
           .deleteTask(taskId, sessionId)
-          .pipe(take(1))
+          .pipe(take(1), finalize(() => { this.deleting = false; }))
           .subscribe({
             next: () => {
               this.alertService.success('刪除成功');
               this.loadHistoryProjects();
             },
             error: (err) => {
-              console.error('[NewProject] deleteTask failed', err);
+              console.error('[NewProject] deleteTask failed');
               this.alertService.error(this.resolveDeleteErrorMessage(err));
-            },
-            complete: () => {
-              this.deleting = false;
             },
           });
       });
@@ -495,7 +489,7 @@ export class NewProjectComponent implements OnInit {
       this.glbFieldSizeAuto = true;
     } catch (err) {
       if (this.selectedGlbFile !== file) return;
-      console.warn('[NewProject] GLB field size measure failed', err);
+      console.warn('[NewProject] GLB field size measure failed');
       this.alertService.info('無法自動讀取 GLB 尺寸，請手動輸入場域尺寸');
       this.glbDefaultFieldSize = null;
       this.glbFieldSizeAuto = false;
@@ -532,7 +526,7 @@ export class NewProjectComponent implements OnInit {
         .map((item) => String(item.taskName ?? '').trim())
         .filter(Boolean);
     } catch (err) {
-      console.error('[NewProject] load taskNameGroupList failed', err);
+      console.error('[NewProject] load taskNameGroupList failed');
       this.existingTaskNames = [];
     }
   }

@@ -24,8 +24,8 @@ export interface ExistingBsPlacementConfig {
 
 export interface ExistingBsDuplexTddParam {
   frameRatio?: number;
-  dl: { frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
-  ul: { frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
+  dl: { frameRatio?: number; frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
+  ul: { frameRatio?: number; frequency: number; bandwidth: number | string; scs: number | string; mcsTable: string; mimo: number };
 }
 
 export interface ExistingBsDuplexFddParam {
@@ -224,6 +224,7 @@ export interface IntelligentPanelFieldRow extends FieldRowBase {
 }
 
 export interface CandidateBsFieldRow extends FieldRowBase {
+  pool?: 'bs' | 'ap';
   candidateId?: number;
   category: 'candidateBs';
   x: number;
@@ -252,6 +253,7 @@ export interface CandidateRisFieldRow extends Omit<IntelligentPanelFieldRow, 'ca
 }
 
 export interface UeFieldRow extends FieldRowBase {
+  floorId?: number;
   entityId?: number;
   category: 'ue';
   x: number;
@@ -320,7 +322,7 @@ export interface SubfieldRow {
   sortOrder?: number;
   name?: string;
   color?: string;
-  shapeType: FieldPlanarShapeType;
+  shapeType: FieldPlanarShapeType | 'circle';
   vertices: FieldPlanarVertex[];
   rotateAngle: number;
   rotateCenter: FieldPlanarVertex;

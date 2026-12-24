@@ -6,6 +6,7 @@ import type { RisApi } from '../../../models/ris.model';
 import { FieldDomainStoreService } from '../../../services/field-domain-store.service';
 import { PathLossModelService } from '../../../services/pathloss-model.service';
 import { ResultDataService, type ResultApiResponse } from '../../../services/result-data.service';
+import { AuthService } from '../../../services/auth.service';
 import { RisService, type RisProfileDto } from '../../../services/ris.service';
 import { ResultPanelData } from './result-panel-data';
 import { readSettingInput, type ResultPanelSelection } from './result-panel-input';
@@ -18,6 +19,7 @@ export class ResultPanelDataSource {
   readonly preview = inject(ResultDataService).resultMvp;
   private readonly fieldDomainStore = inject(FieldDomainStoreService);
   private readonly pathLossModels = inject(PathLossModelService);
+  private readonly auth = inject(AuthService);
   private readonly risService = inject(RisService);
   private readonly settingInput = computed(() => readSettingInput(this.result()));
   private readonly risCatalogById = signal<Record<number, RisApi>>({});
@@ -36,7 +38,7 @@ export class ResultPanelDataSource {
   constructor() {
     effect((onCleanup) => {
       const session = this.settingInput()?.sessionId;
-      if (!session) return;
+      if (!session || !this.auth.canUseRis()) return;
 
       const request = this.risService.loadRisListFromApi(session).subscribe({
         next: (list) => {
@@ -60,12 +62,12 @@ export class ResultPanelDataSource {
       const input = this.settingInput();
       const rows = input?.risList?.defaultRis ?? [];
       const session = input?.sessionId;
-      if (!rows.length || !session) return;
+      if (!rows.length || !session || !this.auth.canUseRis()) return;
 
       const requests = new Subscription();
       onCleanup(() => requests.unsubscribe());
       for (const row of rows) {
-        const risId = asFiniteNumber(row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id);
+        const risId = asFiniteNumber(row?.modelId ?? row?.libRisId ?? row?.risId ?? row?.risID ?? row?.id);
         const profileId = asFiniteNumber(row?.profileId ?? row?.profileID);
         if (risId === null || profileId === null || risId <= 0 || profileId <= 0) continue;
 

@@ -78,7 +78,7 @@ export const LEGACY_SIMULATION_REQUEST_DEFAULTS = {
                 mimo: 1,
               },
               ul: {
-                frameRatio: 70,
+                frameRatio: 30,
                 frequency: 4850,
                 bandwidth: '100',
                 scs: '30',
@@ -123,7 +123,7 @@ export const LEGACY_SIMULATION_REQUEST_DEFAULTS = {
                 mimo: 1,
               },
               ul: {
-                frameRatio: 70,
+                frameRatio: 30,
                 frequency: 4850,
                 bandwidth: '100',
                 scs: '30',

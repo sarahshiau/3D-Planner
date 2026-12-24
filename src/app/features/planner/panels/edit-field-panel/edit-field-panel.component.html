@@ -20,7 +20,7 @@
             : toggleFieldSettingSection(section)
         ">
         <span class="field-accordion-title">
-            {{ section.title | translate }}
+            {{ (section.id === 'availableBs' && hasApCandidates ? '基站與 AP 候選位置' : section.title) | translate }}
         </span>
 
         <!-- 右側數量 badge -->
@@ -439,10 +439,11 @@
             </div>
 
             <div *ngSwitchCase="'availableBs'" class="simple-item-list">
+            <small *ngIf="hasApCandidates">{{ '規劃僅支援 5G 場域' | translate }}</small>
             <ng-container *ngIf="availableBsList.length > 0; else emptyAvailableBs">
             <div class="simple-item" *ngFor="let item of availableBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('candidateBs', item.id, 'availableBs')">
                 <div class="simple-item-header">
-                <span>{{ '可放置基站位置' | translate }} {{ item.seq }}</span>
+                <span>{{ (item.pool === 'ap' ? '可放置 AP 位置' : '可放置基站位置') | translate }} {{ item.candidateId ?? item.seq }}</span>
 
                 <div class="row-actions">
                   <button

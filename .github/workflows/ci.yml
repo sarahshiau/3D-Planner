@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NG_CLI_ANALYTICS: "false"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm run check:inventory
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - name: Run unit tests and record TAP results
+        shell: bash
+        run: |
+          mkdir -p issue-results
+          npm test | tee issue-results/tests.tap
+      - name: Install the locked Playwright Chromium and OS dependencies
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Build the development bundle for the browser fixtures
+        id: build
+        run: npm run build -- --configuration development --progress=false
+      - name: Verify the issue inventory, linked tests and F01 against this build
+        run: npm run check:issues -- --tap issue-results/tests.tap
+      - name: Run the complete browser suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: npm run test:browser 2>&1 | tee issue-results/browser.log
+      - name: Save issue and browser evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue-results-${{ github.run_attempt }}
+          path: issue-results/
+          if-no-files-found: warn
+          retention-days: 14

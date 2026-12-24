@@ -4,6 +4,7 @@ node_modules/
 *.zip
 # Angular build output
 dist/
+/issue-results/
 .angular/
 
 # OS

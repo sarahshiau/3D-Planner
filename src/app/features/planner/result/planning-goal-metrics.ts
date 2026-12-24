@@ -6,9 +6,9 @@ export type Metric = 'coverage' | 'sinr' | 'rsrp' | 'throughput' | 'latency';
 type Direction = 'UL' | 'DL';
 export type Scope = 'field' | 'ue';
 export type Comparison = '>=' | '<=';
-type Threshold = { op: Comparison; value: number; direction?: Direction };
+type Threshold = { op: Comparison | '<'; value: number; direction?: Direction };
 type RatioGoal = { metric: Metric; target: number | null; threshold?: Threshold };
-export type AreaGoal = { metric: Metric; target: number; op: Comparison };
+export type AreaGoal = { direction?: Direction; metric: Metric; target: number; op: Comparison };
 
 export function record(value: unknown): RecordValue {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as RecordValue) : {};
@@ -46,7 +46,7 @@ export function matchStatus(actual: number | null, target: number | null, op: Co
 
 function threshold(value: unknown, op: unknown, direction?: Direction): Threshold | undefined {
   const parsed = asFiniteNumber(value);
-  return parsed === null ? undefined : { value: parsed, op: compare(op), direction };
+  return parsed === null ? undefined : { value: parsed, op: op === '<' ? '<' : compare(op), direction };
 }
 
 export function fromSubmittedMetric(scope: Scope, metric: Metric, value: unknown): RatioGoal[] {
@@ -54,13 +54,13 @@ export function fromSubmittedMetric(scope: Scope, metric: Metric, value: unknown
   if (node['activate'] !== true) return [];
   if (metric === 'coverage') return [{ metric, target: ratioMetric(node) ?? ratio(rows(node['ratio'])[0]) }];
   if (metric === 'latency' && node['expectedDelay'] != null) {
-    return [{ metric, target: ratio(node['ratio']), threshold: threshold(node['expectedDelay'], '<=') }];
+    return [{ metric, target: ratio(node['ratio']), threshold: threshold(node['expectedDelay'], '<') }];
   }
   const list = Array.isArray(node['ratio']) ? node['ratio'] : [node['ratio']];
   return list.flatMap((entry) => {
     const row = record(entry);
     const target = ratio(scope === 'ue' ? (row['countRatio'] ?? row['areaRatio']) : row['areaRatio']);
-    const op = row['compliance'] ?? (metric === 'latency' ? '<=' : '>=');
+    const op = metric === 'latency' ? '<' : (row['compliance'] ?? '>=');
     const filters =
       metric === 'throughput'
         ? [threshold(row['ULValue'], op, 'UL'), threshold(row['DLValue'], op, 'DL')]
@@ -86,7 +86,7 @@ export function fromSnapshotMetric(scope: Scope, metric: Metric, value: unknown)
     const dir = metric === 'throughput' ? (row['ulDl'] === 'UL' ? 'UL' : 'DL') : undefined;
     const filter = threshold(
       row['value'] ?? row[metric === 'sinr' ? 'qualityDb' : metric === 'rsrp' ? 'strengthDbm' : 'mbps'],
-      row['op'] ?? (metric === 'latency' ? '<=' : '>='),
+      metric === 'latency' ? '<' : (row['op'] ?? '>='),
       dir,
     );
     const areaPct = asFiniteNumber(row['areaPct']);
@@ -216,8 +216,19 @@ export function areaActual(goal: AreaGoal, row: unknown): number | null {
           avg['averageRssi'],
       );
     case 'throughput':
+      if (goal.direction === 'UL') {
+        return asFiniteNumber(
+          record(record(stat['throughput'])['avg'])['ulThroughput'] ??
+            avg['ulTptAvg'] ??
+            avg['averageUlThroughput'] ??
+            avg['ulThroughput'],
+        );
+      }
       return asFiniteNumber(
         record(record(stat['throughput'])['avg'])['dlThroughput'] ??
+          avg['dlTptAvg'] ??
+          avg['averageDlThroughput'] ??
+          avg['dlThroughput'] ??
           avg['averageThroughput'] ??
           avg['throughputAvg'] ??
           avg['avgThroughput'],

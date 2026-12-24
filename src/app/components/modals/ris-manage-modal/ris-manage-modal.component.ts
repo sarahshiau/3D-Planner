@@ -162,10 +162,10 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       const message = err?.message || '';
 
       if (risID == null) {
-        console.error('[RisManageModal] add RIS failed', { status, message, err });
+        console.error('[RisManageModal] add RIS failed', { status });
         this.alertService.error('新增失敗：建立 RIS 未成功，請檢查欄位（尤其材質/頻段）或後端狀態。');
       } else {
-        console.error('[RisManageModal] add profile failed', { risID, status, message, err });
+        console.error('[RisManageModal] add profile failed', { risID, status });
         this.alertService.error(this.language.instant('反射面板 {{id}} 已建立，配置上傳失敗。請稍後到清單重新上傳。', { id: risID }));
       }
     } finally {
@@ -217,7 +217,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.errorMsg = '更新反射面板失敗，請稍後再試。';
-          console.error('[RisManageModal] update error:', err);
+          console.error('[RisManageModal] update error:');
           this.alertService.error('更新失敗，請檢查欄位（尤其材質/頻段）或後端狀態。');
         },
       });
@@ -270,7 +270,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
    * Refresh the list from service based on current preset.
    * Now calls backend API first, then filters by preset.
    */
-  private refreshList(): void {
+  refreshList(): void {
     // ===== [API-TPL v1.1][List Guard] =====
     if (this.loadingList) return;
 
@@ -295,8 +295,9 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
                   },
         error: (err) => {
           // ===== [API-TPL v1.1][Alert Spec] =====
+          this.rows = [];
           this.errorMsg = '載入反射面板失敗，請稍後再試。';
-          console.error('[RisManageModal] refreshList error:', err);
+          console.error('[RisManageModal] refreshList error:');
         },
       });
   }
@@ -313,7 +314,11 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
     if (this.isCustom) {
       this.loadMaterialOptions();
     }
-    this.refreshList();
+    if (this.loadingList || this.errorMsg) return;
+    this.risService.getRisRows(this.preset).pipe(take(1)).subscribe(rows => {
+      this.rows = rows;
+      this.clampPage();
+    });
   }
 
   private resolveMaterialLabel(materialId: number | string | undefined): string {
@@ -326,7 +331,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
     this.materialOptions = this.risService.getMaterialOptionsSnapshot();
   }
 
-  private loadMaterialOptions(): void {
+  loadMaterialOptions(): void {
     if (this.loadingMaterials) return;
 
     this.loadingMaterials = true;
@@ -334,7 +339,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
     this.risService
       .loadRisMaterialFromApi()
-      .pipe(take(1))
+      .pipe(take(1), finalize(() => { this.loadingMaterials = false; }))
       .subscribe({
         next: () => {
           this.syncMaterialOptionsFromService();
@@ -342,10 +347,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.materialLoadError = '材質清單載入失敗，請稍後再試。';
           this.materialOptions = [];
-          console.error('[RisManageModal] loadMaterialOptions error:', err);
-        },
-        complete: () => {
-          this.loadingMaterials = false;
+          console.error('[RisManageModal] loadMaterialOptions error:');
         },
       });
   }
@@ -365,7 +367,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
     this.risService
       .loadRisMaterialFromApi()
-      .pipe(take(1))
+      .pipe(take(1), finalize(() => { this.loadingMaterials = false; }))
       .subscribe({
         next: () => {
           this.syncMaterialOptionsFromService();
@@ -378,10 +380,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.materialLoadError = '材質清單載入失敗，請稍後再試。';
           this.alertService.error(this.materialLoadError);
-          console.error('[RisManageModal] ensureMaterialsLoaded error:', err);
-        },
-        complete: () => {
-          this.loadingMaterials = false;
+          console.error('[RisManageModal] ensureMaterialsLoaded error:');
         },
       });
   }
@@ -444,7 +443,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (rows) => { this.profilesRows = Array.isArray(rows) ? rows : []; },
         error: (err) => {
-          console.error('[RisManageModal] getRisProfiles failed', err);
+          console.error('[RisManageModal] getRisProfiles failed');
           this.alertService.error('讀取 Profile 失敗，請稍後再試。');
           this.profilesRows = [];
           this.profilesLoading = false;
@@ -480,21 +479,18 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
     this.risService
       .deleteRisOnApi(risID)
-      .pipe(take(1))
+      .pipe(take(1), finalize(() => { this.deleting = false; }))
       .subscribe({
         next: () => {
           this.alertService.success('刪除成功');
           this.refreshList(); // triggers GET /api/getRis/{session}
         },
         error: (err) => {
-          console.error('[RisManageModal] delete error', err);
+          console.error('[RisManageModal] delete error');
           this.alertService.error('刪除失敗，請稍後再試或確認後端狀態。');
           // rollback UI state
           row.__uiStatus = undefined;
         },
-        complete: () => {
-          this.deleting = false;
-        }
       });
     });
   }

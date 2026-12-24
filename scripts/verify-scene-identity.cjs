@@ -61,7 +61,11 @@ test('historical AP identifiers survive reload and a copy or edit uses its own p
   assert.equal(field.snapshot.existingBs[0].restoredAp, saved);
   field.updateExistingBs(original.id, { txPower: 24 });
   assert.equal(field.snapshot.existingBs[0].txPower, 24);
-  assert.equal(field.snapshot.existingBs[0].restoredAp, undefined);
+  const updated = field.snapshot.existingBs[0].restoredAp;
+  assert.notEqual(updated, saved);
+  assert.equal(updated.txPower, 24);
+  assert.deepEqual(updated.antenna, saved.antenna);
+  assert.equal(saved.txPower, 19);
   assert.equal(original.restoredAp, saved);
 });
 

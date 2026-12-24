@@ -107,7 +107,7 @@ export class TopBarComponent implements OnDestroy {
           this.router.navigate(['/login']);
         },
         error: (err) => {
-          console.warn('[TopBar] logout failed, clear local auth anyway', err);
+          console.warn('[TopBar] logout failed, clear local auth anyway');
           this.router.navigate(['/login']);
         }
       });

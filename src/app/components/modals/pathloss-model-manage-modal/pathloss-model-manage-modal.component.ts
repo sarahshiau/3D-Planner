@@ -99,7 +99,7 @@ export class PathlossModelManageModalComponent implements OnInit {
     try {
       await this.loadRows(this.auth.getSessionInfo());
     } catch (error) {
-      console.error('[PathlossManageModal] refresh failed', error);
+      console.error('[PathlossManageModal] refresh failed');
       this.alertService.error('載入衰減模型清單失敗，請稍後再試。');
     }
   }
@@ -129,7 +129,7 @@ export class PathlossModelManageModalComponent implements OnInit {
       const model = rows.find(row => row.id === id);
       if (model && Number.isSafeInteger(id) && id > 0) return model;
     } catch (error) {
-      console.error('[PathlossManageModal] failed to read saved model', error);
+      console.error('[PathlossManageModal] failed to read saved model');
     }
     this.alertService.info('衰減模型已儲存，暫時無法讀取新係數。請重新整理清單。');
     return;
@@ -237,7 +237,7 @@ export class PathlossModelManageModalComponent implements OnInit {
       }
       this.closeEdit();
     } catch (error) {
-      console.error('[PathlossManageModal] update failed', error);
+      console.error('[PathlossManageModal] update failed');
       const fallback = '更新衰減模型失敗，請稍後再試。';
       this.alertService.error(payload.file ? this.fileErrorMessage(error, fallback) : fallback);
     } finally {
@@ -259,7 +259,7 @@ export class PathlossModelManageModalComponent implements OnInit {
         });
         await this.refresh();
       } catch (error) {
-        console.error('[PathlossManageModal] delete failed', error);
+        console.error('[PathlossManageModal] delete failed');
         this.alertService.error('刪除衰減模型失敗，請稍後再試。');
       } finally {
         this.deleting = false;
@@ -342,7 +342,7 @@ export class PathlossModelManageModalComponent implements OnInit {
       }
     } catch (error) {
       this.removePendingRow(pendingKey);
-      console.error('[PathlossManageModal] add failed', error);
+      console.error('[PathlossManageModal] add failed');
       const fallback = '新增衰減模型失敗，請確認資料後再試。';
       this.alertService.error(payload.mode === 'import' ? this.fileErrorMessage(error, fallback) : fallback);
     } finally {

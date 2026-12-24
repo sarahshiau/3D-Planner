@@ -30,6 +30,7 @@ function format(flag) {
     flag,
     'src/app/features/planner/**/*.ts',
     'scripts/check-quality.cjs',
+    'scripts/issue-audit/*.cjs',
     'scripts/verify-result-sidebar.cjs',
     'eslint.config.mjs',
     '.prettierrc.json',
@@ -56,17 +57,36 @@ const checks = {
     run([bin('@angular/cli', 'ng'), 'build', '--configuration', 'development', '--progress=false']);
   },
   test() {
-    run(['--test', ...regressionFiles(false)]);
+    run(['--test', '--test-reporter=tap', ...regressionFiles(false)]);
+  },
+  'check:issues'() {
+    run(['scripts/issue-audit/check.cjs']);
   },
   'test:browser'() {
-    for (const file of regressionFiles(true)) run([file]);
+    const suites = regressionFiles(true);
+    if (!suites.length) throw new Error('No browser suites found');
+    const failed = [];
+    for (const file of suites) {
+      console.log('Running ' + file);
+      const result = spawnSync(process.execPath, [file], {
+        cwd: root,
+        stdio: 'inherit',
+        timeout: 10 * 60 * 1000,
+      });
+      if (result.status !== 0) {
+        failed.push(file);
+        console.error(file, result.error ?? result.signal ?? result.status);
+      }
+    }
+    console.log('Browser suites passed: ' + (suites.length - failed.length) + '/' + suites.length);
+    if (failed.length) throw new Error('Browser failures: ' + failed.join(', '));
   },
 };
 
 const selection = process.argv[2];
 const selected = selection
   ? [selection]
-  : ['typecheck', 'lint', 'format:check', 'build', 'test', 'test:browser'];
+  : ['typecheck', 'lint', 'format:check', 'build', 'test', 'check:issues', 'test:browser'];
 for (const check of selected) {
   if (!Object.hasOwn(checks, check)) {
     console.error(`Unknown quality check ${check}`);

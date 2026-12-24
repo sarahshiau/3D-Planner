@@ -563,7 +563,7 @@ test('a ray tracing failure stops planning and simulation before either result r
     const failed = { progress: -1, error: { code: 'RT_ENGINE_ERROR' } };
     const { flow, calls, run } = createWorkflow({ poll: () => of({ pathLoss: { progress: 100 }, rayTracing: failed }) });
     flow.restoreProject('project-a', 'Project A');
-    await assert.rejects(run(new AbortController(), [], mode), mode === 'planning' ? /RT_ENGINE_ERROR/ : /progress: -1/);
+    await assert.rejects(run(new AbortController(), [], mode), mode === 'planning' ? /RT_ENGINE_ERROR/ : /射線追蹤.*RT_ENGINE_ERROR/);
     assert.equal(calls.at(-1)[0], 'poll');
   }
 });
@@ -713,7 +713,7 @@ test('a planning engine TIMEOUT stops polling and identifies the backend, not th
 });
 
 test('planning never retries calculate, invalid sessions or result reads on a progress retry policy', async () => {
-  for (const [phase, status] of [['calculate', 504], ['poll', 401], ['poll', 404], ['result', 504]]) {
+  for (const [phase, status] of [['calculate', 422], ['poll', 401], ['poll', 404], ['result', 504]]) {
     const { flow, calls, run } = createWorkflow({
       poll: () => of({ pathLoss: { progress: 100 }, rayTracing: null }),
       [phase]: () => throwError(() => ({ status })),
@@ -954,3 +954,30 @@ test('GIS snapshot capture registers map data once and detaches the measured obs
   assert.equal(snapshot.floorHeight, 14);
 });
 
+test('F113 lost writes check the same project once and never automatically repeat a POST', async () => {
+  for (const phase of ['calculate','submit','save']) {
+    const {flow,calls,run}=createWorkflow({
+      [phase]:()=>throwError(()=>({status:phase==='calculate'?504:0})),
+      poll:()=>of({pathLoss:{progress:100},rayTracing:null}),
+    });
+    flow.restoreProject('project-a','Project A');
+    const result=await run(new AbortController(),[],phase==='calculate'?'planning':'simulation');
+    assert.equal(result.task.taskId,'project-a');
+    assert.deepEqual(calls.filter(([op])=>op==='poll'),[['poll','project-a','session-a']]);
+    assert.equal(calls.filter(([op])=>op===phase).length,1);
+    if(phase==='save') assert.ok(!calls.some(([op])=>op==='submit'));
+  }
+});
+test('F113 a missing progress record cannot confirm rejection or justify replaying a copy', async () => {
+  for(const status of [404,500]) {
+    const {flow,calls,run}=createWorkflow({submit:()=>throwError(()=>({status:0})),poll:()=>throwError(()=>({status}))});
+    flow.restoreProject('project-a','Project A');
+    await assert.rejects(run(),e=>flow.classifyComputeFailure(e).kind==='unknown');
+    assert.deepEqual(calls.map(([op])=>op),['save','submit','poll']);
+  }
+  const {flow,calls,run}=createWorkflow({save:()=>throwError(()=>({status:0}))});
+  flow.restoreProject('project-a','Project A');
+  flow.restoreStoredResult('project-a','session-a',true);
+  await assert.rejects(run(),e=>flow.classifyComputeFailure(e).kind==='unknown');
+  assert.deepEqual(calls.map(([op])=>op),['save']);
+});

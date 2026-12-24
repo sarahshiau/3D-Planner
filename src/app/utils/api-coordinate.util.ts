@@ -577,7 +577,7 @@ function rewriteUe(raw: unknown, index: number, ctx: ApiCoordinateContext): Reco
   if (!source) return null;
   return {
     id: finite(source['id']) ?? index + 1,
-    floorId: finite(source['floorId']) ?? 1,
+    ...(source['floorId'] != null && { floorId: finite(source['floorId']) ?? 1 }),
     position: rewriteEntityPosition(source['position'], ctx),
     rxGain: finite(source['rxGain']) ?? 0,
   };

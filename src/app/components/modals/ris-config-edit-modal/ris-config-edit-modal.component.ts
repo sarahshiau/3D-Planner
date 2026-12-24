@@ -154,7 +154,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
           this.loadRawData();
         } catch (e: any) {
           this.errorMsg = '讀取場型失敗，請稍後再試。';
-          console.error('[RisConfigEditModal] loadRawData failed', e);
+          console.error('[RisConfigEditModal] loadRawData failed');
         }
       }, 0);
     }
@@ -199,7 +199,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
                   },
         error: (err) => {
           this.errorMsg = '讀取配置資料失敗，請稍後再試。';
-          console.error('[RisConfigEditModal] loadRawData error:', err);
+          console.error('[RisConfigEditModal] loadRawData error:');
         },
         complete: () => {
           this.isLoading = false;

@@ -1,6 +1,6 @@
 import { TranslationService } from '../../../services/translation.service';
 import { inject, Component, EventEmitter, Output, Input, OnInit } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, finalize } from 'rxjs';
 import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
 import { resolveAntennaTypeLabel } from '../../../models/existing-bs-settings.helper';
 import type { AntennaUpsertDraft, AntennaEditConfirmPayload } from '../../../models/antenna/antenna.draft';
@@ -40,6 +40,7 @@ export class AntennaManageModalComponent implements OnInit {
   addOpen = false;
   uploading = false;
   loadingList = false;
+  listFailed = false;
 
 
   get isCustom(): boolean {
@@ -72,8 +73,9 @@ export class AntennaManageModalComponent implements OnInit {
 
   refresh(): void {
     this.loadingList = true;
+    this.listFailed = false;
 
-    this.antennaService.getAntennas().subscribe({
+    this.antennaService.getAntennas().pipe(finalize(() => { this.loadingList = false; })).subscribe({
       next: (list) => {
         const rows = (list ?? []).map((item: any) => {
           const row: AntennaListRow = {
@@ -94,11 +96,10 @@ export class AntennaManageModalComponent implements OnInit {
         this.customRows = rows.filter(r => r.property === 'customized');
         this.clampPage();
       },
-      error: (err) => {
-        console.error('[AntennaManageModal] refresh failed', err);
-      },
-      complete: () => {
-        this.loadingList = false;
+      error: () => {
+        this.systemRows = [];
+        this.customRows = [];
+        this.listFailed = true;
       }
     });
   }
@@ -289,7 +290,7 @@ export class AntennaManageModalComponent implements OnInit {
                 this.refresh();
       },
       error: (err) => {
-        console.error('[Antenna][Delete] failed', err);
+        console.error('[Antenna][Delete] failed');
         this.alertService.error('刪除失敗，請稍後再試');
       }
     });
@@ -324,7 +325,7 @@ closeEditModal(): void {
     this.antennaService.updateAntenna(draft, file, sha256sum).subscribe({
       next: () => this.refresh(),
       error: (error) => {
-        console.error('[AntennaManageModal] edit failed', error);
+        console.error('[AntennaManageModal] edit failed');
         this.alertService.error('編輯失敗，請檢查欄位與檔案格式。');
       },
     });
@@ -334,7 +335,7 @@ closeEditModal(): void {
     this.antennaService.deleteAntenna(antennaID).subscribe({
       next: () => this.refresh(),
       error: (error) => {
-        console.error('[AntennaManageModal] delete failed', error);
+        console.error('[AntennaManageModal] delete failed');
         this.alertService.error('刪除失敗，請稍後再試。');
       }
     });

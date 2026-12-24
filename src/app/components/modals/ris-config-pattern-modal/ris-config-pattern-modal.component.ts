@@ -30,6 +30,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   @Input() configName = '';
   @Output() close = new EventEmitter<void>();
 
+  rawData: RisRawDataApi | null = null;
   isLoading = false;
   errorMsg: string | null = null;
 
@@ -117,6 +118,8 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
     if (!this.viewer) return;
 
     const seq = ++this.loadSeq;
+    this.rawData = null;
+    this.isLoading = false;
     const risID = Number(this.risID);
     const profileID = Number(this.profileID);
 
@@ -133,9 +136,13 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
       if (seq !== this.loadSeq) return;
 
       
+      if (!raw.radiationRaw?.length && !Object.values(raw.patternRaw ?? {}).some(row => row.length)) {
+        throw new Error('Missing RIS pattern');
+      }
       this.renderRawData(raw);
+      this.rawData = raw;
     } catch (e) {
-      console.error('[RisConfigPatternModal] load rawData failed', e);
+      console.error('[RisConfigPatternModal] load rawData failed');
       if (seq !== this.loadSeq) return;
 
       this.errorMsg = '讀取場型失敗，顯示示範圖';
@@ -180,12 +187,18 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   }
 
   onExport(): void {
-    const csv = [
-      ['configName', this.configName],
-      ['note', 'pattern export placeholder'],
-    ]
-      .map((r) => r.join(','))
-      .join('\n');
+    if (this.isLoading || this.errorMsg || !this.rawData) return;
+    const rows: string[] = ['angle,azimuthCut,elevationCut'];
+    for (const sample of this.rawData.radiationRaw ?? []) {
+      if (sample.length !== 3 || !sample.every(Number.isFinite)) return;
+      rows.push(sample.join(','));
+    }
+    rows.push('', 'row,column,value');
+    for (const [row, values] of Object.entries(this.rawData.patternRaw ?? {})) {
+      if (!/^\d+$/.test(row) || !values.every(Number.isFinite)) return;
+      values.forEach((value, col) => rows.push([row, col, value].join(',')));
+    }
+    const csv = rows.join('\r\n');
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

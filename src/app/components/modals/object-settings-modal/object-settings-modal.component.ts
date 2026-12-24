@@ -222,7 +222,7 @@ export class ObjectSettingsModalComponent implements OnChanges, OnDestroy {
       error: (err) => {
         this.loadingMaterials = false;
         this.materialLoadError = '載入障礙物材質失敗';
-        console.error('[ObjectSettings][loadMaterials]', err);
+        console.error('[ObjectSettings][loadMaterials]');
       },
     });
   }

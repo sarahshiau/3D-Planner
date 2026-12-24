@@ -1876,7 +1876,7 @@ async function run() {
      pos:row&&{x:row.x,y:row.y,z:row.startHeight},
      mapped:!!owner&&!owner.isDisposed()&&owner.metadata.fieldRowId===row.id,
      obstacles:s.snapshot.obstacles.length,
-     bs:s.snapshot.candidateBs.map(r=>[r.x,r.y,r.z,r.installation]),
+     bs:s.snapshot.candidateBs.map(r=>[r.pool,r.x,r.y,r.z,r.installation ?? null]),
      ris:s.snapshot.candidateRis.map(r=>[r.x,r.y,r.z,r.risId,r.profileId]),
      existing:s.snapshot.existingBs.map(row=>row.protocol).sort(),
      panels:s.snapshot.intelligentPanels.length,
@@ -1886,7 +1886,7 @@ async function run() {
  assert.ok(restored.isolated&&restored.mapped);
  assert.equal(restored.released,true);
  assert.equal(restored.obstacles,1);
- assert.deepEqual(restored.bs,[[26,38,1.3,'Ceiling'],[51,65,2.3,'Hanging']]);
+ assert.deepEqual(restored.bs,[['bs',26,38,1.3,'Ceiling'],['ap',26,38,1.3,null],['ap',51,65,2.3,'Hanging']]);
  assert.deepEqual(restored.ris,[[28,39,1.3,37,38]]);
  assert.deepEqual(restored.existing,['5G','Wi-Fi']);
  assert.deepEqual([restored.panels,restored.terminals],[2,1]);

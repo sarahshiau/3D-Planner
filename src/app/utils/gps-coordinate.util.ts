@@ -1,6 +1,6 @@
 /**
  * 場域相對座標（公尺，原點在場域西南角 / 相對 0,0,0）與 WGS84 GPS 的換算。
- * 平面距離使用與 MapCoordinateService 相同的 Web Mercator。
+ * 以場域原點緯度修正 Web Mercator 比例，場景單位為地面公尺。
  * x：向東，y：向北，z：高於原點海拔。
  */
 
@@ -58,13 +58,25 @@ function mercYToLat(mercY: number): number {
   return (latRad * 180) / Math.PI;
 }
 
+// Local WGS84 radii of curvature relative to the spherical Web Mercator scale.
+// Use the same two factors throughout a scene to keep tiles and footprints aligned.
+export function groundScale(latitude: number): { east: number; north: number } {
+  const angle = (Math.max(-MAX_LAT, Math.min(MAX_LAT, latitude)) * Math.PI) / 180;
+  const flattening = 1 / 298.257223563;
+  const eccentricitySquared = flattening * (2 - flattening);
+  const v = 1 - eccentricitySquared * Math.sin(angle) ** 2;
+  const east = Math.cos(angle) / Math.sqrt(v);
+  return { east, north: east * (1 - eccentricitySquared) / v };
+}
+
 export function measureGpsBounds(bounds: { south: number; west: number; north: number; east: number }): {
   widthM: number;
   heightM: number;
 } {
+  const scale = groundScale(bounds.south);
   return {
-    widthM: Math.abs(lonToMercX(bounds.east) - lonToMercX(bounds.west)),
-    heightM: Math.abs(latToMercY(bounds.north) - latToMercY(bounds.south)),
+    widthM: Math.abs(lonToMercX(bounds.east) - lonToMercX(bounds.west)) * scale.east,
+    heightM: Math.abs(latToMercY(bounds.north) - latToMercY(bounds.south)) * scale.north,
   };
 }
 
@@ -78,25 +90,29 @@ export function anchorFromFieldCenter(params: {
 }): GpsAnchor {
   const halfEast = Number(params.lengthMeters) / 2;
   const halfNorth = Number(params.widthMeters) / 2;
+  const originLat = params.centerLat - (halfNorth / EARTH_RADIUS_M) * (180 / Math.PI);
+  const scale = groundScale(originLat);
   return {
-    originLon: mercXToLon(lonToMercX(params.centerLon) - halfEast),
-    originLat: mercYToLat(latToMercY(params.centerLat) - halfNorth),
+    originLon: mercXToLon(lonToMercX(params.centerLon) - halfEast / scale.east),
+    originLat: mercYToLat(latToMercY(params.centerLat) - halfNorth / scale.north),
     originAlt: Number.isFinite(params.originAlt) ? Number(params.originAlt) : 0,
   };
 }
 
 export function relativeToGps(relative: RelativeMeters, anchor: GpsAnchor): GpsPosition {
+  const scale = groundScale(anchor.originLat);
   return {
-    lon: mercXToLon(lonToMercX(anchor.originLon) + Number(relative.x || 0)),
-    lat: mercYToLat(latToMercY(anchor.originLat) + Number(relative.y || 0)),
+    lon: mercXToLon(lonToMercX(anchor.originLon) + Number(relative.x || 0) / scale.east),
+    lat: mercYToLat(latToMercY(anchor.originLat) + Number(relative.y || 0) / scale.north),
     alt: Number(anchor.originAlt || 0) + Number(relative.z || 0),
   };
 }
 
 export function gpsToRelative(gps: GpsPosition, anchor: GpsAnchor): RelativeMeters {
+  const scale = groundScale(anchor.originLat);
   return {
-    x: lonToMercX(gps.lon) - lonToMercX(anchor.originLon),
-    y: latToMercY(gps.lat) - latToMercY(anchor.originLat),
+    x: (lonToMercX(gps.lon) - lonToMercX(anchor.originLon)) * scale.east,
+    y: (latToMercY(gps.lat) - latToMercY(anchor.originLat)) * scale.north,
     z: Number(gps.alt || 0) - Number(anchor.originAlt || 0),
   };
 }

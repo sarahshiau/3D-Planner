@@ -95,7 +95,7 @@ export class MaterialManageModalComponent implements OnInit {
 
       if (this.page > this.totalPages) this.page = this.totalPages;
     } catch (error) {
-      console.error('[MaterialManageModal] refresh failed', error);
+      console.error('[MaterialManageModal] refresh failed');
       this.showError('載入失敗，請稍後再試');
     } finally {
       this.loadingList = false;
@@ -166,7 +166,7 @@ export class MaterialManageModalComponent implements OnInit {
       this.showSuccess('新增成功');
       await this.refresh();
     } catch (error) {
-      console.error('[MaterialManageModal] add failed', error);
+      console.error('[MaterialManageModal] add failed');
       this.showError('新增失敗，請稍後再試');
     } finally {
       this.customRows = this.customRows.filter((row) => row.__uiKey !== uiKey);
@@ -199,7 +199,7 @@ export class MaterialManageModalComponent implements OnInit {
       this.showSuccess('更新成功');
       await this.refresh();
     } catch (error) {
-      console.error('[MaterialManageModal] update failed', error);
+      console.error('[MaterialManageModal] update failed');
       this.showError('更新失敗，請稍後再試');
     } finally {
       this.saving = false;
@@ -219,7 +219,7 @@ export class MaterialManageModalComponent implements OnInit {
         this.showSuccess('刪除成功');
         await this.refresh();
       } catch (error) {
-        console.error('[MaterialManageModal] delete failed', error);
+        console.error('[MaterialManageModal] delete failed');
         this.showError('刪除失敗，請稍後再試');
       } finally {
         this.saving = false;

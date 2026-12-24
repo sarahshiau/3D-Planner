@@ -44,19 +44,19 @@
 
         <ng-container *ngIf="!isWifiMode">
           <div class="form-row">
-            <div class="label-cell">{{ activeBand }} {{ (isFdd ? '下行中心頻率' : '中心頻率') | translate }}</div>
+            <div class="label-cell">{{ activeBand }} {{ '下行中心頻率' | translate }}</div>
             <div class="field-cell field-cell--range">
               <input
                 class="text-input text-input--sm"
                 type="number"
-                formControlName="centerFrequency"
+                step="any" formControlName="centerFrequency"
               />
               <span class="unit">MHz</span>
             </div>
           </div>
 
           <div class="form-row">
-            <div class="label-cell">{{ (isFdd ? '下行子載波間距' : '子載波間距') | translate }}</div>
+            <div class="label-cell">{{ '下行子載波間距' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
@@ -74,12 +74,13 @@
           </div>
 
           <div class="form-row">
-            <div class="label-cell">{{ (isFdd ? '下行頻寬' : '頻寬') | translate }}</div>
+            <div class="label-cell">{{ '下行頻寬' | translate }}</div>
             <div class="field-cell field-cell--range">
               <select
                 class="select-input text-input--sm"
                 formControlName="bandwidth"
               >
+                <option *ngIf="form.get('bandwidth')?.value == null" [ngValue]="null" disabled>{{ '請重新選擇頻寬' | translate }}</option>
                 <option
                   *ngFor="let opt of filteredBandwidthOptions"
                   [ngValue]="opt.value"
@@ -90,11 +91,11 @@
               <span class="unit">MHz</span>
             </div>
           </div>
-          <ng-container *ngIf="isFdd">
+          <ng-container>
             <div class="form-row">
               <div class="label-cell">{{ '上行中心頻率' | translate }}</div>
               <div class="field-cell field-cell--range">
-                <input type="number" class="text-input text-input--sm" formControlName="ulFrequency" />
+                <input type="number" class="text-input text-input--sm" step="any" formControlName="ulFrequency" />
                 <span class="unit">MHz</span>
               </div>
             </div>
@@ -111,6 +112,7 @@
               <div class="label-cell">{{ '上行頻寬' | translate }}</div>
               <div class="field-cell field-cell--range">
                 <select class="select-input text-input--sm" formControlName="ulBandwidth">
+                  <option *ngIf="form.get('ulBandwidth')?.value == null" [ngValue]="null" disabled>{{ '請重新選擇頻寬' | translate }}</option>
                   <option *ngFor="let opt of ulBandwidthOptions" [ngValue]="opt.value">{{ opt.label }}</option>
                 </select>
                 <span class="unit">MHz</span>

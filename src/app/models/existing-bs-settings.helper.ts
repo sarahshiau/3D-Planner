@@ -66,6 +66,7 @@ export interface ExistingBsSettingsConfirmPayload {
 export function parseGuardIntervalNs(value: unknown, fallback = 800): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   const raw = String(value ?? '').trim().replace(/ns$/i, '');
+  if (!raw) return fallback;
   const num = Number(raw);
   return Number.isFinite(num) ? num : fallback;
 }
@@ -198,9 +199,9 @@ export function readExistingBsSettingsFromRow(
   return {
     ...base,
     fiveGBand: rc?.band,
-    ulFrequency: Number(ul?.frequency ?? 1950),
-    ulSubcarrierSpacing: Number(ul?.scs ?? DEFAULT_SCS),
-    ulBandwidth: Number(ul?.bandwidth ?? 50),
+    ulFrequency: Number(ul?.frequency ?? (rc?.band === 'n1' ? 1950 : row.centerFrequency ?? dl?.frequency ?? 3600)),
+    ulSubcarrierSpacing: Number(ul?.scs ?? row.subcarrierSpacing ?? dl?.scs ?? DEFAULT_SCS),
+    ulBandwidth: Number(ul?.bandwidth ?? row.bandwidth ?? dl?.bandwidth ?? 100),
     centerFrequency: Number(row.centerFrequency ?? dl?.frequency ?? ul?.frequency ?? 3600),
     subcarrierSpacing: Number(row.subcarrierSpacing ?? dl?.scs ?? ul?.scs ?? DEFAULT_SCS),
     bandwidth: Number(row.bandwidth ?? dl?.bandwidth ?? ul?.bandwidth ?? 100),
@@ -280,14 +281,15 @@ export function buildExistingBsSettingsPatch(
   const dlLayers = Number(payload.dlLayers ?? 1);
   const ulModulation = payload.ulModulation ?? DEFAULT_UL_MCS_TABLE;
   const dlModulation = payload.dlModulation ?? DEFAULT_DL_MCS_TABLE;
-  const frameRatio =
-    beforeRow?.radioConfig?.duplex?.tddParam?.frameRatio ?? DEFAULT_FRAME_RATIO;
+  const savedTdd = beforeRow?.radioConfig?.duplex?.tddParam;
+  const frameRatio = savedTdd?.dl?.frameRatio ?? savedTdd?.frameRatio ?? DEFAULT_FRAME_RATIO;
   const previous = beforeRow && readCellularDuplex(beforeRow);
   const fiveGBand =
     String(payload.fiveGBand ?? '').trim() ||
     String(beforeRow?.radioConfig?.band ?? '').trim() ||
     'n79';
 
+  const savedUl = beforeRow?.radioConfig?.band === fiveGBand ? previous?.ul : undefined;
   return {
     ...common,
     centerFrequency,
@@ -314,9 +316,9 @@ export function buildExistingBsSettingsPatch(
           },
           ul: {
             ...previous?.ul,
-            frequency: fiveGBand === 'n1' ? Number(payload.ulFrequency ?? previous?.ul?.frequency ?? 1950) : centerFrequency,
-            bandwidth: fiveGBand === 'n1' ? Number(payload.ulBandwidth ?? previous?.ul?.bandwidth ?? bandwidth) : bandwidth,
-            scs: fiveGBand === 'n1' ? Number(payload.ulSubcarrierSpacing ?? previous?.ul?.scs ?? subcarrierSpacing) : subcarrierSpacing,
+            frequency: Number(payload.ulFrequency ?? savedUl?.frequency ?? (fiveGBand === 'n1' ? 1950 : centerFrequency)),
+            bandwidth: Number(payload.ulBandwidth ?? savedUl?.bandwidth ?? bandwidth),
+            scs: Number(payload.ulSubcarrierSpacing ?? savedUl?.scs ?? subcarrierSpacing),
             mcsTable: ulModulation, mimo: ulLayers,
           },
         },
@@ -348,11 +350,7 @@ export function buildApParamsFromExistingBsRow(
     dependent.spatialStreams,
     defaults.wifiMimo
   );
-  const guardInterval = ensureOptionValue(
-    parseGuardIntervalNs(row.guardInterval, defaults.guardInterval),
-    dependent.guardIntervals,
-    defaults.guardInterval
-  );
+  const guardInterval = parseGuardIntervalNs(row.guardInterval, defaults.guardInterval);
 
   return {
     noiseFigure: Number(row.noiseFigure ?? rc?.noiseFigure ?? 0),
