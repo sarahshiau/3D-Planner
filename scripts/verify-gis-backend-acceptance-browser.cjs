@@ -7,6 +7,7 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
   const requests = [];
   const testSession = 'local-acceptance-session';
   let omitHeatmap = false;
+  let changeAfterSave = false;
   let simulation;
   let group = 'acceptance';
   let goal;
@@ -41,7 +42,8 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
           ? [{ id: 17, rsrp: { avg: -80 } }] : goal === 'ue' ? { latency: { avg: 2 } } : { coverage: { ratio: 0.95 } } } } : {} } },
       };
     } else if (endpoint.startsWith('/api/getHeatmap/') && !omitHeatmap) {
-      result = { pathLoss: { '5G': { sinrMap: { 1: [[[8, null], [9, 10]], [[11, null], [12, 13]]] } } } };
+      const cell = changeAfterSave && requests.some(r => r.endpoint === '/api/storeResult') ? 80 : 8;
+      result = { pathLoss: { '5G': { sinrMap: { 1: [[[cell, null], [9, 10]], [[11, null], [12, 13]]] } } } };
     } else if (endpoint.startsWith('/api/history/')) {
       result = { history: [] };
     }
@@ -85,6 +87,12 @@ test('the GIS backend check sends HTTP through the chosen origin and requires a 
     assert.ok(traces[1].requests.some(call => call.endpoint === 'getHeatmap' && call.status === 200));
     assert.ok(!JSON.stringify(traces).includes(testSession));
     omitHeatmap = false;
+    requests.length = 0;
+    changeAfterSave = true;
+    await assert.rejects(verifyBackend(options), /heatmap changed after reopening/);
+    assert.equal(requests.filter(call => call.endpoint === '/api/storeResult').length, 1);
+    assert.ok(!JSON.stringify(traces).includes(testSession));
+    changeAfterSave = false;
     requests.length = 0;
     const runs = await verifyPlanningGoals(options);
     assert.deepEqual(runs.map(run => run.goal), ['field', 'ue', 'subfield']);

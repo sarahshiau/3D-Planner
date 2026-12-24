@@ -179,10 +179,11 @@ function makeResult(protocol, input, taskId) {
     const plannedBs = [];
     if (input?.algorithm?.evaluationFunc) {
       const pool = input.bsList.candidateBs;
-      const { id: candidateId, installation, floorId, ...position } = pool.position[0];
       plannedBs.push({
         id: 2, txPower: 31,
-        antenna: [{ id: 1, candidateId, modelId: pool.antenna.modelId, floorId, position }],
+        antenna: pool.position.map(({ id: candidateId, installation, floorId, ...position }, index) => ({
+          id: [4, 19][index], candidateId, modelId: pool.antenna.modelId, floorId, position,
+        })),
       });
     }
     output['5G'] = {
@@ -399,7 +400,33 @@ async function runCases(browser, origin) {
       assert.equal(state.z[1][0], null);
       assert.equal(state.title, finalProtocol === 'Wi-Fi' ? 'SNR (dB)' : 'SINR (dB)');
       const powers = state.picks.map(([power]) => power);
-      assert.deepEqual(powers, planning ? [31] : []);
+      assert.deepEqual(powers, planning ? [31, 31] : []);
+      if (planning) {
+        // F53/F66. One station card can represent two distinct antenna placements.
+        const expected = runs[0].body.bsList.candidateBs.position.map((p, i) => [2, [4, 19][i], p.id]);
+        assert.equal(expected.length, 2);
+        const checkVisible = async visible => {
+          const picks = await page.evaluate(() => {
+            const e = window.__editScene;
+            return e.suggestedInstalls().filter(m => m.kind !== 'ris').map(m => ({
+              key: [m.seq, m.antennaId, m.candidateId], row: m.fieldRowId, title: m.title,
+              visible: e.sceneObjectRegistry.get(m.fieldRowId)?.ownerNode?.isEnabled(),
+            }));
+          });
+          assert.deepEqual(picks.map(p => p.key).sort(), [...expected].sort());
+          assert.equal(new Set(picks.map(p => p.row)).size, 2);
+          assert.ok(picks.every(p => p.title === '建議基站 2' && p.visible === visible));
+        };
+        const view = page.locator('app-banner .view-icon-btn');
+        const toggle = page.locator('.view-dropdown-menu label').filter({ hasText: '顯示建議基站及加裝天線位置' });
+        await checkVisible(true);
+        await view.click();
+        await toggle.click();
+        await checkVisible(false);
+        await toggle.click();
+        await checkVisible(true);
+        await view.click();
+      }
       console.log(protocol, runs[0].endpoint, 'suggested station powers in dBm', powers);
       assert.ok(Math.abs(state.height - 3.03) < 0.0001);
       const pdfLayer = state.report.find(s=>s.protocol===finalProtocol&&s.engine==='pathLoss').layers.find(l=>l.mode==='sinr'&&l.height===3);
@@ -441,7 +468,7 @@ async function runCases(browser, origin) {
         panel.onAnalysisItemClick('stats');
       });
       await page.waitForFunction(expected => JSON.stringify(document.getElementById('field_bar_chart')?.data?.[0]?.y) === JSON.stringify(expected), chartPercentages);
-      assert.deepEqual(await page.evaluate(() => window.__editScene.suggestedInstalls().map(row => row.txPowerDbm)), planning ? [31] : []);
+      assert.deepEqual(await page.evaluate(() => window.__editScene.suggestedInstalls().map(row => row.txPowerDbm)), planning ? [31, 31] : []);
       await page.evaluate(() => window.ng.getComponent(document.querySelector('app-right-sidebar')).activeResult.set(null));
       await page.waitForFunction(() => {
         const c = window.__editScene;

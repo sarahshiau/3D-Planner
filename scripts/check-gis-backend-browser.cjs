@@ -49,7 +49,7 @@ async function openSession(headless) {
   }
 }
 
-async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false, signIn, onTrace, timeout = 360_000 }, shared) {
+async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false, signIn, onTrace, database, wifiCase, timeout = 360_000 }, shared) {
   const upstream = parseOrigin(apiOrigin);
   assert.ok(Object.hasOwn(protocols, network), 'Use 5G, WiFi, or 5G+WiFi');
   if (goal) assert.ok(network === '5G' && Object.hasOwn(goalLabels, goal), 'Choose a 5G planning goal: field, ue, or subfield');
@@ -117,7 +117,7 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
         });
         const openedEditor = openEditor(page, origin, network, projectName, '', {
           bbox: { south: 24.7735, west: 121.0438, north: 24.7745, east: 121.0449 },
-          settings: { heatmapGrid: '2x2', cutHeights: ['1.05', '', ''] },
+          settings: { ...(wifiCase && { wifiBand: wifiCase.band }), heatmapGrid: '2x2', cutHeights: ['1.05', '', ''] },
         });
         await Promise.all([acceptedCreation, openedEditor]);
         await page.evaluate(async networkType => {
@@ -132,6 +132,20 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
           editor.spawnTerminalAt(window.__gisTestCoordinates.worldPoint([50, 66, 1.05]), 'ground');
           if (!editor.fieldDomainStore.snapshot.ueList.length) throw new Error('The test terminal could not be placed');
         }, network);
+        if (wifiCase) {
+          await page.evaluate(() => {
+            const editor = window.__editScene;
+            editor.openExistingBsSettings(editor.fieldDomainStore.snapshot.existingBs[0]);
+          });
+          const modal = page.locator('app-existing-bs-settings-modal .modal-overlay:visible');
+          const field = key => modal.locator('select[formcontrolname="' + key + '"]');
+          await field('wifiBandwidth').selectOption({ label: String(wifiCase.width) });
+          const channels = (await field('wifiChannel').locator('option:enabled').allTextContents()).map(v => v.trim());
+          assert(channels.includes(wifiCase.channel) && !channels.includes('36'), 'F01 invalid channel choices');
+          await field('wifiChannel').selectOption({ label: wifiCase.channel });
+          await modal.getByRole('button', { name: '確定', exact: true }).click();
+          await modal.waitFor({ state: 'hidden' });
+        }
         if (goal) {
           await page.evaluate(() => {
             const editor = window.__editScene;
@@ -166,13 +180,17 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
           await editor.onStartCompute();
           if (editor.computeLoadingError) throw new Error('The editor could not complete the backend computation: ' + editor.computeLoadingErrorMessage);
           const heatmaps = [];
+          const snapshots = new Map();
           for (const protocol of networkType === '5G+WiFi' ? ['5G', 'Wi-Fi'] : [networkType === 'WiFi' ? 'Wi-Fi' : '5G']) {
             editor.onResultProtocolChange(protocol);
             await editor.resultScene.whenIdle();
             const matrix = editor.heatmapPresentation.hoverZ;
             if (editor.resultProtocol !== protocol || !editor.heatmapPlane?.isEnabled() || !matrix?.length) continue;
             const finiteCells = matrix.reduce((total, row) => total + row.filter(Number.isFinite).length, 0);
-            if (finiteCells) heatmaps.push({ protocol, rows: matrix.length, columns: matrix[0].length, finiteCells });
+            if (finiteCells) {
+              heatmaps.push({ protocol, rows: matrix.length, columns: matrix[0].length, finiteCells });
+              snapshots.set(protocol, matrix.map(row => row.slice()));
+            }
           }
           const heatmapRendered = heatmaps.length === (networkType === '5G+WiFi' ? 2 : 1);
           if (heatmapRendered) {
@@ -182,9 +200,18 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
             await new Promise(resolve => requestAnimationFrame(resolve));
             await editor.onOpenStoredResult();
             await editor.resultScene.whenIdle();
-            if (editor.displayedResultTask?.taskId !== task.taskId || !editor.heatmapPlane?.isEnabled()
-              || !editor.heatmapPresentation.hoverZ?.some(row => row.some(Number.isFinite))) {
-              throw new Error('The editor could not reopen the saved result with a populated heatmap');
+            if (editor.displayedResultTask?.taskId !== task.taskId) {
+              throw new Error('The editor reopened a different task');
+            }
+            for (const [protocol, before] of snapshots) {
+              editor.onResultProtocolChange(protocol);
+              await editor.resultScene.whenIdle();
+              const after = editor.heatmapPresentation.hoverZ;
+              if (editor.resultProtocol !== protocol || !editor.heatmapPlane?.isEnabled() ||
+                  after?.length !== before.length || before.some((row, y) =>
+                    row.length !== after[y]?.length || row.some((cell, x) => cell !== after[y][x]))) {
+                throw new Error(protocol + ' heatmap changed after reopening');
+              }
             }
           }
           return { project: editor.storedTaskId, run: editor.displayedResultTask?.taskId, heatmapRendered,
@@ -216,7 +243,7 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
       assert.ok(!calls.some(entry => entry.endpoint === 'simulation'));
     }
     const complete = check('completeCalcResult');
-    check('getHeatmap');
+    const firstMap = check('getHeatmap');
     assert.ok(result.project && result.project === taskId(create.reply) && update.request.taskId === result.project,
       'Create and update must use the editor project ID');
     assert.ok(draft.request.taskId === result.project && simulation.request.taskId === result.project,
@@ -233,6 +260,10 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
       'The accepted result must finish and render a heatmap');
     assert.ok(check('storeResult').request.taskId === result.run, 'Saved result must use the simulation ID');
     const stored = check('historyDetail');
+    const savedAt = calls.indexOf(check('storeResult'));
+    const reopenedMap = calls.slice(savedAt + 1).find(call => call.endpoint === 'getHeatmap');
+    assert.ok(calls.indexOf(stored) > savedAt && calls.indexOf(firstMap) < savedAt &&
+      reopenedMap?.status === 200 && reopenedMap.reply, 'Reopen must read history and heatmap again after saving');
     assert.ok(taskId(stored.reply) === result.run && Number(resultFlag(stored.reply)) === 1 && stored.reply.output,
       'History must contain the saved result under the simulation ID');
     if (goal) {
@@ -244,13 +275,42 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
       assert.equal(input.algorithm.bs.setting.duplex.isFdd, goal === 'ue');
       if (input.field.ueScalingFactor != null) assert.ok([1, 0.8, 0.75, 0.4].includes(input.field.ueScalingFactor));
     }
+    if (wifiCase) {
+      // A stored assignment is a real channel. Reload the editor to check the user's selection.
+      const savedAp = stored.reply.input.apList.defaultAp[0];
+      if (wifiCase.channel === 'Auto-channel') {
+        const chosen = stored.reply.output.pathLoss['Wi-Fi'].chosenApList.defaultAp.find(ap => ap.id === savedAp.id);
+        assert(chosen?.params.isAutoChannel && chosen.params.channel === savedAp.params.channel &&
+          chosen.params.channel !== 'Auto-channel', 'F01 missing automatic channel assignment');
+      } else {
+        assert.equal(savedAp.params.channel, wifiCase.channel);
+      }
+      await page.goto(origin + '/project/new');
+      await page.locator('app-new-project').waitFor();
+      await page.evaluate(task => window.ng.getComponent(document.querySelector('app-new-project')).onEditHistoryTask(task),
+        { taskId: result.run, taskName: projectName });
+      await page.waitForFunction(id => {
+        const editor = window.__editScene;
+        return editor?.storedTaskId === id && editor.floorMesh && !editor.loading && !editor.loadingError;
+      }, result.run);
+      const restored = await page.evaluate(() => window.__editScene.projectTasks.storePayload());
+      for (const body of [draft.request, simulation.request, restored]) {
+        const ap = body.apList.defaultAp[0].params;
+        assert.deepEqual([ap.band, ap.bandwidth, ap.channel], [wifiCase.apiBand, wifiCase.width, wifiCase.channel],
+          'F01 Wi-Fi selection changed across save, calculation or history');
+      }
+    }
     assert.ok(draft.request.map.protocol === protocols[network], 'The saved project must carry the selected protocol');
     for (const field of ['gpsBounds', 'protocol', 'coordinateSystem']) {
       assert.deepEqual(draft.request.map[field], simulation.request.map[field], `Update and simulation ${field} differ`);
     }
     assert.deepEqual(draft.request.solverConfig, simulation.request.solverConfig, 'Update and simulation solver settings differ');
     assert.ok(errors.length === 0, `The editor reported ${errors.length} unhandled browser errors`);
-    return { network, ...(goal && { goal }), projectName, projectTaskId: result.project, draftTaskId: draft.request.taskId, runTaskId: result.run,
+    const readback = database && await require('./check-gis-readback.cjs').checkReadback(database, {
+      network, goal, projectName, project: result.project, run: result.run,
+      before: firstMap.reply.pathLoss, after: reopenedMap.reply.pathLoss,
+    });
+    return { network, ...(goal && { goal }), ...(readback && { readback }), projectName, projectTaskId: result.project, draftTaskId: draft.request.taskId, runTaskId: result.run,
       heatmapRendered: true, heatmaps: result.heatmaps, progress: result.progress, endpoints: [...new Set(calls.map(call => call.endpoint))] };
   } finally {
     clearTimeout(deadline);
