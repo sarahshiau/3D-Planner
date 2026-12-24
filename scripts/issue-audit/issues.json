@@ -921,11 +921,12 @@
     "criteria": [
       {
         "batch": 1,
-        "check": "在純 5G 的新增專案與場域設定確認可選 n1、n41。用 n1 FDD 建一座既有基站，下行填 2110 MHz、上行填 1920 MHz，兩個方向選 15 kHz × 5 MHz。再用 n41 TDD 建一座既有基站，上下行用 2496 MHz、30 kHz × 100 MHz。各自存檔重開，確認畫面保留原選擇，且運算請求中 bsList.defaultBs[].params.band 分別是 n1、n41，作用中的雙工與上下行設定也符合所選值。"
+        "check": "新增專案時，純 5G 只提供 n78、n79、n257、n258，5G + Wi-Fi 的 5G 頻段只提供 n78、n79。切換網路種類後仍不顯示 n1、n41。既有專案的場域設定保留 n1、n41。用 n1 FDD 建一座既有基站，下行填 2110 MHz、上行填 1920 MHz，兩個方向選 15 kHz × 5 MHz。再用 n41 TDD 建一座既有基站，上下行用 2496 MHz、30 kHz × 100 MHz。各自存檔重開，確認畫面保留原選擇，且運算請求中 bsList.defaultBs[].params.band 分別是 n1、n41，作用中的雙工與上下行設定也符合所選值。"
       }
     ],
     "baseline": "V",
     "browsers": [
+      "verify-new-project-browser.cjs",
       "verify-gis-task-workflow-browser.cjs"
     ],
     "unit": [

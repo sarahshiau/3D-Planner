@@ -31,6 +31,27 @@ async function newForm(page, name) {
   await page.getByPlaceholder('輸入名稱').fill(name);
 }
 
+test('F77 new projects only offer supported 5G bands when switching networks', async t => {
+  const { page } = await fixture(t);
+  await newForm(page, 'Band selection');
+  const choices = () => page.locator('input[name="band"] + span').allTextContents();
+  const selected = () => page.locator('input[name="band"]:checked + span').innerText();
+  const choose = name => page.getByRole('radio', { name, exact: true }).check();
+
+  assert.deepEqual(await choices(), ['n78', 'n79', 'n257', 'n258']);
+  assert.equal(await selected(), 'n78');
+  await choose('n258');
+  await choose('5G + Wi-Fi');
+  assert.deepEqual(await choices(), ['n78', 'n79']);
+  assert.equal(await selected(), 'n78');
+  await choose('n79');
+  await choose('Wi-Fi');
+  assert.deepEqual(await choices(), []);
+  await choose('5G');
+  assert.deepEqual(await choices(), ['n78', 'n79', 'n257', 'n258']);
+  assert.equal(await selected(), 'n79');
+});
+
 async function createGis(page, name) {
   await newForm(page, name);
   await button(page, '確認').click();

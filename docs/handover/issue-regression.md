@@ -46,7 +46,7 @@
 | F74 | 地圖版刪除確認在英文介面仍顯示中文正文 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 英文與中文刪除對話框翻譯設備名稱，取消保留原設備 |
 | F75 | 英文結果下載的 PDF 仍使用中文設備章名與圖例 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 中英文 5G、Wi-Fi 和混合報表章節、設備資訊及分布圖圖例 |
 | F76 | RIS 結果的安裝角未標明轉向與量測基準 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 既有及建議 RIS 顯示方位角 270°、天頂角 105° 及角度基準 |
-| F77 | 純 5G 選單的 n1 與 n41 頻段 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | n1 FDD 與 n41 TDD 邊界頻率確認後送出雙向參數 |
+| F77 | 新增專案的 n1 與 n41 頻段 | 已調整 | [瀏覽器](../../scripts/verify-new-project-browser.cjs)、[程式](../../scripts/issue-audit/remaining.cjs) | 新增專案時，純 5G 只提供 n78、n79、n257、n258，混合網路只提供 n78、n79。既有專案仍保留 n1 FDD 與 n41 TDD 的上下行參數。 |
 | F78 | 整體規劃的數量預設 0 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 整體規劃兩項自訂數量為零時先確認，可取消並改為一台 |
 | F79 | 規劃等待約 10 分鐘就顯示「運算逾時」，後端仍在計算 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 用模擬時鐘檢查規劃至 59 分 57 秒仍能完成 |
 | F84 | 重開專案後，RSRP 與 SINR 門檻變回預設 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 零 SINR 與負數 RSRP 再次儲存後送出模擬，門檻不變 |
