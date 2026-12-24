@@ -62,11 +62,11 @@ export function buildGlbPreviewResult(
   const fieldCoveragePct = totalUe > 0 ? 94.5 : 0;
   const coveredUe = totalUe > 0 ? Math.max(1, Math.round(totalUe * 0.945)) : 0;
   const anchor = gpsAnchorFromSettings(settings);
-  const existing = state.existingBs.filter(
-    (row) => settings.networkType !== '5G' || !isWifiExistingBsProtocol(row.protocol),
-  );
-  const bsRows = [...existing, ...state.candidateBs].map((row, index) => ({
-    bsId: `BS-${index + 1}`,
+  const existing = state.existingBs.filter((row) => !isWifiExistingBsProtocol(row.protocol));
+  const bsRows = [...existing, ...state.candidateBs].map((row) => ({
+    bsId: (row.category === 'candidateBs' ? 'Candidate-' : 'BS-') + row.seq,
+    seq: row.seq,
+    rowId: row.id,
     locations: stationGpsLocations(row, anchor),
     bsName: row.category === 'candidateBs' ? '候選基站' : '既有基站',
     servedUe: totalUe,
@@ -81,6 +81,7 @@ export function buildGlbPreviewResult(
 
   return {
     meta: {
+      previewOnly: true,
       projectName: settings.projectName,
       createdAt: new Date().toISOString(),
       siteSizeM: {
@@ -109,6 +110,7 @@ export function buildGlbPreviewResult(
     existingComponents: {
       bs: existing.map((row, index) => ({
         id: row.id,
+        seq: row.seq,
         name: `基站 ${row.seq}`,
         locations: bsRows[index].locations,
       })),
@@ -129,7 +131,7 @@ export function buildGlbPreviewResult(
         coveragePct: totalUe ? (coveredUe / totalUe) * 100 : 0,
         avgThroughputMbps: 95.4,
       },
-      charts: [
+      sampleCharts: [
         {
           id: 'modulation_hist',
           title: '場域調變統計',
@@ -182,13 +184,16 @@ export function buildGlbPreviewResult(
             { label: '5', value: 100 },
           ],
         },
+      ],
+      charts: [
         {
           id: 'objects',
           title: '物件數量',
           type: 'bar',
           unit: '',
           data: [
-            { label: '基站', value: bsRows.length },
+            { label: '基站', value: existing.length },
+            { label: '候選基站', value: state.candidateBs.length },
             { label: 'RIS', value: state.intelligentPanels.length + state.candidateRis.length },
             { label: '終端', value: state.ueList.length },
             { label: '障礙物', value: state.obstacles.length },

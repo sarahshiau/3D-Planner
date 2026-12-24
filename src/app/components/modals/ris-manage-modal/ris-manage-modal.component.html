@@ -113,6 +113,7 @@
   *ngIf="configManageOpen && configTarget"
   [zIndexBase]="zIndexBase + 10"
   [risID]="configTarget.risID"
+      [elementNumber]="configTarget.elementNumber"
   [risName]="configTarget.risName"
   [isCustom]="isCustom"
   (close)="closeConfigManage()"

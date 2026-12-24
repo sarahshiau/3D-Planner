@@ -63,8 +63,16 @@ const checks = {
     run(['scripts/issue-audit/check.cjs']);
   },
   'test:browser'() {
-    const suites = regressionFiles(true);
-    if (!suites.length) throw new Error('No browser suites found');
+    const all = regressionFiles(true);
+    if (!all.length) throw new Error('No browser suites found');
+    // Each matrix job takes one residue class of the same sorted suite list.
+    const shard = process.env.BROWSER_SHARD ?? '1/1';
+    const [part, count] = shard.split('/').map(Number);
+    if (!/^[1-9][0-9]*\/[1-9][0-9]*$/.test(shard) || part > count || count > all.length) {
+      throw new Error('Invalid BROWSER_SHARD: ' + shard);
+    }
+    const suites = all.filter((_, i) => i % count === part - 1);
+    console.log('Browser shard ' + shard + ': ' + suites.length + ' of ' + all.length);
     const failed = [];
     for (const file of suites) {
       console.log('Running ' + file);

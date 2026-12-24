@@ -70,6 +70,7 @@ export class EditTaskPanelComponent implements OnInit, OnChanges {
   }
 
   @Input() initialPlanningSnapshot: Record<string, unknown> | null = null;
+  @Input() planningAvailable = true;
   @Input() goalMode: GoalMode = 'simulation';
   @Input() catalogAntennas?: { value: string; label: string }[];
   @Output() planningModeCommitted = new EventEmitter<PlanningModeCommittedEvent>();

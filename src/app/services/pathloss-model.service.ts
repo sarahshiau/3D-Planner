@@ -252,6 +252,7 @@ export class PathLossModelService {
         msg: String(res ?? 'OK'),
       };
     } catch (err) {
+      if ((err as { status?: number })?.status === 409) throw err;
       throw this.buildError('deletePathLossModel', err);
     }
   }

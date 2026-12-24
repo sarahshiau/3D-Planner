@@ -475,6 +475,7 @@
                       <h3 class="panel-title">{{ '通訊元件' | translate }}</h3>
                     </div>
                     <div class="panel-body">
+                      <p class="hint-text" *ngIf="fieldSettingsState.networkType !== '5G'">{{ '規劃僅支援 5G 場域' | translate }}</p>
                       <div class="leftsidepatal-grid">
                         <button
                           class="leftsidepatal-btn"
@@ -596,6 +597,7 @@
                 *ngSwitchCase="'task'"
                 [goalMode]="goalMode"
                 [catalogAntennas]="planningAntennas"
+          [planningAvailable]="fieldSettingsState.networkType === '5G'"
                 [initialPlanningSnapshot]="planningGoalSnapshot"
                 (planningSnapshotChange)="onPlanningSnapshotChange($event)"
                 (planningModeCommitted)="onPlanningModeCommitted($event)">
@@ -691,6 +693,10 @@
 <!-- Plotly heatmap host (hidden, dev use only) -->
 <div #plotlyHost class="plotly-host" aria-hidden="true"></div>
 
+<div *ngIf="emptyHeatmap" class="empty-heatmap" role="status">
+  {{ '這一層沒有熱圖資料' | translate }}
+</div>
+
 <!-- 熱力圖 Tooltip -->
 <div *ngIf="heatmapTooltip().visible"
   class="heatmap-tooltip"
@@ -755,11 +761,11 @@
         <span class="value">{{ heatmapTooltip().profileName || '—' }}</span>
       </div>
       <div class="tooltip-row">
-        <span class="label">{{ '安裝水平角:' | translate }}</span>
+        <span class="label">{{ '方位角（正東為 0°，逆時針）' | translate }}</span>
         <span class="value">{{ heatmapTooltip().insHorizontal != null ? heatmapTooltip().insHorizontal + '°' : '—' }}</span>
       </div>
       <div class="tooltip-row">
-        <span class="label">{{ '安裝垂直角:' | translate }}</span>
+        <span class="label">{{ '天頂角（正上方為 0°，水平為 90°）' | translate }}</span>
         <span class="value">{{ heatmapTooltip().insVertical != null ? heatmapTooltip().insVertical + '°' : '—' }}</span>
       </div>
     </ng-container>

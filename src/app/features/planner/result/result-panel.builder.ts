@@ -38,7 +38,7 @@ const labels: Record<Scope, Partial<Record<Metric, string>>> = {
   ue: {
     coverage: '強化行動終端有訊號覆蓋的比率',
     sinr: '強化行動終端訊號品質',
-    throughput: '強化行動終端傳輸速率上限',
+    throughput: '強化行動終端傳輸速率',
     latency: '強化行動終端延遲表現',
   },
 };

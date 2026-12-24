@@ -121,19 +121,6 @@ export class MapTestComponent implements AfterViewInit, OnDestroy {
   // -------------------- Leaflet --------------------
 
   private initLeaflet(): void {
-    // Leaflet 預設 icon 在 Angular 常見會 404（因為打包路徑不同）
-    // 這段是常見修法：把 icon 路徑改成 CDN 或你自己的 assets
-    // 如果你不在意 marker icon（目前只畫框），可忽略此段。
-    // 這裡保留以免你後續加 marker 時踩坑。
-    (L.Icon.Default as any).mergeOptions({
-      iconRetinaUrl:
-        'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-      iconUrl:
-        'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-      shadowUrl:
-        'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-    });
-
     this.map = L.map('leaflet-map', {
       center: [25.033, 121.5654], // 預設台北（你可改）
       zoom: 16,

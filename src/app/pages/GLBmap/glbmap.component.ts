@@ -132,7 +132,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
 
   public antennaShapes = [
-    { id: 'antenna_1', label: '基站', icon: 'assets/icons/basestation3Dbtn.png' },
+    { id: 'antenna_1', label: '5G 基站', icon: 'assets/icons/basestation3Dbtn.png' },
     { id: 'ris_panel', label: '智慧反射面板', icon: 'assets/icons/ris3Dbtn.png' },
     { id: 'antenna_placeable', label: '可放置基站位置', icon: 'assets/icons/candidateBs3Dbtn.png' },
     { id: 'ris_placeable', label: '可放置RIS位置', icon: 'assets/icons/candidateRis3Dbtn.png' },
@@ -170,7 +170,7 @@ export class GLBmapComponent implements OnInit, AfterViewInit, OnDestroy {
       { id: 'delete', label: '刪除物件' },
       { id: 'duplicate', label: '複製物件' },
       { id: 'properties', label: '物件大小/位置設定' },
-      { id: 'bsParams', label: '基站參數' },
+      { id: 'bsParams', label: '5G 基站參數' },
     ],
     ris: [
       { id: 'enterScaleEdit', label: '進入縮放/編輯（Gizmo）' },

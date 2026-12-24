@@ -20,7 +20,7 @@
             : toggleFieldSettingSection(section)
         ">
         <span class="field-accordion-title">
-            {{ (section.id === 'availableBs' && hasApCandidates ? '基站與 AP 候選位置' : section.title) | translate }}
+            {{ (section.id === 'existingBs' ? stationSectionTitle : section.id === 'availableBs' && hasApCandidates ? '基站與 AP 候選位置' : section.title) | translate }}
         </span>
 
         <!-- 右側數量 badge -->
@@ -386,15 +386,15 @@
             <ng-container *ngIf="existingBsList.length > 0; else emptyExistingBs">
             <div class="simple-item" *ngFor="let item of existingBsList; trackBy: trackByRowId" [class.is-selected]="selectedContextRowId === item.id" (click)="emitFieldCardSelect('existingBs', item.id, 'existingBs')">
                 <div class="simple-item-header">
-                <span>{{ '基站' | translate }} {{ item.seq }}</span>
+                <span>{{ (isAp(item.protocol) ? 'AP' : '基站') | translate }} {{ item.seq }}</span>
 
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="icon-btn settings-btn"
+                    class="icon-btn settings-btn" [attr.aria-label]="'設定' | translate"
                     (click)="stopCardClickPropagation($event); onOpenExistingBsSettings(item)"
                     [title]="'設定' | translate">
-                    <span class="material-symbols-outlined">settings</span>
+
                   </button>
 
                   <button
@@ -434,7 +434,7 @@
             </ng-container>
             
             <ng-template #emptyExistingBs>
-              <p class="field-empty-state">{{ '場域內無基站與天線' | translate }}</p>
+              <p class="field-empty-state">{{ stationEmptyText | translate }}</p>
             </ng-template>
             </div>
 
@@ -485,10 +485,10 @@
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="icon-btn settings-btn"
+                    class="icon-btn settings-btn" [attr.aria-label]="'設定' | translate"
                     (click)="stopCardClickPropagation($event); onOpenIntelligentPanelSettings(item)"
                     [title]="'設定' | translate">
-                    <span class="material-symbols-outlined">settings</span>
+
                   </button>
 
                   <button
@@ -578,9 +578,9 @@
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="icon-btn settings-btn"
+                    class="icon-btn settings-btn" [attr.aria-label]="'設定' | translate"
                     (click)="stopCardClickPropagation($event); onOpenUeSettings(item)">
-                    settings
+
                   </button>
 
                   <button
@@ -633,10 +633,10 @@
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="icon-btn settings-btn"
+                    class="icon-btn settings-btn" [attr.aria-label]="'設定' | translate"
                     [title]="'編輯衰減模型' | translate"
                     (click)="stopCardClickPropagation($event); openZonePathLossDialog(item.id)">
-                    <span class="material-symbols-outlined">settings</span>
+
                   </button>
 
                   <button

@@ -337,6 +337,23 @@ export class EditFieldPanelComponent implements OnInit, OnChanges, OnDestroy {
 
   obstacles: ObstacleFieldRow[] = [];
   private existingBsRows: ExistingBsFieldRow[] = [];
+  readonly isAp = isWifiExistingBsProtocol;
+  get stationSectionTitle(): string {
+    if (this.fieldSettingsState?.fieldMapSource !== 'glb') {
+      if (this.fieldSettingsState?.networkType === 'WiFi') return '場域內既有 AP 與天線位置';
+      if (this.fieldSettingsState?.networkType === '5G+WiFi') return '場域內既有基站、AP 與天線位置';
+    }
+    return '場域內既有基站與天線位置';
+  }
+
+  get stationEmptyText(): string {
+    if (this.fieldSettingsState?.fieldMapSource !== 'glb') {
+      if (this.fieldSettingsState?.networkType === 'WiFi') return '場域內無 AP 與天線';
+      if (this.fieldSettingsState?.networkType === '5G+WiFi') return '場域內無基站、AP 與天線';
+    }
+    return '場域內無基站與天線';
+  }
+
   get existingBsList(): ExistingBsFieldRow[] {
     return normalizeProjectNetworkType(this.fieldSettingsState?.networkType) === '5G'
       ? this.existingBsRows.filter((row) => !isWifiExistingBsProtocol(row.protocol))

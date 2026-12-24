@@ -16,11 +16,10 @@
         <input class="gain-input" type="number" [(ngModel)]="txGainDb" />
         <span class="gain-unit">dB</span>
       </div>
-
-      <!-- 圖片/3D 區：先留空，之後你接 3D 套件就把內容塞進來 -->
+      <p *ngIf="errorMessage" role="alert">{{ errorMessage | translate }}</p>
       <div class="pattern-charts">
         <div class="chart-placeholder">
-          <div class="ph-title">{{ '3D天線場型圖（先留空）' | translate }}</div>
+          <div class="ph-title">{{ patternTitle | translate }}<span *ngIf="frequencyMHz"> · {{ frequencyMHz }} MHz</span></div>
           <div class="ph-box">
             <canvas #patternCanvas class="pattern-canvas"></canvas>
           </div>

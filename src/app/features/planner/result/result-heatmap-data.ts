@@ -275,10 +275,7 @@ export class ResultHeatmapData {
         }
       }
     }
-    if (!hasFinite) {
-      min = 0;
-      max = 0;
-    }
+    if (!hasFinite) return null;
     const cellSize = cellSizeForOrient;
     const sliceY = skipOrient
       ? Number(this.heatmapSliceHeight)

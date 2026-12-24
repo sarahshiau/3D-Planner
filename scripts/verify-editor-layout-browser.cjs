@@ -20,7 +20,7 @@ async function checkTools(page, kind) {
   await capture(tray, kind + '-active-left');
   const grid = page.locator('.left-panel .leftsidepatal-grid');
   await grid.waitFor();
-  const baseStation = grid.getByText(kind === 'GIS' ? '5G基站' : '基站', { exact: true });
+  const baseStation = grid.getByText(kind === 'GIS' ? '5G基站' : '5G 基站', { exact: true });
   await baseStation.waitFor();
   assert.equal(await grid.getByText(/Wi-Fi.*AP/).count(), 0);
   assert.equal(await grid.evaluate(el => getComputedStyle(el).display), 'grid');
@@ -51,6 +51,7 @@ async function check({ page, settings }, origin, viewport) {
   await analysis.click();
   assert.ok(await analysis.evaluate(el => el.classList.contains('active')));
   await capture(analysis, 'GLB-active-right');
+  await right.getByText('本機預覽僅提供示意資料，尚未執行網路分析。',{exact:true}).waitFor();
   const stats = button(right, '統計資訊');
   await stats.click();
   const charts = right.locator('app-result-stats-charts[group=field] .stats-chart-host');

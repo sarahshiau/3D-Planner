@@ -20,7 +20,7 @@ export function buildGlbBaseStationStats(result: ResultMvpData | null) {
 }
 
 export function buildGlbStatsCharts(result: ResultMvpData | null) {
-  const charts = result?.analysis?.charts ?? [];
+  const charts = result?.analysis?.sampleCharts ?? result?.analysis?.charts ?? [];
   const modulationHistogram = charts.find((chart) => chart.id === 'modulation_hist');
   const modulationCdf = charts.find((chart) => chart.id === 'modulation_cdf');
   const strengthHistogram = charts.find((chart) => chart.id === 'strength_hist');

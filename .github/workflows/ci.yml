@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  quality:
     # Playwright 1.58.2 has Chromium dependencies for Ubuntu 24.04, not 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -41,12 +41,8 @@ jobs:
       - name: Build the development bundle for the browser fixtures
         id: build
         run: npm run build -- --configuration development --progress=false
-      - name: Verify the issue inventory, linked tests and F01 against this build
+      - name: Run all 104 directed regressions, linked tests and the F01 browser check
         run: npm run check:issues -- --tap issue-results/tests.tap
-      - name: Run the complete browser suite
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        run: npm run test:browser 2>&1 | tee issue-results/browser.log
       - name: Save issue and browser evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -55,3 +51,46 @@ jobs:
           path: issue-results/
           if-no-files-found: warn
           retention-days: 14
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    env:
+      NG_CLI_ANALYTICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm run check:inventory
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run build -- --configuration development --progress=false
+      - name: Run browser regressions
+        env:
+          BROWSER_SHARD: ${{ matrix.part }}/${{ strategy.job-total }}
+        shell: bash
+        run: npm run test:browser 2>&1 | tee browser.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-${{ matrix.part }}-${{ github.run_attempt }}
+          path: browser.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Keep the original required check name and require every matrix job.
+  verify:
+    needs: [quality, browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the issue audit and every browser shard
+        run: test "${{ needs.quality.result }}" = success && test "${{ needs.browser.result }}" = success

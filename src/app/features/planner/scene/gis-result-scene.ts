@@ -38,6 +38,7 @@ interface ResultSceneContext {
 export class GisResultScene {
   private readonly renders = new LatestResultRender();
   private ready = false;
+  emptyHeatmap = false;
   private pendingActivation: number | null = null;
 
   constructor(
@@ -107,6 +108,7 @@ export class GisResultScene {
   }
 
   clear(): void {
+    this.emptyHeatmap = false;
     this.discardActivation();
     this.view.invalidate();
     this.renders.invalidate();
@@ -212,6 +214,7 @@ export class GisResultScene {
   }
 
   private clearFrame(): void {
+    this.emptyHeatmap = false;
     this.hover.hide();
     this.heatmap.clearCache();
     this.heatmap.clearFrame();
@@ -228,9 +231,8 @@ export class GisResultScene {
     if (surface.editing) this.heatmap.disposeSurface();
     if (!surface.floor) return;
     if (this.view.result) {
-      const backend = this.renderBackend(this.view.mode);
-      const version = this.renders.version;
-      if ((await backend) || this.renders.version !== version) return;
+      await this.renderBackend(this.view.mode);
+      return;
     }
     await this.renders.render((current) => this.renderLocal(current));
   }
@@ -263,6 +265,7 @@ export class GisResultScene {
     const { scene, floor, host } = this.context.surface();
     const selection = this.view.selection();
     const options = this.view.frameOptions(mode);
+    this.emptyHeatmap = false;
     return this.renders.renderFrame({
       key: selection.frameCacheKey(mode, options),
       cache: this.heatmap,
@@ -296,6 +299,9 @@ export class GisResultScene {
               .field()
               .existingBs.find((row) => isAccessPointRow(row) === (this.view.protocol === 'Wi-Fi')),
             isCurrent: current,
+            onEmpty: () => {
+              this.emptyHeatmap = true;
+            },
           });
         } catch (error) {
           console.error('[GIS result] heatmap rendering failed', { mode, error });

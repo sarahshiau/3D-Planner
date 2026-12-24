@@ -438,14 +438,14 @@ test('cancelled previews dispose delayed assets and the newest preview owns its 
   assert.deepEqual(disposed,['old','new']);
 });
 
-test('Overpass requests have a timeout, move to a backup, and stop after cancellation',async(t)=>{
+test('Overpass retries a timeout on the same endpoint and stops after cancellation',async(t)=>{
   t.mock.timers.enable({apis:['setInterval','setTimeout','Date']});
-  let calls=0;
-  const generator=new MapGeneratorService({post:()=>++calls===1?NEVER:of({elements:[]})},{});
+  const calls=[];
+  const generator=new MapGeneratorService({post:url=>{calls.push(url);return calls.length===1?NEVER:of({elements:[]})} },{});
   const pending=generator.getOSMData({south:24,west:121,north:24.001,east:121.001});
   t.mock.timers.tick(15000);
   assert.deepEqual(await pending,{elements:[]});
-  assert.equal(calls,2);
+  assert.deepEqual(calls,['/api/interpreter','/api/interpreter']);
   t.mock.timers.reset();
 
   const abort=new AbortController();

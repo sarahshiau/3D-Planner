@@ -26,6 +26,7 @@ export interface BackendHeatmapFrameRequest {
   max: Vector3;
   firstBaseStation?: { x: number; y: number };
   isCurrent(): boolean;
+  onEmpty?(): void;
   draw(
     matrix: Matrix,
     nx: number,
@@ -92,7 +93,10 @@ export async function renderGisBackendHeatmapFrame(
   const { result, mode, selection, options, min, max } = request;
   if (!request.isCurrent()) return null;
   const data = selection.selectFrameData(result, mode, options);
-  if (!data) return null;
+  if (!data) {
+    if (request.isCurrent()) request.onEmpty?.();
+    return null;
+  }
 
   const { matrix, range, plot, coverageUsesBsId } = data;
   const { z, nx, nz, cellSize, sliceY, width, height } = matrix;

@@ -1,3 +1,4 @@
+import { checkRisDimensions } from '../../../utils/ris-dimensions';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { RisProfileXlsxService } from '../../../services/ris-profile-xlsx.service';
 import { AlertService } from 'src/app/services/alert.service';
@@ -282,9 +283,7 @@ export class RisAddModalComponent {
       const parsed = await this.risProfileXlsx.parse(file);
       if (version !== this.importVersion) return;
       const x = Number(this.draft.elemCountX), y = Number(this.draft.elemCountY);
-      if ((x > 0 && parsed.columnElement !== x) || (y > 0 && parsed.rowElement !== y)) {
-        throw new Error('場型數據與智慧反射面板元件數不符，請重新檢查');
-      }
+      checkRisDimensions(parsed, [x, y]);
       const meta = parsed.meta;
       Object.assign(this.draft, {
         profileName: meta.profileName,

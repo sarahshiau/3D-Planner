@@ -24,8 +24,10 @@ const actualSuites = fs
   .sort();
 assert.deepEqual(actualSuites, requiredSuites, 'Review missing, renamed or new browser suites');
 const tapPath = option('--tap');
-if (tapPath) {
-  const tap = fs.readFileSync(tapPath, 'utf8');
+const workflowTests = expected.filter((c) => c.tool === 'verify-gis-task-workflow.cjs');
+assert.equal(workflowTests.length, 5);
+function passingTests(tap) {
+  assert(/^# todo 0\r?$/m.test(tap), 'Unit test TODO');
   const passed = new Set(
     tap
       .split(/\r?\n/)
@@ -35,6 +37,11 @@ if (tapPath) {
   assert(/^# fail 0\r?$/m.test(tap), 'Unit tests failed or incomplete');
   assert(/^# skipped 0\r?$/m.test(tap), 'Unit test skipped');
   assert(/^# cancelled 0\r?$/m.test(tap), 'Unit test cancelled');
+  return passed;
+}
+let passedTests;
+if (tapPath) {
+  const passed = (passedTests = passingTests(fs.readFileSync(tapPath, 'utf8')));
   for (const issue of issues)
     for (const name of issue.unit ?? [])
       assert(passed.has(name), 'Missing passing test ' + issue.id + ' ' + name);
@@ -64,7 +71,7 @@ for (const source of sources) {
     assert.equal(hash(path.join(raw, source.file)), source.sha256, 'Review changed report ' + source.file);
 }
 const key = (c) => [c.id, c.tool, c.label].join('|');
-assert.equal(expected.length, 55, 'Review changed case count');
+assert.equal(expected.length, 107, 'Review changed case count');
 assert.equal(review.ids.length, 14);
 assert.equal(new Set(review.ids).size, 14);
 for (const id of review.ids)
@@ -80,14 +87,12 @@ assert.equal(issues.filter((i) => i.baseline === 'R').length, 39);
 for (const i of issues) {
   assert(i.title.trim() && ['R', 'V', 'S', 'E', 'D', 'P'].includes(i.baseline), i.id);
   const covered = expected.some((c) => c.id === i.id);
-  if (i.baseline === 'R') assert(covered, 'Missing regression ' + i.id);
-  else if (i.baseline === 'V')
-    assert(covered || i.unit?.length || i.browsers?.length, 'Missing test ' + i.id);
-  else assert(i.next?.trim(), 'Missing follow-up ' + i.id);
+  assert(covered, 'Missing direct regression ' + i.id);
+  if (!['R', 'V'].includes(i.baseline)) assert(i.next?.trim(), 'Missing follow-up ' + i.id);
   for (const script of i.browsers || []) assert(fs.existsSync(path.join('scripts', script)), script);
 }
 console.log(
-  'Inventory OK: 109 entries, 104 unique IDs, 39 regression IDs. ' +
+  'Inventory OK: 109 entries, 104 unique IDs, 107 directed cases for all 104 IDs required, including the original 39 regressions. ' +
     (raw ? 'Original reports verified.' : 'Using committed snapshot.'),
 );
 if (argv.includes('--inventory')) process.exit(0);
@@ -117,12 +122,18 @@ for (const file of [...inputs, 'angular.json', 'package-lock.json']) {
 const digest = buildHash();
 let failed = false;
 function run(file, ...args) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, file), ...args], {
-    env: { ...process.env, PLANNER_BROWSER_DIST: dist },
-    encoding: 'utf8',
-    timeout: 240000,
-    maxBuffer: 10 * 1024 * 1024,
-  });
+  const r = spawnSync(
+    process.execPath,
+    file === 'verify-gis-task-workflow.cjs'
+      ? ['--test', '--test-reporter=tap', 'scripts/' + file]
+      : [path.join(__dirname, file), ...args],
+    {
+      env: { ...process.env, PLANNER_BROWSER_DIST: dist },
+      encoding: 'utf8',
+      timeout: 540000,
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  );
   fs.writeFileSync(path.join(folder, file + '.log'), (r.stdout || '') + (r.stderr || ''));
   if (r.error) throw r.error;
   if (r.status !== 0) {
@@ -139,24 +150,26 @@ function run(file, ...args) {
   return r.stdout;
 }
 const load = (name) => JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'));
-for (const name of ['probes.json', 'extra-browser.json']) fs.writeFileSync(path.join(folder, name), '[]');
+for (const name of ['probes.json', 'extra-browser.json', 'review-browser.json'])
+  fs.writeFileSync(path.join(folder, name), '[]');
+if (!passedTests) passedTests = passingTests(run('verify-gis-task-workflow.cjs'));
 run('probe.cjs', path.join(folder, 'probes.json'));
 const ap = JSON.parse(run('check-ap-build.cjs', 'candidate', folder));
 assert.equal(ap.status, 'PASS', 'F01 failed on this build');
 run('extra-browser.cjs', folder);
+run('review-browser.cjs', folder);
 const cases = [
-  ...load('probes.json').map((c) => ({ ...c, tool: 'probe.cjs' })),
+  ...workflowTests.map((c) => ({ ...c, status: passedTests.has(c.label) ? 'PASS' : 'FAIL' })),
+  ...load('review-browser.json').map((c) => ({ ...c, tool: 'review-browser.cjs' })),
+  ...load('probes.json'),
   ...load('extra-browser.json').map((c) => ({ ...c, tool: 'extra-browser.cjs' })),
 ];
 assert.deepEqual(cases.map(key).sort(), expected.map(key).sort(), 'Changed, missing or duplicate cases');
 assert.equal(buildHash(), digest, 'Build changed during run');
 const rows = issues.map(({ id, title, baseline }) => {
   const checks = cases.filter((c) => c.id === id);
-  const status = checks.length
-    ? checks.every((c) => c.status === 'PASS')
-      ? 'PASS'
-      : 'FAIL'
-    : 'INVENTORY_ONLY';
+  assert(checks.length, 'No executed checks for ' + id);
+  const status = checks.every((c) => c.status === 'PASS') ? 'PASS' : 'FAIL';
   return { id, title, baseline, status, cases: checks.length };
 });
 const failures = rows.filter((r) => r.status === 'FAIL').map((r) => r.id);
@@ -174,7 +187,9 @@ const report = {
   ap,
   passed,
   failures,
+  directedPassed: rows.length - failures.length,
   rows,
+  checks: cases.map(({ id, label, tool, status }) => ({ id, label, tool, status })),
 };
 fs.writeFileSync(path.join(folder, 'scan.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(
@@ -183,6 +198,8 @@ console.log(
     ', ' +
     cases.length +
     ' checks, ' +
+    report.directedPassed +
+    '/104 direct, ' +
     report.followUp.passed.length +
     '/14 follow-up issues, ' +
     passed +

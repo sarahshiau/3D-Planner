@@ -17,7 +17,7 @@ import {
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { scaleLinear } from 'd3-scale';
 import { interpolateRdYlBu } from 'd3-scale-chromatic';
-import type { RisRawDataApi, RisRadiationRawRow } from '../../../models/ris.model';
+import type { RisRawDataApi, RisRadiationGrid, RisRadiationRawRow } from '../../../models/ris.model';
 
 type GainFn = (elevationDeg: number, azimuthDeg: number) => number;
 
@@ -64,13 +64,32 @@ export class RisPatternViewer {
     this.resize();
   }
 
-  buildFromRawData(rawData: RisRawDataApi): void {
+  buildFromRawData(rawData: RisRawDataApi): 'grid' | 'cuts' | 'elements' {
+    const grid = rawData.radiationGrid;
+    if (grid) {
+      const { azimuthDeg, elevationDeg, values } = grid;
+      const ordered = (axis: number[], max: number) => Array.isArray(axis) && axis.length >= 2 &&
+        axis.every((n, i) => Number.isFinite(n) && n >= 0 && n <= max && (!i || n > axis[i - 1]));
+      if (!ordered(azimuthDeg, 360) || !ordered(elevationDeg, 90) ||
+          !Array.isArray(values) || values.length !== elevationDeg.length ||
+          values.length * azimuthDeg.length > 1000000 ||
+          !values.every(row => Array.isArray(row) && row.length === azimuthDeg.length && row.every(Number.isFinite))) {
+        throw new Error('Invalid RIS radiation grid');
+      }
+      // Keep the original samples and spacing, including non-separable lobes.
+      const az = new Map(azimuthDeg.map((a, i) => [a, i]));
+      const el = new Map(elevationDeg.map((a, i) => [a, i]));
+      this.buildFromGainFn((e, a) => values[el.get(e)!][az.get(a)!], undefined,
+        rawData.rowElement, rawData.columnElement, rawData.mainLobe, grid);
+      return 'grid';
+    }
     const radiation = rawData?.radiationRaw;
     if (Array.isArray(radiation) && radiation.length > 0) {
       this.buildFromRadiationRaw(radiation, rawData.rowElement, rawData.columnElement, rawData.mainLobe);
-      return;
+      return 'cuts';
     }
     this.buildFromPatternRaw(rawData);
+    return 'elements';
   }
 
   buildFromRadiationRaw(
@@ -110,15 +129,16 @@ export class RisPatternViewer {
     stats?: { gMin: number; gMax: number },
     rowElement = 8,
     columnElement = 8,
-    mainLobe?: { phi: number; theta: number; magnitude: number }
+    mainLobe?: { phi: number; theta: number; magnitude: number },
+    grid?: RisRadiationGrid
   ): void {
     if (!this.scene) return;
 
     this.clearSceneMeshes();
     this.sceneRoot = new TransformNode('risSceneRoot', this.scene);
 
-    const elevSteps = 60;
-    const azSteps = 120;
+    const elevSteps = grid ? grid.elevationDeg.length - 1 : 60;
+    const azSteps = grid ? grid.azimuthDeg.length - 1 : 120;
     const elevMin = 2;
     const elevMax = 88;
 
@@ -127,9 +147,9 @@ export class RisPatternViewer {
 
     if (!stats) {
       for (let i = 0; i <= elevSteps; i++) {
-        const el = elevMin + (i / elevSteps) * (elevMax - elevMin);
+        const el = grid?.elevationDeg[i] ?? elevMin + (i / elevSteps) * (elevMax - elevMin);
         for (let j = 0; j <= azSteps; j++) {
-          const az = (j / azSteps) * 359;
+          const az = grid?.azimuthDeg[j] ?? (j / azSteps) * 359;
           const g = getGain(el, az);
           if (g < gMin) gMin = g;
           if (g > gMax) gMax = g;
@@ -142,12 +162,12 @@ export class RisPatternViewer {
     const gainGrid: number[][] = [];
 
     for (let i = 0; i <= elevSteps; i++) {
-      const elevDeg = elevMin + (i / elevSteps) * (elevMax - elevMin);
+      const elevDeg = grid?.elevationDeg[i] ?? elevMin + (i / elevSteps) * (elevMax - elevMin);
       const rowPts: Vector3[] = [];
       const rowG: number[] = [];
 
       for (let j = 0; j <= azSteps; j++) {
-        const azDeg = (j / azSteps) * 359;
+        const azDeg = grid?.azimuthDeg[j] ?? (j / azSteps) * 359;
         const g = getGain(elevDeg, azDeg);
         const t = gRange > 0 ? (g - gMin) / gRange : 0;
         // sqrt 讓副瓣也有可見體積，避免只剩主瓣尖刺

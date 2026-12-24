@@ -50,7 +50,7 @@ async function fixture(browser,origin,extraLicense={}){
   })),extraLicense);
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
-    if(url.origin===origin&&!p.startsWith('/api/'))return route.continue();
+    if(url.origin===origin&&!p.startsWith('/api/') && !p.startsWith('/tile/'))return route.continue();
     const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     if (/^\/tile\/\d+\/\d+\/\d+\.png$/.test(p)) {
@@ -2023,7 +2023,7 @@ async function verify(browser,origin){
     state.hold=new Promise(resolve=>release=resolve);
     const firstQuery=page.waitForRequest(req=>req.url().endsWith('/interpreter'));
     await selectBBox(page,bboxA);
-    const osmOrigin = require('../proxy.conf.json').find(rule => rule.context.includes('/api/interpreter')).target;
+    const osmOrigin = origin;
     assert.equal((await firstQuery).url(), osmOrigin + '/api/interpreter');
     await page.evaluate(()=>window.oldPreviewController=window.ng.getComponent(document.querySelector('app-map-picker')).previewLoad.request);
     await selectBBox(page,bboxB);
@@ -2038,7 +2038,8 @@ async function verify(browser,origin){
     await validatePreview(page,shifted);
     console.log('Rapid bbox switching cancelled old work and preserved the exact small bbox change');
 
-    state.fail=4;
+    const beforeFailure=state.queries.length;
+    state.fail=1;
     const failedBox={...shifted,south:shifted.south+.0001,north:shifted.north+.0001};
     await selectBBox(page,failedBox);
     await page.waitForFunction(()=>window.ng.getComponent(document.querySelector('app-map-picker')).previewStatus==='error');
@@ -2047,10 +2048,11 @@ async function verify(browser,origin){
       return {busy:c.isGenerating,ready:c.canConfirmMap,roots:c.previewScene.transformNodes.filter(n=>n.name==='mapPreviewRoot').length};
     });
     assert.deepEqual(failure,{busy:false,ready:false,roots:0});
+    assert.equal(state.queries.length,beforeFailure+1,'a 504 must not trigger public mirrors');
     await page.evaluate(()=>window.ng.getComponent(document.querySelector('app-map-picker')).onRetry());
     await waitPreview(page);
     await validatePreview(page,failedBox);
-    console.log('Gateway timeout exhausted backups, cleared partial assets and retried the same bbox');
+    console.log('Gateway timeout cleared partial assets and manual retry reused the same local bbox');
 
     await page.evaluate(()=>window.ng.getComponent(document.querySelector('app-map-picker')).onConfirm());
     await page.waitForFunction(()=>window.__editScene?.floorMesh&&!window.__editScene.loading&&window.__editScene.storedTaskId);

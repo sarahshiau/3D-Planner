@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { defer, firstValueFrom, forkJoin, fromEvent, merge, Observable, takeUntil, timeout, TimeoutError, timer } from 'rxjs';
 import type { StoreTaskAction } from '../models/store-task-v2.model';
+export type ProjectSaveAction = StoreTaskAction | 'rename';
 import type { BaseTaskPayload } from '../models/task-payload.model';
 import {
   mergeHeatmapIntoCompleteCalcResult, normalizeCompleteCalcResultResponse, resolveTaskOutputMetadata,
@@ -47,6 +48,11 @@ interface StoredResultTarget {
 }
 
 type StorePayloadBuilder = (signal: AbortSignal) => Promise<BaseTaskPayload>;
+
+export function validatePreparedCompute(prepared: SimulationPayloads, planning: boolean): void {
+  validateTaskComputeInput(prepared.store, planning);
+  if (planning) prepared.validatePlanning?.();
+}
 
 interface SimulationPayloads {
   store: BaseTaskPayload;
@@ -302,7 +308,7 @@ export class GisTaskWorkflow {
   }
 
   save(
-    action: StoreTaskAction,
+    action: ProjectSaveAction,
     taskName: string,
     build: StorePayloadBuilder,
     signal = this.lifecycle.signal,
@@ -326,24 +332,31 @@ export class GisTaskWorkflow {
       if (this.savedId !== projectId) throw new Error('專案已變更');
       // SAV-02 keeps the original project and results. API storeAsNew moves the
       // original task, so a UI Save As must create an independent task instead.
-      const apiAction = resolvedAction === 'storeAsNew' ? 'create' : resolvedAction;
+      if (resolvedAction === 'rename' && this.hasStoredResult) {
+        throw new Error('已有運算結果，請另存新檔以保留原結果。');
+      }
+      const apiAction = resolvedAction === 'rename' ? 'storeAsNew'
+        : resolvedAction === 'storeAsNew' ? 'create' : resolvedAction;
       const requestId = apiAction === 'create' || apiAction === 'storeAsCopy' ? '' : projectId;
       const response = await this.request(this.taskApi.postStoreTask(payload, {
         action: apiAction, taskId: requestId, taskName,
       }), signal);
       if (this.savedId !== projectId) throw new Error('專案已變更');
       const returnedId = responseTaskId(response);
+      if (resolvedAction === 'rename' && returnedId !== projectId) {
+        throw new Error('改名回應的專案 ID 與請求不符');
+      }
       if (resolvedAction === 'update' && returnedId && returnedId !== projectId) {
         throw new Error('更新回應的專案 ID 與請求不符');
       }
       const taskId = resolvedAction === 'update' ? projectId : returnedId;
       if (!taskId) throw new Error('儲存回應缺少任務 ID');
-      if (resolvedAction !== 'update' && projectId && taskId === projectId) {
+      if (resolvedAction !== 'update' && resolvedAction !== 'rename' && projectId && taskId === projectId) {
         throw new Error('儲存回應沿用原專案 ID');
       }
       if (taskId === previousResultId) throw new Error('儲存回應沿用原結果 ID');
       this.restoreProject(taskId, taskName);
-      return { action: resolvedAction, taskId, projectId, sessionId, previousResultId };
+      return { action: resolvedAction === 'rename' ? 'update' as const : resolvedAction, taskId, projectId, sessionId, previousResultId };
     });
     this.saveQueue = pending.then(() => undefined, () => undefined);
     return pending;
@@ -364,8 +377,7 @@ export class GisTaskWorkflow {
     let recoveringSave = false;
     const saved = await this.save(action, taskName, async runSignal => {
       prepared = await prepare(runSignal);
-      validateTaskComputeInput(prepared.store, planning);
-      if (planning) prepared.validatePlanning?.();
+      validatePreparedCompute(prepared, planning);
       return prepared.store;
     }, signal).catch(error => {
       this.checkActive(signal);

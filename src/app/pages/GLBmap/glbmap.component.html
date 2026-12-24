@@ -278,7 +278,8 @@
             *ngIf="leftToolType"
             [class.left-panel--charts]="leftToolType === 'charts'">
             <ng-container *ngIf="!isEditMode(); else editLeftPanelsTpl">
-              <ng-container [ngSwitch]="leftToolType">
+              <p class="hint-text" *ngIf="leftToolType !== 'existing'">{{ '本機預覽僅提供示意資料，尚未執行網路分析。' | translate }}</p>
+            <ng-container [ngSwitch]="leftToolType">
                 <ng-container *ngSwitchCase="'existing'">
                   <div class="panel-header">
                     <h3 class="panel-title">{{ '既有元件與建議規劃元件' | translate }}</h3>
@@ -291,7 +292,7 @@
                       </div>
                       <ng-container *ngFor="let b of (resultService.resultMvp()?.existingComponents?.bs || [])">
                         <div class="kv-row">
-                          <div class="k">{{ b.name }}（{{ b.id }}）</div>
+                          <div class="k">{{ '基站' | translate }} {{ b.seq }}</div>
                           <div class="v">{{ b.locations?.station || '—' }}</div>
                         </div>
                         <div class="kv-row" *ngFor="let antenna of b.locations?.antennas; index as i">
@@ -314,7 +315,7 @@
 
                     <div class="kv-block">
                       <div class="kv-row">
-                        <div class="k">{{ '建議規劃元件 – 基站清單' | translate }}</div>
+                        <div class="k">{{ '基站與候選位置' | translate }}</div>
                         <div class="v">
                           {{ (resultService.resultMvp()?.analysis?.bsPerformance || []).length }} {{ '筆' | translate }}
                         </div>
@@ -325,7 +326,7 @@
                       class="kv-block"
                       *ngFor="let row of (resultService.resultMvp()?.analysis?.bsPerformance || [])">
                       <div class="kv-row">
-                        <div class="k">{{ row.bsId }} {{ '基站位置' | translate }}</div>
+                        <div class="k">{{ row.bsId }} {{ (row.bsName === '候選基站' ? '候選基站' : '基站位置') | translate }} {{ row.seq }}</div>
                         <div class="v">{{ row.locations?.station || '—' }}</div>
                       </div>
                       <div class="kv-row">
@@ -436,7 +437,7 @@
                         *ngFor="let row of baseStationStats().rows">
                         <div class="kv-row">
                           <div class="k">{{ '基站' | translate }}</div>
-                          <div class="v">{{ row.bsName }}（{{ row.bsId }}）</div>
+                          <div class="v">{{ row.bsName | translate }} {{ row.seq }}（{{ row.bsId }}）</div>
                         </div>
                         <div class="kv-row">
                           <div class="k">{{ '服務行動終端數量' | translate }}</div>
@@ -618,6 +619,7 @@
                     <h3 class="panel-title">{{ '通訊元件' | translate }}</h3>
                   </div>
                   <div class="panel-body">
+                    <p class="hint-text">{{ 'GLB 本機預覽僅支援 5G 基站，無法放置 Wi-Fi AP。' | translate }}</p>
                     <div class="leftsidepatal-grid">
                       <button
                         class="leftsidepatal-btn"

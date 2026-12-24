@@ -48,7 +48,7 @@ async function browserFixture(browser, origin, { enableRis = false, enableRayTra
     const req = route.request();
     const url = new URL(req.url());
     const endpoint = url.pathname;
-    if (url.origin === origin && !endpoint.startsWith('/api/')) return route.continue();
+    if (url.origin === origin && !endpoint.startsWith('/api/') && !endpoint.startsWith('/tile/')) return route.continue();
     const headers = {
       'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
       'Access-Control-Allow-Headers': '*',
@@ -1060,7 +1060,7 @@ async function verifyGisNetworkPlacement(browser, origin, enableRis) {
     await fiveG.click();
     await right('場域設定').click();
     const network = await openFieldNetworkSelect(page);
-    const change = page.locator('.planner-modal-card').filter({ hasText: '座不相符的基站／AP' });
+    const change = page.locator('.planner-modal-card').filter({ hasText: '座 5G 基站並保留 AP' });
     await page.evaluate(() => { window.__editScene.fieldSettingsState.defaultPathLossModel = { '5g': 27, wifi: 28 }; });
     await network.selectOption({ label: 'Wi-Fi' });
     await change.getByRole('button', { name: '取消', exact: true }).click();
@@ -1318,6 +1318,7 @@ async function verifySaveFromFilePanel(browser, origin) {
     await saveFromFile.click();
     settings.createId = 'project-B';
     await name.fill('  GIS From File  ');
+    await dialog.getByLabel('另存新檔，保留原專案').check();
     await save.click();
     await acknowledge();
 
@@ -1521,7 +1522,7 @@ async function verifyLateEditorActions(browser, origin) {
     await placeBaseStation(page);
     await page.locator('app-right-sidebar button[title="場域設定"]').click();
     await (await openFieldNetworkSelect(page)).selectOption({ label: 'Wi-Fi' });
-    await retireConfirmation('network', page.locator('.planner-modal-card').filter({ hasText: '座不相符的基站／AP' }));
+    await retireConfirmation('network', page.locator('.planner-modal-card').filter({ hasText: '座 5G 基站並保留 AP' }));
 
     await reopen('delete-project', 'project-A');
     await placeBaseStation(page);

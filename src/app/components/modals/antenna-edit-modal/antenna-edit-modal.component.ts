@@ -1,3 +1,4 @@
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import type { AntennaListRow } from '../../../models/antenna/antenna.ui.model';
 import type { AntennaEditConfirmPayload, AntennaUpsertDraft } from '../../../models/antenna/antenna.draft';
@@ -154,9 +155,7 @@ export class AntennaEditModalComponent {
   }
 
   private async computeSha256Hex(buf: ArrayBuffer): Promise<string> {
-    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
-    const hashArray = Array.from(new Uint8Array(hashBuf));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    return sha256HexFromArrayBuffer(buf);
   }
 
   downloadTemplate(): void {

@@ -181,7 +181,15 @@ export interface RisMainLobe {
   magnitude: number;
 }
 
+/** Optional measured angular grid. patternRaw is a separate, element-indexed matrix. */
+export interface RisRadiationGrid {
+  azimuthDeg: number[];
+  elevationDeg: number[];
+  values: number[][]; // [elevation][azimuth], linear gain
+}
+
 export interface RisRawDataApi {
+  radiationGrid?: RisRadiationGrid;
   rowElement: number;
   columnElement: number;
   patternRaw: RisPatternRaw;

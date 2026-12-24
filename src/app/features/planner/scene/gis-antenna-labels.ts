@@ -1,3 +1,4 @@
+import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.helper';
 import { sourceText, type UiText } from '../../../utils/ui-text';
 import { Matrix, Vector3, Viewport, type Mesh, type Scene, type TransformNode } from '@babylonjs/core';
 import type { ExistingBsFieldRow } from '../../../models/field-domain.model';
@@ -103,7 +104,10 @@ export class GisAntennaLabels {
         this.objects.getByTarget(owner)?.rowId ||
         this.objects.getByOwnerId(owner.uniqueId)?.rowId;
       const row = rowId ? rows.find((item) => item.id === rowId) : undefined;
-      if (row && Number.isFinite(Number(row.seq))) label.title = this.localize('基站{{id}}', { id: row.seq });
+      if (row && Number.isFinite(Number(row.seq)))
+        label.title = this.localize(isWifiExistingBsProtocol(row.protocol) ? 'AP {{id}}' : '基站{{id}}', {
+          id: row.seq,
+        });
       const position = owner.getAbsolutePosition();
       const field = this.obstacles.sceneWorldToFloorLocalRow(position.x, position.z);
       label.positionText = this.localize('X {{x}}  Y {{y}}  Z {{z}} 公尺', {

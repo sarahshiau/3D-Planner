@@ -1,3 +1,5 @@
+import { checkRisDimensions } from '../../../utils/ris-dimensions';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { AddRisProfilePayload, RisRawDataApi } from '../../../models/ris.model';
 import { AlertService } from 'src/app/services/alert.service';
@@ -11,6 +13,7 @@ import { plannerErrorText } from '../../../utils/planner-error-text';
 })
 export class RisConfigAddModalComponent implements OnInit {
   @Input() zIndexBase = 3030;
+  @Input() elementNumber: [number, number] = [0, 0];
   @Input() risID = 0; // RIS ID for profile creation
   @Input() existingProfileNames: string[] = [];
 
@@ -113,8 +116,7 @@ export class RisConfigAddModalComponent implements OnInit {
    */
   private async sha256OfFile(file: File): Promise<string> {
     const buf = await file.arrayBuffer();
-    const hash = await crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return sha256HexFromArrayBuffer(buf);
   }
 
   downloadTemplate(): void {
@@ -142,6 +144,7 @@ export class RisConfigAddModalComponent implements OnInit {
     this.isParsing = true;
     try {
       const parsed = await this.risProfileXlsx.parse(file);
+      checkRisDimensions(parsed, this.elementNumber);
       if (version !== this.importVersion) return;
       const meta = parsed.meta;
       this.draft = {
@@ -157,7 +160,7 @@ export class RisConfigAddModalComponent implements OnInit {
       if (version !== this.importVersion) return;
       this.resetImportState(input);
       this.parseError = plannerErrorText(error, 'Excel 解析失敗，請確認檔案格式。');
-      this.alertService.error('上傳的檔案內容不正確，請更正後重新上傳');
+      this.alertService.error(this.parseError);
     } finally {
       if (version === this.importVersion) this.isParsing = false;
     }

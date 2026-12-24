@@ -169,7 +169,7 @@ async function verifyAntennaEditing(page, requests) {
   page.on('request', recordStartupScript);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), p = url.pathname;
-    if (url.origin === origin && !p.startsWith('/api/')) return route.continue();
+    if (url.origin === origin && !p.startsWith('/api/') && !p.startsWith('/tile/')) return route.continue();
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (p.startsWith('/tile/')) return route.fulfill({ headers, contentType: 'image/png', body: png });
@@ -218,14 +218,19 @@ async function verifyAntennaEditing(page, requests) {
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mat-ripple-color').trim()), '',
       'login starts without the Material theme');
     assert.equal(themeRequests, 0, 'the anonymous routes never request the vendor theme');
-    assert.deepEqual(iconStyles, [], 'icon styles are only requested by authenticated features');
+    assert.deepEqual(iconStyles, [], 'anonymous routes must not need external icon fonts');
     await page.locator('input[name=userId]').fill('fixture-user');
     await page.locator('input[name=key]').fill('fixture-password');
     await page.locator('button[type=submit]').click();
     await page.waitForURL(origin + '/project/new');
     await verifyTopbar(page);
     assert.equal(themeRequests, 1, 'the signed-in page fetches the theme once');
-    assert.ok(iconStyles.length > 0, 'the top bar loads the icon font styles');
+    assert.deepEqual(iconStyles, [], 'the top bar works without external icon styles');
+    const icons = page.locator('app-top-bar .topbar-icon');
+    assert.ok(await icons.count() >= 2);
+    assert.ok(await icons.evaluateAll(rows => rows.every(el =>
+      [getComputedStyle(el), getComputedStyle(el,'::before')].some(s =>
+        [s.maskImage, s.backgroundImage].some(url => url.includes('url(') && (!url.includes('http') || url.includes(location.origin)))))));
     await page.reload(); await page.waitForSelector('app-new-project',{state:'attached'});
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.son_auth_state).userId), 'fixture-user');
     page.off('request', recordStartupScript);
@@ -299,6 +304,15 @@ async function verifyAntennaEditing(page, requests) {
     await page.waitForSelector('app-ris-config-manage-modal',{state:'attached'});
     await mutate(page, 'app-ris-config-manage-modal', 'c.configAddOpen=true');
     await page.waitForSelector('app-ris-config-add-modal',{state:'attached'});
+    // Legacy catalog without dimensions is accepted. A declared size must still be enforced.
+    await mutate(page,'app-ris-config-add-modal','c.elementNumber=['+cols+','+(rows+1)+']');
+    await page.locator('app-ris-config-add-modal input[type=file]').setInputFiles({name:'bad-rows.xls',mimeType:'application/vnd.ms-excel',buffer:risXls});
+    await waitParsed(page,'app-ris-config-add-modal');
+    const wrongRows=await mutate(page,'app-ris-config-add-modal','return [c.pendingRawData,c.parseError]');
+    assert.equal(wrongRows[0],null);
+    assert.match(wrongRows[1],new RegExp('列.*'+(rows+1)+'.*'+rows));
+    await dismiss(page);
+    await mutate(page,'app-ris-config-add-modal','c.elementNumber=undefined');
     await page.locator('app-ris-config-add-modal input[type=file]').setInputFiles({name:'legacy-ris.xls',mimeType:'application/vnd.ms-excel',buffer:risXls});
     await waitParsed(page, 'app-ris-config-add-modal');
     assert.deepEqual(await mutate(page, 'app-ris-config-add-modal', 'return [c.draft.name,c.pendingRawData.rowElement,c.pendingRawData.columnElement]'),['Profile1',rows,cols]);
@@ -311,6 +325,12 @@ async function verifyAntennaEditing(page, requests) {
     await page.locator('app-ris-config-edit-modal input[type=file]').setInputFiles({name:'legacy-ris.xls',mimeType:'application/vnd.ms-excel',buffer:risXls});
     await waitParsed(page,'app-ris-config-edit-modal');
     assert.deepEqual(await mutate(page,'app-ris-config-edit-modal','return [c.pendingRawData.rowElement,c.pendingRawData.columnElement,c.parseError]'),[rows,cols,null]);
+    await mutate(page,'app-ris-config-edit-modal','c.elementNumber=['+(cols+1)+','+rows+']');
+    await page.locator('app-ris-config-edit-modal input[type=file]').setInputFiles({name:'bad-columns.xls',mimeType:'application/vnd.ms-excel',buffer:risXls});
+    await waitParsed(page,'app-ris-config-edit-modal');
+    const wrongCols=await mutate(page,'app-ris-config-edit-modal','return [c.pendingRawData,c.parseError]');
+    assert.equal(wrongCols[0],null);
+    assert.match(wrongCols[1],new RegExp('欄.*'+(cols+1)+'.*'+cols));
     console.log('PASS all three RIS dialogs share bounded matrix parsing; dimensions reject mismatch; leading-sheet XLS works and uploads');
 
     await page.goto(origin+'/project/new'); await page.waitForSelector('app-new-project',{state:'attached'});

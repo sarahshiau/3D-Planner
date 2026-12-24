@@ -1,5 +1,6 @@
 <!-- 規劃目標（目標規畫） -->
 <div class="task-panel">
+  <p class="hint-text" *ngIf="!planningAvailable">{{ '規劃僅支援 5G 場域' | translate }}</p>
   <div class="task-section">
     <div class="task-section-header">
       <span class="task-section-title">{{ '規劃目標' | translate }}</span>

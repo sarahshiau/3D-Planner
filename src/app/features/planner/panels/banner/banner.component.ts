@@ -153,6 +153,11 @@ export class BannerComponent implements OnInit, OnChanges {
     this.sliceHeightChange.emit(this.sliceHeight);
   }
 
+  get stationFilterText(): string {
+    if (this.resultProtocolOptions.length > 1) return '顯示基站與 AP';
+    return this.resultProtocol === 'Wi-Fi' ? '顯示 AP' : '顯示基站';
+  }
+
   onResultProtocolChange(protocol: '5G' | 'Wi-Fi'): void {
     this.resultProtocol = protocol;
     this.resultProtocolChange.emit(protocol);
@@ -372,7 +377,13 @@ export class BannerComponent implements OnInit, OnChanges {
     const activeCount = [
       this.viewFilters.showTerminals ? '終端' : '',
       this.viewFilters.showObstacles ? '障礙物' : '',
-      this.viewFilters.showAntennas ? '基站' : '',
+      this.viewFilters.showAntennas
+        ? this.resultProtocolOptions.length > 1
+          ? '基站 / AP'
+          : this.resultProtocol === 'Wi-Fi'
+            ? 'AP'
+            : '基站'
+        : '',
     ].filter((v) => v).length;
 
     if (activeCount === 0) {

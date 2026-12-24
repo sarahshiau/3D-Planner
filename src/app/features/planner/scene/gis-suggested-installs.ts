@@ -1,3 +1,4 @@
+import { sourceText, type UiText } from '../../../utils/ui-text';
 import {
   Color3,
   DynamicTexture,
@@ -45,6 +46,7 @@ export class GisSuggestedInstalls {
     private readonly runtime: GisSceneRuntime,
     private readonly objects: GisSceneObjects,
     private readonly publish: (picks: SuggestedInstallPick[]) => void,
+    private readonly localize: UiText = sourceText,
   ) {}
 
   private readonly suggestedMarkerMaterialBaseline = new Map<
@@ -65,7 +67,7 @@ export class GisSuggestedInstalls {
     const isWifi = selection.protocol === 'Wi-Fi';
     const bs = isWifi ? (out?.chosenApList ?? out?.chosenBsList) : out?.chosenBsList;
     const chosenBs = !isWifi
-      ? stationInstallPoints(bs)
+      ? stationInstallPoints(bs, this.localize)
       : Array.isArray(bs?.plannedAp)
         ? stationAntennas(bs.plannedAp)
         : readCandidatePoolRows(bs?.candidateAp ?? bs?.candidateBs);
@@ -244,7 +246,7 @@ export class GisSuggestedInstalls {
 
     const label = this.createSuggestedLabel(
       tag,
-      pick.title ?? (isBs ? `建議基站 ${pick.seq}` : `建議 RIS ${pick.seq}`),
+      pick.title ?? this.localize(isBs ? '建議基站 {{id}}' : '建議 RIS {{id}}', { id: pick.seq }),
       isBs ? '#FFB020' : '#E040FB',
       isBs ? '#1a1200' : '#ffffff',
     );

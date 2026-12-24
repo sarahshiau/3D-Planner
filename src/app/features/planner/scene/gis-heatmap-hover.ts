@@ -1,9 +1,13 @@
 import { sourceText, type UiText } from '../../../utils/ui-text';
 import { Matrix, type AbstractMesh, type Scene, type TransformNode } from '@babylonjs/core';
 import type { FieldDomainState, SuggestedInstallPick } from '../../../models/field-domain.model';
-import { readProjectStations } from '../../../models/existing-bs-defaults.helper';
+import { isAccessPointRow, readProjectStations } from '../../../models/existing-bs-defaults.helper';
 import type { DistributionMode, ResultHeatmapData } from '../result/result-heatmap-data';
-import { findFieldStationInResult, type ObjectInfoItemVm } from '../result/result-sidebar-cards';
+import {
+  risDisplayAngles,
+  findFieldStationInResult,
+  type ObjectInfoItemVm,
+} from '../result/result-sidebar-cards';
 import { readRelativeMeters, stationGpsLocations } from '../../../utils/api-coordinate.util';
 import {
   fieldToScenePosition,
@@ -514,6 +518,7 @@ export class GisHeatmapHover {
 
     const suggestedPick = (hit.owner as any)?.metadata?.suggestedPick as SuggestedInstallPick | null;
     if (hit.kind === 'ris') {
+      const { phi, theta } = risDisplayAngles(suggestedPick);
       this.publish({
         visible: true,
         screenX: screen.x,
@@ -524,8 +529,8 @@ export class GisHeatmapHover {
         ...coords,
         risName: suggestedPick?.risName ?? '—',
         profileName: suggestedPick?.profileName ?? '—',
-        insHorizontal: suggestedPick?.insHorizontal ?? null,
-        insVertical: suggestedPick?.insVertical ?? null,
+        insHorizontal: phi,
+        insVertical: theta,
         txPower: null,
         unit: '',
         valueLabel: '',
@@ -540,6 +545,7 @@ export class GisHeatmapHover {
     const txPower = this.resolveBsTxPowerFromOwner(state, hit.owner);
     const suggested = (hit.owner as any)?.metadata?.suggestedInstall === true;
     const row = state.field.existingBs.find((station) => station.id === hit.owner.metadata?.fieldRowId);
+    const accessPoint = row ? isAccessPointRow(row) : state.protocol === 'Wi-Fi';
     const saved = row && findFieldStationInResult(row, readProjectStations(state.input));
     const scenePosition = { x: coords.positionX, y: coords.positionZ, z: coords.positionY };
     const locations = stationGpsLocations(saved ?? row ?? scenePosition, state.gpsAnchor);
@@ -552,15 +558,16 @@ export class GisHeatmapHover {
               value: stationGpsLocations(scenePosition, state.gpsAnchor).station,
             },
           ]
-        : hit.kind === 'antenna' && locations.antennas.length
+        : !accessPoint && hit.kind === 'antenna' && locations.antennas.length
           ? locations.antennas.map((value, i) => ({
               label: this.localize('天線 {{id}} 位置', { id: locations.antennaIds[i] }),
               value,
             }))
           : [
               {
-                label:
-                  hit.kind === 'antenna' ? '天線位置' : state.protocol === 'Wi-Fi' ? 'AP 位置' : '基站位置',
+                label: this.localize(
+                  accessPoint ? 'AP 位置' : hit.kind === 'antenna' ? '天線位置' : '基站位置',
+                ),
                 value: locations.station,
               },
             ];
@@ -574,9 +581,7 @@ export class GisHeatmapHover {
       objectName: suggested
         ? (suggestedPick?.title ??
           this.localize('建議基站安裝位置 {{id}}', { id: suggestedPick?.seq ?? '' }).trim())
-        : hit.kind === 'antenna'
-          ? '天線'
-          : '基站',
+        : this.localize(accessPoint ? 'AP' : hit.kind === 'antenna' ? '天線' : '基站'),
       ...coords,
       txPower,
       txPowerUnit: 'dBm',
@@ -644,8 +649,10 @@ export class GisHeatmapHover {
         if (state.mode === 'coverage' && this.presentation.coverageUsesBsId) {
           const bsId = Math.round(value);
           valueLabel = '';
-          const prefix = state.protocol === 'Wi-Fi' ? 'AP' : '基站';
-          connectionTarget = bsId >= 1 ? `${prefix}${bsId}` : '未連線';
+          connectionTarget =
+            bsId >= 1
+              ? this.localize(state.protocol === 'Wi-Fi' ? 'AP {{id}}' : '基站 {{id}}', { id: bsId })
+              : this.localize('未連線');
         } else if (state.mode === 'coverage') {
           const th = state.coverageThreshold;
           connectionTarget =

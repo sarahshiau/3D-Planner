@@ -71,7 +71,7 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
     await page.route('**/*', async route => {
       const request = route.request();
       const { origin: requestOrigin, pathname, search } = new URL(request.url());
-      if (requestOrigin === origin && !pathname.startsWith('/api/')) return route.continue();
+      if (requestOrigin === origin && !pathname.startsWith('/api/') && !pathname.startsWith('/tile/')) return route.continue();
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       if (pathname.startsWith('/tile/')) return route.fulfill({ headers, contentType: 'image/png', body: tile });
       if (pathname.endsWith('/interpreter')) return route.fulfill({ headers, json: { elements: [] } });
@@ -160,7 +160,7 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
           }
           await page.locator('app-right-sidebar .rs-icon-btn.active').click();
         }
-        return page.evaluate(async networkType => {
+        const computation = page.evaluate(async networkType => {
           const editor = window.__editScene;
           await editor.executeStoreTask('update');
           await editor.onStartCompute();
@@ -190,6 +190,11 @@ async function verifyBackend({ apiOrigin, network = '5G', goal, headless = false
           return { project: editor.storedTaskId, run: editor.displayedResultTask?.taskId, heatmapRendered,
             progress: editor.computeProgressPercent, heatmaps };
         }, network);
+        if (goal === 'field') {
+          const prompt = page.locator('.planner-modal-card.type-question').filter({hasText: '不會新增設備'});
+          await Promise.race([computation, prompt.getByRole('button', {name:'確定',exact:true}).click()]);
+        }
+        return computation;
       })(),
     ]);
 

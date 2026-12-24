@@ -1,3 +1,4 @@
+import { resourceDeleteError } from '../../../utils/resource-delete-error';
 import { TranslationService } from '../../../services/translation.service';
 import { inject, Component, EventEmitter, Input, Output, OnInit, OnDestroy } from '@angular/core';
 import { Subject, take, finalize } from 'rxjs';
@@ -30,6 +31,7 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
   private readonly language = inject(TranslationService);
   @Input() zIndexBase = 3010;
   @Input() risName = '';
+  @Input() elementNumber: [number, number] = [0, 0];
   @Input() risID = 0; // ✅ RIS ID for profile lookup
   @Input() isCustom = false; // ✅ 由上一層傳入決定權限
 
@@ -198,9 +200,9 @@ export class RisConfigManageModalComponent implements OnInit, OnDestroy {
           this.refreshProfiles();
         },
         error: (err) => {
-          this.errorMsg = '刪除配置失敗，請稍後再試。';
+          this.errorMsg = resourceDeleteError(err, '刪除配置失敗，請稍後再試。');
           console.error('[RisConfigManageModal] deleteRisProfileOnApi error:');
-          this.alertService.error('刪除失敗，請稍後再試或確認後端狀態。');
+          this.alertService.error(this.errorMsg);
         },
       });
     });

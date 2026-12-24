@@ -20,7 +20,7 @@
     <div *ngIf="!view.properties" class="menu-actions">
       <small *ngIf="view.apCandidate">{{ '規劃僅支援 5G 場域' | translate }}</small>
       <div class="menu-item" *ngFor="let item of items(view.kind, view.apCandidate)" (click)="action.emit(item.id)">
-        {{ item.label | translate }}
+        {{ (view.accessPoint && item.id === 'bsParams' ? 'AP 參數' : item.label) | translate }}
       </div>
     </div>
 

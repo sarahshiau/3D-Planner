@@ -86,6 +86,7 @@ export class GisSceneSelection {
       editing: GisSceneEditing;
       obstacles: GisObstacleScene;
       fieldSync: GisFieldSceneSync;
+      selectPanelRow?(id: string): void;
       clearPanelSelection(): void;
       clearAntennaHover(): void;
     },
@@ -198,6 +199,9 @@ export class GisSceneSelection {
     this.togglePin(owner);
     if (action === 'move') this.startDrag(owner, info.event.altKey);
     if (action === 'gizmo') this.attachGizmo(owner);
+    const entry = this.interaction.objects.getByTarget(owner);
+    if (entry) this.interaction.selectPanelRow?.(entry.rowId);
+    else this.interaction.clearPanelSelection();
   }
 
   bindMove(owner: AbstractMesh, vertical = false): void {

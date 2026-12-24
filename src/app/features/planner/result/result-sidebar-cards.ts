@@ -1,3 +1,4 @@
+import { invertAzimuth } from '../../../utils/api-coordinate.util';
 import { sourceText, type UiText } from '../../../utils/ui-text';
 import type { ResultProtocolKey } from '../../../utils/result-payload.util';
 import { isAccessPointRow, type readProjectStations } from '../../../models/existing-bs-defaults.helper';
@@ -68,8 +69,8 @@ export const objectPanelLabels = {
   ris: {
     id: '編號',
     position: '位置',
-    insHorizontal: '安裝水平角',
-    insVertical: '安裝垂直角',
+    insHorizontal: '方位角（正東為 0°，逆時針）',
+    insVertical: '天頂角（正上方為 0°，水平為 90°）',
     frequencyBand: '支援頻段 (MHz)',
     elementNumber: '元件數量',
     elementSize: '元件尺寸 (mm)',
@@ -566,6 +567,24 @@ export function buildBsObjectRowVm(
   };
 }
 
+/** Result cards and hover use API axes, while the editor stores clockwise azimuth and down-tilt. */
+export function risDisplayAngles(
+  row?: {
+    angle?: { phiDeg?: number; thetaDeg?: number };
+    insHorizontal?: number;
+    insVertical?: number;
+    installationHorizontal?: number;
+    installationVertical?: number;
+  } | null,
+) {
+  const horizontal = asFiniteNumber(row?.insHorizontal ?? row?.installationHorizontal);
+  const vertical = asFiniteNumber(row?.insVertical ?? row?.installationVertical);
+  return {
+    phi: asFiniteNumber(row?.angle?.phiDeg) ?? (horizontal == null ? null : invertAzimuth(horizontal)),
+    theta: asFiniteNumber(row?.angle?.thetaDeg) ?? (vertical == null ? null : vertical + 90),
+  };
+}
+
 export function buildRisObjectRowVm(
   row: any,
   type: 'default' | 'candidate',
@@ -575,6 +594,7 @@ export function buildRisObjectRowVm(
 ): RisObjectRowVm | null {
   if (!row) return null;
   const L = objectPanelLabels.ris;
+  const { phi, theta } = risDisplayAngles(row);
   const idNum = pickNumericId(row, rowIndex);
   const displayId =
     asFiniteNumber(row?.id ?? row?.ID ?? row?.entityId ?? row?.seq) ??
@@ -592,11 +612,11 @@ export function buildRisObjectRowVm(
       { label: L.position, value: location },
       {
         label: L.insHorizontal,
-        value: safeText(row?.insHorizontal ?? row?.installationHorizontal),
+        value: phi == null ? '—' : phi + '°',
       },
       {
         label: L.insVertical,
-        value: safeText(row?.insVertical ?? row?.installationVertical),
+        value: theta == null ? '—' : theta + '°',
       },
       { label: L.frequencyBand, value: resolveRisFrequencyText(row) },
       { label: L.elementNumber, value: resolveRisElementNumberText(row) },

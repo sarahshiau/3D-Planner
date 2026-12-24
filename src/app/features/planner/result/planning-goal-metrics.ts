@@ -147,6 +147,18 @@ function readEvaluatedGoal(
         );
       })
     : fallbackIndex;
+  // Some results pack one DL and one UL measurement in a single row.
+  if (direction && index === 1 && targets.length === 2 && actualRows.length === 1) {
+    const combined = record(actualRows[0]);
+    const first = record(targets[0]);
+    if (
+      first[direction + 'Value'] == null &&
+      combined['dlThroughput'] != null &&
+      combined['ulThroughput'] != null
+    ) {
+      return readRatioAt(value, 0, direction);
+    }
+  }
   return index < 0 ? null : readRatioAt(value, index, direction);
 }
 

@@ -776,16 +776,20 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
     const q = (this.searchQuery || '').trim();
     if (!q) return;
 
+    if (this.isSearching) return;
     this.isSearching = true;
-
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       // Nominatim: forward geocoding
       // 注意：Nominatim 有 rate limit，建議不要做高頻自動查詢；本實作採手動 submit
       const url =
-        'https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=1&q=' +
+        environment.localSearchUrl + '?format=json&limit=6&addressdetails=1&q=' +
         encodeURIComponent(q);
 
       const resp = await fetch(url, {
+        signal: controller.signal,
+        redirect: 'error',
         method: 'GET',
         headers: {
           // Browser 環境無法保證設定 User-Agent；至少送出 Accept-Language 比較友善
@@ -808,10 +812,12 @@ private buildBBoxKey(b: { south: number; west: number; north: number; east: numb
       if (!this.searchResults.length) {
         this.searchError = '找不到結果，請換個關鍵字或輸入更完整地址。';
       }
-    } catch (err) {
-      console.error('[MapPicker][Nominatim] search failed', err);
-      this.searchError = '搜尋失敗（可能被限制或網路問題）。請稍後再試。';
+    } catch {
+      this.searchError = controller.signal.aborted
+        ? '搜尋逾時，請再試一次。'
+        : '搜尋失敗（可能被限制或網路問題）。請稍後再試。';
     } finally {
+      clearTimeout(timer);
       this.isSearching = false;
     }
   }

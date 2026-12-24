@@ -8,7 +8,7 @@
 
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { lastValueFrom, fromEvent, takeUntil, timeout, NEVER } from 'rxjs';
+import { lastValueFrom, fromEvent, takeUntil, timeout, TimeoutError, NEVER } from 'rxjs';
 import { OsmBuildingParser } from '../utils/osm-building.util';
 
 import {
@@ -35,14 +35,6 @@ export interface BBox {
 
 @Injectable({ providedIn: 'root' })
 export class MapGeneratorService {
-    private readonly OVERPASS_URLS = [
-      environment.localOsmInterpreterUrl,
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.kumi.systems/api/interpreter',
-      'https://overpass.nchc.org.tw/api/interpreter',
-    ];
-
-
   constructor(
     private http: HttpClient,
     private coord: MapCoordinateService
@@ -72,28 +64,22 @@ async getOSMData(bbox: BBox, signal?: AbortSignal): Promise<any> {
           'Content-Type': 'application/x-www-form-urlencoded',
         });
 
-        let lastErr: any = null;
-
-        // ✅ 輪詢多個 Overpass 站點（避免單點 504）
-        for (const url of this.OVERPASS_URLS) {
+        // Retry one timeout on this site's endpoint only. Never send coordinates to a public fallback.
+        const request = () => lastValueFrom(
+          this.http.post(environment.localOsmInterpreterUrl, body, { headers, responseType: 'json' }).pipe(
+            timeout(15000),
+            takeUntil(signal ? fromEvent(signal, 'abort') : NEVER)
+          )
+        );
         try {
-            signal?.throwIfAborted();
-            const resp = await lastValueFrom(
-            this.http.post(url, body, { headers, responseType: 'json' }).pipe(
-              timeout(15000),
-              takeUntil(signal ? fromEvent(signal, 'abort') : NEVER)
-            )
-            );
-            return resp;
-        } catch (err) {
-            signal?.throwIfAborted();
-            lastErr = err;
-            // 504/429 很常見，直接換下一個 endpoint
-            continue;
+          return await request();
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (!(error instanceof TimeoutError)) throw error;
+          return await request();
+        } finally {
+          signal?.throwIfAborted();
         }
-        }
-
-        throw lastErr ?? new Error('Overpass 全部 endpoint 失敗');
     }
 
 

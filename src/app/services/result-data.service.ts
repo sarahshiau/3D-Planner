@@ -66,6 +66,8 @@ export interface ResultMvpChart {
 }
 
 export interface ResultMvpBsPerfRow {
+  seq?: number;
+  rowId?: string;
   bsId: string;
   bsName: string;
   locations?: { station: string; antennas: string[] };
@@ -92,6 +94,7 @@ export interface ResultMvpBsPerfRow {
 
 export interface ResultMvpData {
   meta: {
+    previewOnly?: boolean;
     projectName: string;
     createdAt: string;
     siteSizeM: { length: number; width: number; height: number };
@@ -124,7 +127,7 @@ export interface ResultMvpData {
   };
 
   existingComponents: {
-    bs: Array<{ id: string; name: string; locations?: { station: string; antennas: string[] } }>;
+    bs: Array<{ id: string; seq?: number; name: string; locations?: { station: string; antennas: string[] } }>;
     ris: Array<{ id: string; name: string }>;
   };
 
@@ -155,6 +158,7 @@ export interface ResultMvpData {
 
     // ✅ 補回：統計圖表資料
     charts: ResultMvpChart[];
+    sampleCharts?: ResultMvpChart[];
   };
 
 }

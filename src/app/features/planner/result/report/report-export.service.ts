@@ -1,3 +1,5 @@
+import { reportLabel } from './report-label';
+import { TranslationService } from '../../../../services/translation.service';
 import { Injectable } from '@angular/core';
 import { buildReportDocument, type ReportDocumentInput } from './report-document.builder';
 import { ReportPdfService } from './report-pdf.service';
@@ -6,7 +8,10 @@ import type { ReportHeatmapSet } from './report.model';
 export class ReportExportService {
   private current: AbortController | null = null;
 
-  constructor(private readonly pdf: ReportPdfService) {}
+  constructor(
+    private readonly pdf: ReportPdfService,
+    private readonly language: TranslationService,
+  ) {}
 
   async run(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const controller = new AbortController();
@@ -34,15 +39,35 @@ export class ReportExportService {
     if (signal.aborted) return;
     try {
       progress(0.03);
-      await capture(input.heatmapSets, (ratio) => {
+      const localize = this.language.instant;
+      const heatmapSets = input.heatmapSets.map((set) => ({
+        ...set,
+        groups: set.groups.map((group) => ({
+          ...group,
+          layers: group.layers.map((layer) => ({
+            ...layer,
+            colorbarTitle: reportLabel(layer.colorbarTitle, localize),
+            discreteTicks: layer.discreteTicks && {
+              ...layer.discreteTicks,
+              labels: layer.discreteTicks.labels.map((label) => reportLabel(label, localize)),
+            },
+          })),
+        })),
+      }));
+      await capture(heatmapSets, (ratio) => {
         signal.throwIfAborted();
         progress(0.03 + ratio * 0.47);
       });
       if (signal.aborted) return;
-      const document = await buildReportDocument(input, this.pdf, (ratio) => {
-        signal.throwIfAborted();
-        progress(0.5 + ratio * 0.15);
-      });
+      const document = await buildReportDocument(
+        { ...input, heatmapSets },
+        this.pdf,
+        (ratio) => {
+          signal.throwIfAborted();
+          progress(0.5 + ratio * 0.15);
+        },
+        localize,
+      );
       if (signal.aborted) return;
       await this.pdf.generatePdf(
         document,
@@ -51,6 +76,7 @@ export class ReportExportService {
           progress(0.65 + ratio * 0.35);
         },
         signal,
+        localize,
       );
     } catch (error) {
       if (!signal.aborted) throw error;

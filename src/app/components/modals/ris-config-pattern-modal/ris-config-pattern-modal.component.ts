@@ -30,6 +30,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   @Input() configName = '';
   @Output() close = new EventEmitter<void>();
 
+  patternTitle = 'RIS 場型';
   rawData: RisRawDataApi | null = null;
   isLoading = false;
   errorMsg: string | null = null;
@@ -136,7 +137,7 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
       if (seq !== this.loadSeq) return;
 
       
-      if (!raw.radiationRaw?.length && !Object.values(raw.patternRaw ?? {}).some(row => row.length)) {
+      if (!raw.radiationGrid && !raw.radiationRaw?.length && !Object.values(raw.patternRaw ?? {}).some(row => row.length)) {
         throw new Error('Missing RIS pattern');
       }
       this.renderRawData(raw);
@@ -157,7 +158,9 @@ export class RisConfigPatternModalComponent implements AfterViewInit, OnDestroy,
   private renderRawData(raw: RisRawDataApi): void {
     if (!this.viewer) return;
 
-    this.viewer.buildFromRawData(raw);
+    const source = this.viewer.buildFromRawData(raw);
+    this.patternTitle = source === 'grid' ? 'RIS 3D 輻射格點'
+      : source === 'cuts' ? 'RIS 3D 近似圖（由水平與垂直切面合成）' : 'RIS 元件矩陣示意圖';
 
     requestAnimationFrame(() => {
       this.viewer?.resize();

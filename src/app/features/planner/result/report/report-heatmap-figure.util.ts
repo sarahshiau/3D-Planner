@@ -1,3 +1,5 @@
+import { sourceText, type UiText } from '../../../../utils/ui-text';
+import { reportLabel } from './report-label';
 import type {
   ReportHeatmapLayer,
   ReportHeatmapOverlay,
@@ -28,6 +30,7 @@ export function buildHeatmapReportFigure(
   overlay: ReportHeatmapOverlay,
   fieldWidth: number,
   fieldHeight: number,
+  localize: UiText = sourceText,
 ): { data: any[]; layout: any } {
   const rows = layer.z.length;
   const cols = rows > 0 ? (layer.z[0]?.length ?? 0) : 0;
@@ -37,7 +40,7 @@ export function buildHeatmapReportFigure(
   const ys = Array.from({ length: rows }, (_, j) => (j + 0.5) * cellY);
 
   const colorbar: any = {
-    title: { text: layer.colorbarTitle, side: 'right', font: { size: 12 } },
+    title: { text: reportLabel(layer.colorbarTitle, localize), side: 'right', font: { size: 12 } },
     thickness: 16,
     len: 0.9,
     x: 1.02,
@@ -47,7 +50,7 @@ export function buildHeatmapReportFigure(
   if (layer.discreteTicks) {
     colorbar.tickmode = 'array';
     colorbar.tickvals = layer.discreteTicks.values;
-    colorbar.ticktext = layer.discreteTicks.labels;
+    colorbar.ticktext = layer.discreteTicks.labels.map((label) => reportLabel(label, localize));
   }
 
   const data: any[] = [
@@ -67,7 +70,7 @@ export function buildHeatmapReportFigure(
   ];
 
   pushMarkers(data, overlay.ue, {
-    name: '行動終端',
+    name: localize('行動終端'),
     symbol: 'circle',
     color: '#111827',
     size: 6,
@@ -81,7 +84,7 @@ export function buildHeatmapReportFigure(
     showText: true,
   });
   pushMarkers(data, overlay.existingBs, {
-    name: `既有${overlay.bsLabel}`,
+    name: localize(`既有${overlay.bsLabel}`),
     symbol: 'triangle-up',
     color: '#ffffff',
     lineColor: '#111827',
@@ -89,7 +92,7 @@ export function buildHeatmapReportFigure(
     showText: true,
   });
   pushMarkers(data, overlay.suggestedBs, {
-    name: `建議${overlay.bsLabel}`,
+    name: localize(`建議${overlay.bsLabel}`),
     symbol: 'star',
     color: '#22c55e',
     lineColor: '#14532d',

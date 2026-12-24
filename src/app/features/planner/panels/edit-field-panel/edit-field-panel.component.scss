@@ -508,7 +508,15 @@
 }
 
 .clear-btn,
-.settings-btn,
-.settings-btn .material-symbols-outlined {
+.settings-btn {
   color: #fff;
+}
+
+.settings-btn::before {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  content: '';
+  background: currentColor;
+  mask: url('~@fortawesome/fontawesome-free/svgs/solid/gear.svg') center / contain no-repeat;
 }

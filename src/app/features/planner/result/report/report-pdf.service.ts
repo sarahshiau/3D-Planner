@@ -1,3 +1,4 @@
+import { sourceText, type UiText } from '../../../../utils/ui-text';
 import { Injectable } from '@angular/core';
 import type { ECharts } from 'echarts';
 import { loadPlotly } from '../load-plotly';
@@ -141,7 +142,12 @@ export class ReportPdfService {
 
   /* ================== PDF generation ================== */
 
-  async generatePdf(doc: ReportDocument, onProgress?: ReportProgressFn, signal?: AbortSignal): Promise<void> {
+  async generatePdf(
+    doc: ReportDocument,
+    onProgress?: ReportProgressFn,
+    signal?: AbortSignal,
+    localize: UiText = sourceText,
+  ): Promise<void> {
     signal?.throwIfAborted();
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
     signal?.throwIfAborted();
@@ -160,7 +166,7 @@ export class ReportPdfService {
       await (idoc as any).fonts?.ready;
 
       onProgress?.(0.02, '排版中');
-      const layout = new PageLayouter(idoc, doc.title);
+      const layout = new PageLayouter(idoc, doc.title, localize);
       await layout.layoutContent(doc);
       const tocPages = layout.buildTocPages();
       const coverPage = layout.buildCoverPage(doc);
@@ -226,6 +232,7 @@ class PageLayouter {
   constructor(
     private readonly doc: Document,
     private readonly runningTitle: string,
+    private readonly localize: UiText,
   ) {}
 
   async layoutContent(report: ReportDocument): Promise<void> {
@@ -256,11 +263,15 @@ class PageLayouter {
     cover.appendChild(this.el('div', 'cover-band'));
     cover.appendChild(this.el('div', 'cover-kicker', 'WIRELESS NETWORK PLANNING REPORT'));
     cover.appendChild(this.el('div', 'cover-title', report.title));
-    const projectRow = report.coverRows.find((r) => r.label === '專案名稱');
+    const projectRow = report.coverRows.find((r) => r.label === this.localize('專案名稱'));
     if (projectRow) cover.appendChild(this.el('div', 'cover-sub', projectRow.value));
     const tableWrap = this.el('div', 'cover-table');
     tableWrap.appendChild(
-      this.buildKeyValueTable({ kind: 'keyValue', headers: ['項目', '內容'], rows: report.coverRows }),
+      this.buildKeyValueTable({
+        kind: 'keyValue',
+        headers: [this.localize('項目'), this.localize('內容')],
+        rows: report.coverRows,
+      }),
     );
     cover.appendChild(tableWrap);
     page.appendChild(cover);
@@ -277,7 +288,7 @@ class PageLayouter {
       pages.push(page);
     };
     startPage();
-    content!.appendChild(this.el('div', 'chapter-title', '目錄'));
+    content!.appendChild(this.el('div', 'chapter-title', this.localize('目錄')));
 
     for (const entry of this.toc) {
       const row = this.el('div', `toc-row l${entry.level}`);
@@ -320,7 +331,7 @@ class PageLayouter {
     const page = this.el('div', 'page');
     page.appendChild(this.el('div', 'page-band'));
     const running = this.el('div', 'page-running', this.runningTitle);
-    running.appendChild(this.el('span', '', '無線網路規劃報告'));
+    running.appendChild(this.el('span', '', this.localize('無線網路規劃報告')));
     page.appendChild(running);
     page.appendChild(this.el('div', 'page-content'));
     this.doc.body.appendChild(page);
@@ -460,7 +471,7 @@ class PageLayouter {
         mount();
       } else {
         this.newPage();
-        titleEl = title ? this.el('div', 'block-title', `${title}（續）`) : null;
+        titleEl = title ? this.el('div', 'block-title', `${title}${this.localize('（續）')}`) : null;
         table = shell();
         tbody = table.querySelector('tbody')!;
         mount();
@@ -533,7 +544,7 @@ class PageLayouter {
   private buildKeyValueTable(block: ReportKeyValueBlock): HTMLTableElement {
     const table = this.buildTableShell({
       kind: 'table',
-      columns: block.headers ?? ['項目', '內容'],
+      columns: block.headers ?? [this.localize('項目'), this.localize('內容')],
       rows: [],
       columnWidths: [34, 66],
     });

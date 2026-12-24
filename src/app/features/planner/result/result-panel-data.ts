@@ -20,6 +20,7 @@ import type { ResultApiResponse, ResultMvpData } from 'src/app/services/result-d
 import type { RisApi } from 'src/app/models/ris.model';
 import { ResultPanelVm } from './result-panel.model';
 import { buildResultPanelVm } from './result-panel.builder';
+import { risDisplayAngles } from './result-sidebar-cards';
 import { readRisInstallationAngles } from '../../../utils/api-coordinate.util';
 import type { FieldDomainState } from '../../../models/field-domain.model';
 import type { RisProfileDto } from '../../../services/ris.service';
@@ -585,7 +586,8 @@ export class ResultPanelData {
     // v2: map.length / map.width / map.resolution / map.height[*].sliceHeight
     // legacy: input.width / input.height / input.resolution / input.zValue
     const boundsSize = fieldSizeFromGpsBounds(map?.gpsBounds ?? input?.gpsBounds);
-    const previewSize = input ? null : this.source.preview()?.meta.siteSizeM;
+    const preview = input ? null : this.source.preview?.()?.meta;
+    const previewSize = preview?.siteSizeM;
     const lengthM =
       asFiniteNumber(map?.length) ??
       asFiniteNumber(input?.width) ??
@@ -608,8 +610,8 @@ export class ResultPanelData {
     return {
       title: '場域設定資訊',
       items: [
-        { label: '專案名稱', value: safeText(input?.taskName) },
-        { label: '建立時間', value: safeText(input?.createTime) },
+        { label: '專案名稱', value: safeText(input?.taskName ?? preview?.projectName) },
+        { label: '建立時間', value: safeText(input?.createTime ?? preview?.createdAt) },
         {
           label: '場域尺寸',
           value: this.localize('長 {{length}} × 寬 {{width}}', {
@@ -667,6 +669,30 @@ export class ResultPanelData {
   });
 
   readonly settingBsApVm = computed<SettingBsApVm>(() => {
+    const preview = this.source.preview?.();
+    if (preview?.meta.previewOnly) {
+      const { networkType, existingCount, installableCount } = preview.bsSubmission;
+      return {
+        title: '5G 基站資訊（本機預覽）',
+        items: [
+          { label: '網路種類', value: networkType.replace('WiFi', 'Wi-Fi') },
+          {
+            label: '5G 基站',
+            value:
+              existingCount === 1
+                ? this.localize('共1台')
+                : this.localize('共{{count}}台', { count: existingCount }),
+          },
+          {
+            label: '候選基站',
+            value:
+              installableCount === 1
+                ? this.localize('共1處')
+                : this.localize('共{{count}}處', { count: installableCount }),
+          },
+        ],
+      };
+    }
     const input = this.settingInput();
     const map = input?.map && typeof input.map === 'object' ? input.map : null;
     const protocolText =
@@ -721,7 +747,7 @@ export class ResultPanelData {
     }
 
     return {
-      title: hasWifi ? '基站與無線基地台資訊' : '基站資訊',
+      title: hasWifi ? (has5g ? '基站與無線基地台資訊' : 'AP 資訊') : '基站資訊',
       items,
     };
   });
@@ -961,6 +987,16 @@ export class ResultPanelData {
   });
 
   readonly existingBsObjectRows = computed<BsObjectRowVm[]>(() => {
+    const preview = this.source.preview?.();
+    if (preview?.meta.previewOnly) {
+      return preview.existingComponents.bs.map((row) => ({
+        id: row.seq ?? 0,
+        rowId: row.id,
+        type: 'default' as const,
+        title: this.localize('基站 {{id}}', { id: row.seq ?? '—' }),
+        items: [{ label: '基站位置', value: row.locations?.station ?? '—' }],
+      }));
+    }
     if (this.isSimulationModeEffective() && this.objectInput()) {
       return this.objectInputBsByProtocol()
         .map((row) => this.buildBsObjectRowVm(row, 'default'))
@@ -1107,11 +1143,12 @@ export class ResultPanelData {
       const rowsById = new Map(
         (this.source.fieldDomainState()?.candidateRis ?? []).map((row) => [row.id, row]),
       );
-      const angle = (v: number | undefined) => (v != null ? `${v}°` : '—');
+      const angle = (v: number | null) => (v != null ? `${v}°` : '—');
       return picks
         .map((pick): RisObjectRowVm | null => {
           const row = rowsById.get(pick.fieldRowId);
           if (!row) return null;
+          const { phi, theta } = risDisplayAngles(pick);
           return {
             id: pick.seq,
             listIndex: pick.seq - 1,
@@ -1123,8 +1160,8 @@ export class ResultPanelData {
               { label: 'RIS 位置', value: this.formatRisLocation(row) },
               { label: '所選RIS', value: pick.risName ?? '—' },
               { label: '建議配置', value: pick.profileName ?? '—' },
-              { label: '安裝水平角', value: angle(pick.insHorizontal) },
-              { label: '安裝垂直角', value: angle(pick.insVertical) },
+              { label: '方位角（正東為 0°，逆時針）', value: angle(phi) },
+              { label: '天頂角（正上方為 0°，水平為 90°）', value: angle(theta) },
             ],
           };
         })

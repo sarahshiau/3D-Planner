@@ -6,6 +6,27 @@ const { createRequire } = require('node:module'),
 const req = createRequire(path.resolve('package.json'));
 const { of, firstValueFrom, throwError } = req('rxjs');
 const modules = [
+  'features/planner/result/report/report-heatmap-figure.util',
+  'builders/planning-algorithm',
+  'utils/resource-catalog.util',
+  'builders/ris-serializer.builder',
+  'features/planner/result/result-panel.builder',
+  'features/planner/result/station-installs',
+  'features/planner/result/gis-result-point',
+  'features/planner/glb/glb-preview',
+  'services/pathloss-model.service',
+  'services/map-generator.service',
+  'components/modals/ris-config-pattern-modal/ris-pattern-viewer',
+  'features/planner/result/report/report-document.builder',
+  'services/antenna-pattern/antenna-pattern-model.service',
+  ...[
+    'ris-add',
+    'material-manage',
+    'pathloss-model-manage',
+    'antenna-pattern',
+    'ris-config-add',
+    'ris-config-edit',
+  ].map((name) => 'components/modals/' + name + '-modal/' + name + '-modal.component'),
   'components/modals/antenna-settings-modal/antenna-settings-modal.component',
   'services/gis-task-workflow.service',
   'services/simulation-api.service',
@@ -49,7 +70,7 @@ const modules = [
   'features/planner/result/planning-goal-metrics',
 ];
 const source =
-  "import '@angular/compiler';export {MatDialogRef,MAT_DIALOG_DATA} from '@angular/material/dialog';export {NullEngine,Scene,Vector3} from '@babylonjs/core';export { Injector, runInInjectionContext } from '@angular/core';export {FormBuilder} from '@angular/forms';export {TranslationService} from './src/app/services/translation.service';" +
+  "import '@angular/compiler';export {HttpErrorResponse} from '@angular/common/http';export {MatDialogRef,MAT_DIALOG_DATA} from '@angular/material/dialog';export {NullEngine,Scene,Vector3} from '@babylonjs/core';export { Injector, runInInjectionContext } from '@angular/core';export {FormBuilder} from '@angular/forms';export {TranslationService} from './src/app/services/translation.service';" +
   modules.map((m) => "export * from './src/app/" + m + "';").join('\n');
 const code = req('esbuild').buildSync({
   stdin: { contents: source, resolveDir: process.cwd() },
@@ -71,14 +92,14 @@ const inject = f.Injector.create({
 });
 const create = (fn) => f.runInInjectionContext(inject, fn);
 const results = [];
-async function check(id, label, expected, fn, equal = eq) {
+async function check(id, label, expected, fn, equal = eq, tool = 'probe.cjs') {
   try {
     const actual = await fn();
     const status = equal(actual, expected) ? 'PASS' : 'FAIL';
-    results.push({ id, label, expected, actual, status });
+    results.push({ id, label, expected, actual, status, tool });
     console.log(status, id, label, JSON.stringify(actual));
   } catch (err) {
-    results.push({ id, label, expected, status: 'ERROR', error: String(err) });
+    results.push({ id, label, expected, status: 'ERROR', error: String(err), tool });
     console.error('ERROR', id, String(err.stack).slice(0, 400));
   }
 }
@@ -662,6 +683,24 @@ async function additional() {
 }
 
 async function main() {
+  await require('./remaining.cjs')({
+    f,
+    check: (id, label, expected, fn) => check(id, label, expected, fn, eq, 'remaining.cjs'),
+    create,
+    restore,
+    modal,
+    alertService,
+    quiet,
+    pos,
+    requestsFor,
+    send,
+    confirm,
+    tdd,
+    apParams,
+    fail,
+    noop,
+    engine,
+  });
   await additional();
   await extra();
   await check(

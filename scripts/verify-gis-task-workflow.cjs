@@ -981,3 +981,72 @@ test('F113 a missing progress record cannot confirm rejection or justify replayi
   await assert.rejects(run(),e=>flow.classifyComputeFailure(e).kind==='unknown');
   assert.deepEqual(calls.map(([op])=>op),['save']);
 });
+
+// Per-issue boundary cases. These names are also checked in the issue audit.
+test('F40 computing a saved version sends its successor ID to the selected engine', async () => {
+  for (const mode of ['planning','simulation']) {
+    const accept = opts => of(body({taskId:opts.taskId}));
+    const {flow, calls, run}=createWorkflow({submit:accept,calculate:accept,poll:()=>of({pathLoss:{progress:100},rayTracing:null})});
+    flow.restoreProject('project-a','Project A');
+    const first=await run(undefined,[],mode);
+    await flow.storeResult(first.task,'user-a');
+    const next=await run(undefined,[],mode);
+    assert.deepEqual(calls.filter(([op])=>op==='submit'||op==='calculate').map(([op,args])=>[op,args.taskId]),
+      ['project-a','copy-c'].map(id=>[mode==='planning'?'calculate':'submit',id]));
+    assert.equal(next.task.taskId,'copy-c');
+    assert.equal(calls.filter(([op])=>op==='store-result').length,1);
+  }
+});
+
+test('F79 planning can still complete at 59 minutes 57 seconds', async t=>{
+  t.mock.timers.enable({apis:['setInterval','Date']});
+  let polls=0;
+  const {flow,run,calls}=createWorkflow({poll:()=>of({pathLoss:{progress:100},rayTracing:{progress:++polls===1200?100:50}})});
+  flow.restoreProject('project-a','Project A');
+  const start=Date.now();
+  const pending=run(new AbortController(),[],'planning');
+  for(let i=1;i<1200;i++){
+    await new Promise(setImmediate);
+    assert.equal(polls,i);
+    t.mock.timers.tick(3000);
+  }
+  await pending;
+  assert.equal(Date.now()-start,3597000);
+  assert.equal(polls,1200);
+  assert.equal(calls.filter(([op])=>op==='calculate').length,1);
+});
+
+async function reopenDraft(input){
+  const {settings,tasks}=createAutosaveFixture();
+  const map={protocol:'5G',gpsBounds:{south:24.77,west:121.04,north:24.78,east:121.05}};
+  const {meta,committed}=bundleModule.exports.readGisHistoryListLaunch({input:{...input,map}}, {taskId:'project-a',taskName:'Project A'});
+  settings.initialize(meta,committed.bbox);
+  return tasks.prepare();
+}
+test('F84 zero SINR and negative RSRP survive a second save and simulation',async()=>{
+  const threshold={rsrp:-105,sinr:0};
+  const first=await reopenDraft({field:{threshold}});
+  const next=await reopenDraft(buildStoreTaskV2Payload(first.store));
+  const {field}=buildSimulationV2Payload(next.buildSimulation());
+  assert.deepEqual([field.threshold.rsrp,field.threshold.sinr],[-105,0]);
+});
+test('F85 maxDepth zero survives a second save independently of solver flags',async()=>{
+  for(const reflection of [true,false]){
+    const solverConfig={maxDepth:0,reflection,refraction:true,diffraction:false};
+    const first=await reopenDraft({solverConfig});
+    const next=await reopenDraft(buildStoreTaskV2Payload(first.store));
+    assert.deepEqual(buildStoreTaskV2Payload(next.store).solverConfig,solverConfig);
+  }
+});
+test('F116 changing an unsimulated draft then autosaving after a result forks exactly once',async()=>{
+  const {flow,tasks,field,autosave,calls}=createAutosaveFixture();
+  autosave.start(false);
+  field.addUe({x:3,y:2,z:1});
+  await tasks.save('update',tasks.taskName);
+  flow.restoreStoredResult('project-a','fixture',true);
+  field.addUe({x:3,y:5,z:1});
+  await autosave.saveIfChanged();
+  field.addUe({x:3,y:6,z:1});
+  await tasks.save('update',tasks.taskName);
+  assert.deepEqual(calls.map(([,v])=>[v.action,v.taskId]),[['update','project-a'],['storeAsCopy',''],['update','copy-c']]);
+});

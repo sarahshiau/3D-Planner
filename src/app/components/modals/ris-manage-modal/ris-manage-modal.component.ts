@@ -232,7 +232,7 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
 
   // 第二層：配置管理
   configManageOpen = false;
-  configTarget: { risID: number; risName: string; isCustom: boolean } | null = null;
+  configTarget: { elementNumber: [number, number]; risID: number; risName: string; isCustom: boolean } | null = null;
 
   get isCustom(): boolean {
     return this.preset === 'custom';
@@ -403,7 +403,9 @@ export class RisManageModalComponent implements OnInit, OnDestroy {
   // 查看：開「配置管理」
   onView(row: RisListRow): void {
     
+    const model = this.resolveEditSourceRow(row);
     this.configTarget = {
+      elementNumber: 'elementNumber' in model ? model.elementNumber : [0, 0],
       risID: row.id,
       risName: row.name,
       isCustom: this.isCustom, // 很重要：配置管理是否允許新增編輯刪除

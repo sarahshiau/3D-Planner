@@ -1,3 +1,5 @@
+import { planningMessage } from 'src/app/builders/planning-algorithm';
+import { isWifiExistingBsProtocol } from 'src/app/models/existing-bs-defaults.helper';
 import { TranslationService } from '../../services/translation.service';
 import { TranslateModule } from '@ngx-translate/core';
 import { PlannerPanelsModule } from 'src/app/features/planner/panels/planner-panels.module';
@@ -70,7 +72,7 @@ import { GisResultView } from 'src/app/features/planner/result/gis-result-view';
 import { exportGisProjectReport } from 'src/app/features/planner/result/gis-report-data';
 import { GisAntennaLabels } from 'src/app/features/planner/scene/gis-antenna-labels';
 import type { StoreTaskAction } from 'src/app/services/task-api.service';
-import { GisTaskWorkflow, type SimulationTask } from 'src/app/services/gis-task-workflow.service';
+import { GisTaskWorkflow, validatePreparedCompute, type ProjectSaveAction, type SimulationTask } from 'src/app/services/gis-task-workflow.service';
 import { AlertService } from 'src/app/services/alert.service';
 import type { DynamicRange, FieldCardSelectPayload, GoalMode, PlanningModeCommittedEvent, ViewFilters } from 'src/app/features/planner/editing/editor-events';
 import type { ObjectCardSelectPayload } from 'src/app/features/planner/result/result-sidebar-cards';
@@ -238,6 +240,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     editing: this.sceneEditing,
     obstacles: this.obstacleScene,
     fieldSync: this.fieldSceneSync,
+    selectPanelRow: rowId => {
+      const row = this.fieldDomainStore.snapshot.existingBs.find(item => item.id === rowId);
+      this.selectedContextRowId = rowId;
+      this.selectedFieldCard = row ? { kind: 'existingBs', sectionId: 'existingBs', rowId } : null;
+      this.cdr.markForCheck();
+    },
     clearPanelSelection: () => {
       this.selectedFieldCard = null;
       this.selectedContextRowId = null;
@@ -264,10 +272,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       if (signal.aborted || this.scene !== scene) return;
 
       let taskName: string;
+      let rename = false;
       if (source === 'edit-file') {
-        const result = await firstValueFrom(this.alertService.saveProjectWithRename(this.resolveCurrentTaskName(), existingTaskNames, signal));
+        const result = await firstValueFrom(this.alertService.saveProjectWithRename(this.resolveCurrentTaskName(), existingTaskNames, signal, !!this.storedTaskId && !this.historyResultAvailable));
         if (!result?.confirmed) return;
         taskName = result.taskName.trim();
+        rename = result.rename;
       } else {
         const confirmed = await firstValueFrom(this.alertService.question('是否要儲存目前規劃內容？', signal));
         if (!confirmed) return;
@@ -280,7 +290,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         this.alertService.error('專案名稱重複，請修改名稱後再儲存。');
         return;
       }
-      await this.saveCurrentTask(action, taskName, signal);
+      await this.saveCurrentTask(rename && action === 'storeAsNew' ? 'rename' : action, taskName, signal);
     });
   }
 
@@ -298,14 +308,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     if (action === 'storeAsNew' || action === 'storeAsCopy') this.resultView.task = null;
   }
 
-  private async executeStoreTask(action: StoreTaskAction, taskNameOverride?: string, signal?: AbortSignal): Promise<string> {
+  private async executeStoreTask(action: ProjectSaveAction, taskNameOverride?: string, signal?: AbortSignal): Promise<string> {
     const taskName = (taskNameOverride ?? this.resolveCurrentTaskName()).trim();
     const saved = await this.projectTasks.save(action, taskName, signal);
     if (!signal?.aborted && !this.taskWorkflow.signal.aborted) this.onProjectSaved(saved.action, taskName);
     return saved.taskId;
   }
 
-  private async saveCurrentTask(action: StoreTaskAction, taskName: string, signal: AbortSignal): Promise<void> {
+  private async saveCurrentTask(action: ProjectSaveAction, taskName: string, signal: AbortSignal): Promise<void> {
     try {
       await this.executeStoreTask(action, taskName, signal);
       if (signal.aborted || !this.scene) return;
@@ -591,8 +601,14 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       case 'delete': {
         const owner = this.selectionVisuals.actionOwner();
         if (!owner) break;
-        const name = this.sceneTargets.displayName(owner);
-        this.confirmForCurrentProject('確定要刪除「' + name + '」嗎？', ok => {
+        const target = this.resolveContextMenuTarget();
+        const row = target.row;
+        const name = row?.category === 'existingBs'
+          ? this.language.instant(isWifiExistingBsProtocol(row.protocol) ? 'AP {{id}}' : '基站 {{id}}', {id: row.seq})
+          : row?.category === 'intelligentPanel' || row?.category === 'candidateRis'
+            ? 'RIS ' + row.seq
+            : this.sceneTargets.displayName(owner);
+        this.confirmForCurrentProject(this.language.instant('確定要刪除「{{name}}」嗎？', { name }), ok => {
           if (ok) this.deleteSceneObjectByOwner(owner);
         });
         break;
@@ -823,8 +839,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       ? this.getContextMenuDisplayId(target.displayId)
       : null;
     if (!this.isPropertiesMode) {
+      const accessPoint = target.row?.category === 'existingBs' && isWifiExistingBsProtocol(target.row.protocol);
       const apCandidate = target.row?.category === 'candidateBs' && target.row.pool === 'ap';
-      return { kind: target.kind, subtitle, apCandidate, properties: null };
+      return { kind: target.kind, subtitle: accessPoint ? 'AP ' + target.row?.seq : subtitle, accessPoint, apCandidate, properties: null };
     }
 
     const mesh = this.getPropertiesEditMesh();
@@ -871,6 +888,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   // ===== [SIMULATION:STATE] =====
   // Purpose: Track simulation progress and results
   // ====================================
+  get emptyHeatmap(): boolean { return !this.isEditMode() && this.resultScene.emptyHeatmap; }
   get isSimulationDone(): boolean { return this.resultScene.hasResult; }
 
   // Purpose: Manage heatmap plane rendering and interaction
@@ -1035,7 +1053,10 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   get startComputeHint(): string {
     switch (this.computeAvailability()) {
       case 'busy': return '目前有作業進行中';
-      case 'no-station': return '請先放置至少 1 個基站';
+      case 'no-station':
+        if (this.fieldSettingsState.networkType === 'WiFi') return '請先放置至少 1 個 AP';
+        if (this.fieldSettingsState.networkType === '5G+WiFi') return '請先放置至少 1 個基站或 AP';
+        return '請先放置至少 1 個基站';
       case 'needs-terminal': return '射線追蹤模式請先放置至少 1 個行動終端';
       default: return '';
     }
@@ -1053,11 +1074,22 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const mode = this.goalMode;
     await this.taskWorkflow.runEditorOperation('compute', async signal => {
       this.resultView.mode = 'sinr';
-      this.openComputeLoading();
       try {
+        const goal = this.planningGoalSnapshot;
+        const noAdditions = mode === 'planning' && goal?.['selectedPlanningMode'] === 'whole' &&
+          goal['txCountMode'] === 'manual' && Number(goal['txCountManual']) === 0 &&
+          goal['risCountMode'] === 'manual' && Number(goal['risCountManual']) === 0;
+        // Validate before asking to evaluate only the existing equipment.
+        const preview = noAdditions ? await this.projectTasks.prepareForCompute(signal) : undefined;
+        if (preview) {
+          validatePreparedCompute(preview, true);
+          const ok = await firstValueFrom(this.alertService.question('發射源與 RIS 的數量都是 0，這次只評估既有設備，不會新增設備。要繼續嗎？', signal));
+          if (!ok || signal.aborted) return;
+        }
+        this.openComputeLoading();
         const { task, result } = await this.taskWorkflow.compute(
           this.resolveCurrentTaskName().trim(),
-          runSignal => this.projectTasks.prepareForCompute(runSignal),
+          async runSignal => preview ?? this.projectTasks.prepareForCompute(runSignal),
           () => this.auth.getSessionInfo(),
           signal,
           percent => this.computeProgressPercent = percent,
@@ -1069,8 +1101,9 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
         if (signal.aborted) return;
         console.error('[SIM_API] flow failed');
         const failure = this.taskWorkflow.classifyComputeFailure(error, mode === 'planning');
+        if (!this.computeLoading) this.openComputeLoading();
         this.computeStatusUnknown = failure.kind === 'unknown';
-        this.showComputeFailure(failure.message);
+        this.showComputeFailure(failure.message && mode === 'planning' ? planningMessage(failure.message, this.language.instant) : failure.message);
       }
     });
   }
@@ -1275,7 +1308,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     cellSize: this.heatmapPresentation.displayedCellSize, displaySlice: this.heatmapPresentation.displayedSlice, sliceHeight: this.heatmapSliceHeight,
     hoverMeta: this.heatmapPresentation.hoverMeta, hoverZ: this.heatmapPresentation.hoverZ,
   }));
-  private readonly suggestedMarkers = new GisSuggestedInstalls(this.sceneRuntime, this.sceneObjectRegistry, picks => this.suggestedInstalls.set(picks));
+  private readonly suggestedMarkers = new GisSuggestedInstalls(this.sceneRuntime, this.sceneObjectRegistry, picks => this.suggestedInstalls.set(picks), this.language.instant);
   private readonly resultScene = new GisResultScene(this.resultView, this.heatmapPresentation, this.heatmapHover, {
     rays: this.resultRays, suggested: this.suggestedMarkers, diagnostics: this.heatmapDiagnostics,
     objects: this.sceneObjectRegistry,
@@ -1420,6 +1453,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     ) {
 
     effect(() => {
+      this.language.currentLang;
+      untracked(() => {
+        if (!this.isEditMode() && this.resultView.result) this.resultScene.refreshSuggested();
+      });
+    }, { allowSignalWrites: true });
+    effect(() => {
       if (this.resultService.viewMode() === 'edit') untracked(() => this.resetResultView());
     }, { allowSignalWrites: true });
   }
@@ -1465,7 +1504,12 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     );
   }
 
+  private readonly editorUser = this.auth.getUserId();
+
   ngOnDestroy(): void {
+    if (this.auth.sessionExpired) {
+      this.draft.rememberInterruptedTask(this.editorUser, this.storedTaskId, this.resolveCurrentTaskName());
+    }
     this.projectAutosave.stop();
     this.taskWorkflow.close();
     this.reportExport.cancel();
@@ -1842,7 +1886,7 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     const label =
       change.network === 'WiFi' ? 'Wi-Fi' : change.network === '5G+WiFi' ? '5G + Wi-Fi' : '5G';
     this.confirmForCurrentProject(
-      this.language.instant('切換為「{{network}}」後，將清除場上 {{count}} 座不相符的基站／AP，是否繼續？', { network: label, count: change.stationIds.length }),
+      this.language.instant('切換為「{{network}}」後，將清除 {{count}} 座 5G 基站並保留 AP，是否繼續？', { network: label, count: change.stationIds.length }),
       finish,
     );
   }

@@ -1,5 +1,73 @@
 # 3D Planner 前端問題複驗與防漏檢查
 
+## 補齊 52 項定向測試
+
+以原始 3 份清單共 109 筆合併為 104 個編號。這次補了 33 個程式案例、14 個 Chromium 案例與 5 個專案流程案例。現在 104 個編號有 107 個定向案例，每個編號的所有案例都通過，該項才算通過。F01 還要另外核對實際瀏覽器送出的 AP 設定。
+
+下表記錄本次修改範圍。每次執行的結果請看該次 CI 產物 `issue-results-*/scan.json` 的 `rows` 和 `checks`。原始追蹤狀態保留在 `baseline`，不計入通過數。
+
+| 編號 | 原問題 | 前端處理 | 測試 | 直接驗證的行為 |
+| --- | --- | --- | --- | --- |
+| F07 | 天線依名稱分 5G／Wi-Fi | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 協定決定可選天線，名稱誤導時也不得跨協定選取 |
+| F12 | 衰減模型「更換檔案」沒有重算原模型 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 同名及改名換檔以原 ID 更新，400_009 不覆蓋係數 |
+| F13 | 匯入衰減模型後仍固定等待，提示和實際狀態不符 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 匯入立即讀回新增 ID 的係數，400_007 清除上傳暫存列 |
+| F20 | 歷史專案清單載入失敗顯示「無任何資料」 | 保留原行為 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 清單遇到 401 時要求重新登入，不顯示空清單 |
+| F21 | 用 http 網址開啟時換檔會直接中斷 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 缺少 Web Crypto 時天線換檔及 RIS 新增、編輯仍可取得正確檔案校驗值 |
+| F24 | 快速切換 RIS 型號會存到別的型號的配置 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 切換三個 RIS 型號，反序及延遲的配置回覆不能覆蓋最後選擇 |
+| F25 | 覆蓋率小於等於 1% 時被放大 100 倍 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 0.5、1、100 的統計值保留百分點及達標判定 |
+| F30 | session 過期後仍停留在原畫面 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 編輯頁儲存時逾時清除 session，同帳號登入後回到原專案 |
+| F31 | RIS 的編號欄位改為 id | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | RIS v2 清單、配置查詢、新增及更新沿用整數 id |
+| F32 | RIS 3D 場型圖由兩條切面相乘合成 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 非可分離 RIS 格點保留實測值，只有切面時明確辨別近似圖 |
+| F33 | 前端 API 位址是明文 HTTP | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | HTTPS 入口的專案、圖磚、建物及儲存請求均使用同源加密網址 |
+| F34 | 地址搜尋使用公用 Nominatim | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 同源地名搜尋逾時可重試，不把關鍵字交給公用站點 |
+| F35 | 建物查詢失敗時改送公用 Overpass | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 本地 Overpass 回傳 504 不轉送場域到外部 |
+| F36 | 以 watt 存的功率被標成 mW 顯示 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 0.25 W 還原和再次送出均為 250 mW |
+| F37 | 圖示字型從 Google 下載 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 冷啟動離線載入圖示，不依賴外部字型 |
+| F40 | 開始模擬或規劃前會另存一份新專案 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 模擬與規劃儲存新版本後，後續運算使用新專案 ID |
+| F41 | 改名存檔後顯示儲存失敗 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 改名保留原 ID，與另存新檔的獨立專案分開 |
+| F43 | 場域 RIS 的 3D 朝向與儲存、運算角度不同步 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | RIS 朝南下傾再逆時針轉 30 度，存檔及運算姿態一致 |
+| F44 | 候選 RIS 選「吸頂」後，規劃仍使用壁掛角度 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | RIS 候選點壁掛改吸頂保留型號、配置與角度 |
+| F45 | 重開 GIS 專案時重新查詢地圖建物，不用存檔的障礙物重建 | 保留原行為 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 封鎖建物服務後重開，刪除的建物不復活，保留輪廓、高度及材質 |
+| F46 | Wi-Fi AP 在場景與編輯選單中被稱為基站 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 混合場域中英文清單區分 AP 和基站，參數對應所選 AP |
+| F48 | 結果場景的 AP 懸停卡顯示為天線或基站 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 同一 AP 的外殼與天線網格懸停均為 AP，基站和天線仍能區分 |
+| F52 | Wi-Fi 與混合場域仍出現 5G 專用規劃設定 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | Wi-Fi 與混合場域在填表和放置前看得到 5G 規劃限制 |
+| F53 | DAS 的建議加裝天線被標成建議基站 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 單一新站多天線和既有站加裝分開呈現 |
+| F57 | GLB 的 Wi-Fi 與混合場域仍使用 5G 設備設定 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | GLB 三種網路在通訊元件入口說明只提供 5G 裝置預覽 |
+| F60 | DAS 加裝天線在建議卡與部分 PDF 標記中沒有獨立項目 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 僅有加裝及混合規劃時報表標記保留既有站天線和安裝位置 |
+| F62 | GLB 預覽按清單順序另編基站與候選位置的號碼 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | GLB 保留跳號的基站 2 和候選位置 1 |
+| F64 | GLB 預覽左右欄的網路與設備資訊不一致 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 三種 GLB 專案保留原網路、裝置數與預覽狀態，無模擬分析 |
+| F66 | 建議基站的場景標牌與結果卡使用不同編號 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 新站 2 使用候選點 1、5，兩個位置都標示 BS2 |
+| F67 | 基站天線的「自訂」角度與歷史角度未接到設定視窗 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 歷史天線 21°、328° 改角度後重開及運算 |
+| F68 | RIS 垂直角超出契約範圍時仍可確認 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 垂直角邊界與超界阻擋，水平角跨整圈正規化 |
+| F69 | 運算、檢視與切換網路的設備提示沿用基站稱呼 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 空場域運算提示及檢視項目依設備協定顯示 |
+| F71 | 英文介面的規劃標牌與部分驗證提示仍是中文 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 英文建議標牌、候選位置不足及缺天線的提示 |
+| F74 | 地圖版刪除確認在英文介面仍顯示中文正文 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 英文與中文刪除對話框翻譯設備名稱，取消保留原設備 |
+| F75 | 英文結果下載的 PDF 仍使用中文設備章名與圖例 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 中英文 5G、Wi-Fi 和混合報表章節、設備資訊及分布圖圖例 |
+| F76 | RIS 結果的安裝角未標明轉向與量測基準 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 既有及建議 RIS 顯示方位角 270°、天頂角 105° 及角度基準 |
+| F77 | 純 5G 選單的 n1 與 n41 頻段 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | n1 FDD 與 n41 TDD 邊界頻率確認後送出雙向參數 |
+| F78 | 整體規劃的數量預設 0 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 整體規劃兩項自訂數量為零時先確認，可取消並改為一台 |
+| F79 | 規劃等待約 10 分鐘就顯示「運算逾時」，後端仍在計算 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 用模擬時鐘檢查規劃至 59 分 57 秒仍能完成 |
+| F84 | 重開專案後，RSRP 與 SINR 門檻變回預設 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 零 SINR 與負數 RSRP 再次儲存後送出模擬，門檻不變 |
+| F85 | 重開專案後，最多反射次數變回 3 次 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 最多反射次數為 0 時再存一次，分別核對求解器設定 |
+| F86 | 重開 5 GHz Wi-Fi 專案後，確認 AP 設定會變成 2.4 GHz | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 重開 5 GHz、6 GHz、900 MHz AP，畫面直接確認不改變頻段和通道 |
+| F87 | 確認基站參數或複製基站後，天線變成預設型號 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 複製兩支自訂天線的基站，保存兩組型號與增益 |
+| F89 | 旋轉後的自訂分區與觀測區，運算時會多轉一次 | 保留原行為 | [程式](../../scripts/issue-audit/remaining.cjs) | 60 × 20 m 分區與觀測區旋轉 30°，重開及三種請求只套用一次 |
+| F104 | 行動終端設定按鈕缺圖示 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 行動終端的設定按鈕有圖示與名稱，點擊開啟該筆資料 |
+| F105 | 天線場型已繪出卻標示先留空 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 3500 MHz 天線圖名及水平 0°、90° 增益與匯入資料相符 |
+| F106 | 場型列欄數不符時，提示沒有說明原因 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | RIS 應為 2 × 3，匯入 3 × 3 或 2 × 4 指出錯誤維度及預期和實際數字 |
+| F107 | 刪除時未說明項目仍被使用 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 材質、RIS 配置、天線、衰減模型刪除被引用時皆提示且保留資料 |
+| F110 | 終端速率下限與上限同列在「上限」群組 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 終端速率雙向上下限比較及達標率不得標成僅上限 |
+| F114 | 3D 畫面點選基站後，「既有基站」列表未同步標示 | 已調整 | [瀏覽器](../../scripts/issue-audit/review-browser.cjs) | 依序點選兩個 3D 基站再點清單，選取雙向同步 |
+| F115 | 熱圖沒有可畫的格點時，畫面沒有說明 | 已調整 | [程式](../../scripts/issue-audit/remaining.cjs) | 空物件、全空切面及含有效零值的切面分開處理 |
+| F116 | 已有結果的專案存檔後，運算結果被清除 | 保留原行為 | [流程](../../scripts/verify-gis-task-workflow.cjs) | 未運算草稿有結果後再編輯，自動儲存只新增一版 |
+
+### 驗證範圍與部署
+
+- 這些測試使用隔離的 API 回應、瀏覽器與模擬時鐘。F12、F13、F31、F40、F41、F79、F89、F116 涵蓋前端送出與接收資料，正式資料庫、長時間求解與引擎實際計算範圍另需整合驗證。F114 注入 3D 點選命中物件，後續選取與清單同步走實際事件處理。
+- F30 重新登入後可回到同一帳號的已存 GIS 專案。返回資訊只留在這個分頁的記憶體，未儲存的變更不會寫入瀏覽器儲存空間。F41 無結果的草稿改名沿用原 ID，勾選另存或保護既有結果時另建版本。
+- F32 若資料提供 `radiationGrid`，使用 `azimuthDeg`、`elevationDeg` 及 `values` 的角度格點。只有兩條切面時，畫面註明為近似圖。GLB 本機預覽的通訊設備僅支援 5G，展示的統計數字來自示意資料。
+- F33 至 F35 的瀏覽器請求走同源路徑。正式入口需要 HTTPS，依實際部署在 [nginx.conf](../../nginx.conf) 設定 API、圖磚、Overpass 與內部地名搜尋服務，並確認 `/geocoding/search` 對應到支援 Nominatim 查詢格式的內部端點。開發環境使用 [proxy.conf.json](../../proxy.conf.json)。測試不會接觸正式主機或核發憑證。
+
 ## 第一、二批追加複查（14 項）
 
 複查表對照的是 `9af3495`。這 14 項都已列在原本的 104 個編號中。[複查對照表](../../scripts/issue-audit/review.json)記錄檔案雜湊與編號。原始報告留在本機，CI 使用版控快照。每個編號都要有能執行的案例。
@@ -16,7 +84,7 @@
 | F94 | 3D 障礙物改為俯視呈梯形的直柱。核對四角、30° 與 12 × 8 × 3 m。資料只有外部尺寸，示意短邊採長邊的一半並置中。 |
 | F95、F96、F97 | 還原圓心及半徑 10 m 的圓，網格保留 0.5 m。原本沒有樓層的終端保持缺省，新放的終端才預設 1 樓。 |
 
-現在有 55 個定向案例（45 個程式案例、10 個 Chromium 案例），直接涵蓋 52 個不同編號。另 52 項在這個掃描器僅核對清單。單元測試另有 148 個，瀏覽器套件另有 23 套。以下保留前一輪的分批紀錄，數字反映當時的測試範圍。
+以上 14 項與下方的分批紀錄沿用原始編號。歷史數字反映當時測試範圍。
 
 ## 原始 39 項的分批複驗
 
@@ -58,9 +126,9 @@ npm run test:browser 2>&1 | tee issue-results/browser.log
 ## 合併前要看什麼
 
 1. [資料來源](../../scripts/issue-audit/sources.json)保留三份原始清單的編號、檔名和雜湊。[逐項驗收條件](../../scripts/issue-audit/issues.json)保存跨批重複編號的不同條件。缺號、重號、空白條件、待辦項目缺後續處置都會中斷掃描。
-2. [案例對照](../../scripts/issue-audit/cases.json)逐項核對問題編號、執行檔和名稱。原可重現項都要有案例。CI 同時核對 TAP 中的 58 個相異關聯測試名稱，拒絕漏跑、跳過、取消或失敗。單獨跑 `npm run check:issues` 不會讀取 TAP，需加 `--tap`。
-3. [掃描器](../../scripts/issue-audit/check.cjs)檢查建置時間和測試期間的 JavaScript 檔案雜湊。F01 必須在當次建置實際完成選擇與存檔，並查驗送出的通道。查看 `scan.json`、`probes.json`、`extra-browser.json` 及 `candidate.png`。遇到 INVENTORY_ONLY 時，保留原追蹤狀態，不得當作定向測試通過。
-4. [瀏覽器套件清單](../../scripts/issue-audit/browser-suites.json)與目錄必須相符。套件個別失敗時繼續跑其餘套件，最後統一回報。由 [GitHub Actions](../../.github/workflows/ci.yml) 在 push、PR 或手動觸發，建置成功後即使定向檢查失敗也會跑整套瀏覽器，證據保存 14 天。要在遠端禁止紅燈合併，還需在儲存庫規則中把 verify 設為必要檢查。
+2. [案例對照](../../scripts/issue-audit/cases.json)逐項核對問題編號、執行檔和名稱。104 項都要有執行結果。CI 同時核對 TAP 中的關聯測試名稱和新增的 5 項專案流程測試，拒絕漏跑、跳過、取消或失敗。單獨跑 `npm run check:issues` 會自動執行專案流程測試，加 `--tap` 可核對完整單元測試的紀錄。
+3. [掃描器](../../scripts/issue-audit/check.cjs)檢查建置時間和測試期間的 JavaScript 檔案雜湊。F01 必須在當次建置實際完成選擇與存檔，並查驗送出的通道。查看 `scan.json`、`probes.json`、`extra-browser.json` 、`review-browser.json` 及 `candidate.png`。少任何一個編號、案例、測試名稱不符或執行失敗，都會讓檢查失敗。
+4. [瀏覽器套件清單](../../scripts/issue-audit/browser-suites.json)與目錄必須相符。套件個別失敗時繼續跑其餘套件，最後統一回報。由 [GitHub Actions](../../.github/workflows/ci.yml) 在 push、PR 或手動觸發，23 套瀏覽器測試分為五組，各組與定向檢查獨立執行，全部成功才會通過 `verify`。證據保存 14 天。要在遠端禁止紅燈合併，還需在儲存庫規則中把 verify 設為必要檢查。
 5. 新增或調整問題時先留可重現的失敗例，再修正並以相同條件複驗。新增或更名案例、修改驗收條件與報告數量時，同步檢視上述快照和掃描器的計數。原始分類用於比較，保留 R 作為原可重現項目的標記。任何一項基準差異都要附上資料差異和理由。
 
 這次在副本中分別測試漏掉 F01、重複編號、清空驗收條件、移除 F97 案例、少一套瀏覽器測試和移除 F01 單元測試通過紀錄。六種異常都被擋下，舊建置也被拒絕。

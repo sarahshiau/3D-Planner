@@ -33,6 +33,7 @@ export interface GisContextMenuView {
   apCandidate?: boolean;
   kind: ContextMenuKind | null;
   subtitle: string | null;
+  accessPoint?: boolean;
   properties: {
     obstacle: ObstacleFieldRow | null;
     omitsSize: boolean;

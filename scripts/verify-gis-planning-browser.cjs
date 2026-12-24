@@ -151,6 +151,9 @@ async function run() {
     const installCards = await resultPanel.evaluate(el => window.ng.getComponent(el).data.suggestBsObjectRows());
     assert.deepEqual(installCards.map(card => card.title), ['基站 1 加裝天線 2', '建議基站 2']);
     assert.ok(installCards[0].items.some(item => item.label === '天線 2 位置'));
+    const ris = await resultPanel.evaluate(el => window.ng.getComponent(el).data.suggestRisObjectRows());
+    assert.ok(ris[0].items.some(item => item.label.includes('方位角') && item.value === '270°'));
+    assert.ok(ris[0].items.some(item => item.label.includes('天頂角') && item.value === '105°'));
     const amounts = await resultPanel.evaluate(el => window.ng.getComponent(el).data.risSummaryVm().items);
     assert.equal(amounts.find(row => row.label === '部署總成本').value, '260 元');
     assert.equal(amounts.find(row => row.label === '部署總功耗').value, '28 W');
@@ -343,8 +346,10 @@ async function verifyPlanningPower(browser, origin, validate) {
   await goalPanelButton.click();
   await panel.waitFor({ state: 'hidden' });
   await start.click();
-  await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
-  const jobs = requests.filter(row => row.endpoint === '/api/calculate');
+    const confirmation=page.locator('.planner-modal-card.type-question').filter({hasText:'不會新增'});
+    await confirmation.getByRole('button',{name:'確定',exact:true}).click();
+    await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
+    const jobs = requests.filter(row => row.endpoint === '/api/calculate');
   assert.equal(jobs.length, 1);
   const body = jobs[0].body;
   if (validate) assert.ok(validate(body), JSON.stringify(validate.errors));

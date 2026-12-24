@@ -1,3 +1,6 @@
+import { plannerErrorText } from '../../../utils/planner-error-text';
+import { checkRisDimensions } from '../../../utils/ris-dimensions';
+import { sha256HexFromArrayBuffer } from '../../../utils/sha256.util';
 import { Component, EventEmitter, Input, Output, OnInit, OnDestroy, OnChanges, SimpleChanges } from '@angular/core';
 import { Subject, take } from 'rxjs';
 import { RisRawDataApi, UpdateRisProfilePayload } from '../../../models/ris.model';
@@ -14,6 +17,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
   @Input() zIndexBase = 3030;
   @Input() visible = false;
   @Input() row: any;
+  @Input() elementNumber: [number, number] = [0, 0];
   @Input() risID = 0; // RIS ID for rawData lookup
   @Input() existingProfileNames: string[] = [];
 
@@ -238,8 +242,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
    */
   private async sha256Hex(file: File): Promise<string> {
     const buf = await file.arrayBuffer();
-    const hash = await crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return sha256HexFromArrayBuffer(buf);
   }
 
   /**
@@ -272,6 +275,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
     this.parseError = null;
     try {
       const parsed = await this.risProfileXlsx.parse(file);
+      checkRisDimensions(parsed, this.elementNumber);
       const hash = await this.sha256Hex(file);
       if (version !== this.importVersion) return;
       this.pendingRawData = parsed;
@@ -283,7 +287,7 @@ export class RisConfigEditModalComponent implements OnInit, OnDestroy, OnChanges
       if (version !== this.importVersion) return;
       this.pendingRawData = null;
       this.pendingFileName = null;
-      this.parseError = 'Excel 解析失敗，請確認檔案格式。';
+      this.parseError = plannerErrorText(e, 'Excel 解析失敗，請確認檔案格式。');
       this.selectedFile = null;
       this.sha256sum = null;
       console.error('[RisConfigEditModal] Excel parse error:', e);

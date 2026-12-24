@@ -97,7 +97,8 @@
   *ngIf="configAddOpen"
   [zIndexBase]="zIndexBase + 20"
   [risID]="risID"
-  [existingProfileNames]="existingProfileNames"
+  [elementNumber]="elementNumber"
+      [existingProfileNames]="existingProfileNames"
   (close)="closeConfigAdd()"
   (confirm)="onConfigAddConfirm($event)"
 ></app-ris-config-add-modal>
@@ -108,7 +109,8 @@
   [zIndexBase]="zIndexBase + 30"
   [row]="configEditTarget"
   [risID]="risID"
-  [existingProfileNames]="existingProfileNames"
+  [elementNumber]="elementNumber"
+      [existingProfileNames]="existingProfileNames"
   (close)="closeConfigEdit()"
   (confirm)="onConfigEditConfirm($event)"
 ></app-ris-config-edit-modal>

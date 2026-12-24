@@ -104,6 +104,7 @@
         </ng-container>
 
         <div *ngSwitchCase="'analysis'" class="full-layout">
+          <p class="empty-state" *ngIf="resultService.resultMvp()?.meta?.previewOnly">{{ '本機預覽僅提供示意資料，尚未執行網路分析。' | translate }}</p>
 
           <!-- 射線追蹤運算：射線分析 -->
           <ng-container *ngIf="isRayTracingAnalysis(); else deepAnalysisTpl">

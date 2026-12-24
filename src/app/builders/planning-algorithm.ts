@@ -1,3 +1,4 @@
+import type { UiText } from '../utils/ui-text';
 import type { EditTaskPanelComponent } from '../features/planner/panels/edit-task-panel/edit-task-panel.component';
 import type { BuilderBasicFieldInput } from '../models/task-payload.model';
 import type { OverallQualityRow } from '../components/modals/overall-quality-target-dialog/overall-quality-target-dialog.component';
@@ -135,6 +136,15 @@ export function buildPlanningAlgorithm(settings: PlanningSettings, field: Builde
     evaluationFunc: evaluation(settings, field),
     optInfo: {},
   };
+}
+
+/** Keep API errors intact. Interpolate counts only after translating the validation key. */
+export function planningMessage(message: string, localize: UiText): string {
+  const match = /^規劃(基站|反射面板)數量必須介於 0 與已放置的候選位置數量 (\d+) 之間$/.exec(message);
+  if (!match) return localize(message);
+  const key = match[1] === '基站' ? '規劃基站數量必須介於 0 與已放置的候選位置數量 {{count}} 之間'
+    : '規劃反射面板數量必須介於 0 與已放置的候選位置數量 {{count}} 之間';
+  return localize(key, {count: match[2]});
 }
 
 export function validatePlanning(

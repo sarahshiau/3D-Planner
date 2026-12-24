@@ -853,3 +853,16 @@ app-right-sidebar,
   overflow: hidden;
   pointer-events: none;
 }
+
+.empty-heatmap {
+  position: absolute;
+  top: 7rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 0.6rem 1rem;
+  border-radius: 0.5rem;
+  color: white;
+  background: rgba(25, 38, 56, 0.92);
+  pointer-events: none;
+}

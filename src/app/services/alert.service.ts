@@ -19,13 +19,14 @@ export class AlertService {
     currentName: string,
     existingTaskNames: string[] = [],
     signal?: AbortSignal,
+    canRename = false,
   ): Observable<SaveProjectDialogResult | undefined> {
     if (signal?.aborted) return of(undefined);
     const dialogRef = this.dialog.open(SaveProjectDialogComponent, {
       width: '420px',
       disableClose: true,
       panelClass: 'planner-confirm-dialog',
-      data: { currentName, existingTaskNames },
+      data: { currentName, existingTaskNames, canRename },
     });
     return this.afterClosed(dialogRef, signal);
   }

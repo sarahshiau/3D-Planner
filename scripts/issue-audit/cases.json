@@ -273,5 +273,265 @@
     "tool": "extra-browser.cjs",
     "id": "F83",
     "label": "Wi-Fi 草稿維持模擬，規劃草稿還原候選點、上下行、觀測區與場景"
+  },
+  {
+    "id": "F40",
+    "tool": "verify-gis-task-workflow.cjs",
+    "label": "F40 computing a saved version sends its successor ID to the selected engine"
+  },
+  {
+    "id": "F79",
+    "tool": "verify-gis-task-workflow.cjs",
+    "label": "F79 planning can still complete at 59 minutes 57 seconds"
+  },
+  {
+    "id": "F84",
+    "tool": "verify-gis-task-workflow.cjs",
+    "label": "F84 zero SINR and negative RSRP survive a second save and simulation"
+  },
+  {
+    "id": "F85",
+    "tool": "verify-gis-task-workflow.cjs",
+    "label": "F85 maxDepth zero survives a second save independently of solver flags"
+  },
+  {
+    "id": "F116",
+    "tool": "verify-gis-task-workflow.cjs",
+    "label": "F116 changing an unsimulated draft then autosaving after a result forks exactly once"
+  },
+  {
+    "id": "F07",
+    "label": "協定決定可選天線，名稱誤導時也不得跨協定選取",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F24",
+    "label": "切換三個 RIS 型號，反序及延遲的配置回覆不能覆蓋最後選擇",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F25",
+    "label": "0.5、1、100 的統計值保留百分點及達標判定",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F36",
+    "label": "0.25 W 還原和再次送出均為 250 mW",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F43",
+    "label": "RIS 朝南下傾再逆時針轉 30 度，存檔及運算姿態一致",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F44",
+    "label": "RIS 候選點壁掛改吸頂保留型號、配置與角度",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F53",
+    "label": "單一新站多天線和既有站加裝分開呈現",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F60",
+    "label": "僅有加裝及混合規劃時報表標記保留既有站天線和安裝位置",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F66",
+    "label": "新站 2 使用候選點 1、5，兩個位置都標示 BS2",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F67",
+    "label": "歷史天線 21°、328° 改角度後重開及運算",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F68",
+    "label": "垂直角邊界與超界阻擋，水平角跨整圈正規化",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F77",
+    "label": "n1 FDD 與 n41 TDD 邊界頻率確認後送出雙向參數",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F86",
+    "label": "重開 5 GHz、6 GHz、900 MHz AP，畫面直接確認不改變頻段和通道",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F87",
+    "label": "複製兩支自訂天線的基站，保存兩組型號與增益",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F12",
+    "label": "同名及改名換檔以原 ID 更新，400_009 不覆蓋係數",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F13",
+    "label": "匯入立即讀回新增 ID 的係數，400_007 清除上傳暫存列",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F21",
+    "label": "缺少 Web Crypto 時天線換檔及 RIS 新增、編輯仍可取得正確檔案校驗值",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F31",
+    "label": "RIS v2 清單、配置查詢、新增及更新沿用整數 id",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F32",
+    "label": "非可分離 RIS 格點保留實測值，只有切面時明確辨別近似圖",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F35",
+    "label": "本地 Overpass 回傳 504 不轉送場域到外部",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F41",
+    "label": "改名保留原 ID，與另存新檔的獨立專案分開",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F89",
+    "label": "60 × 20 m 分區與觀測區旋轉 30°，重開及三種請求只套用一次",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F105",
+    "label": "3500 MHz 天線圖名及水平 0°、90° 增益與匯入資料相符",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F106",
+    "label": "RIS 應為 2 × 3，匯入 3 × 3 或 2 × 4 指出錯誤維度及預期和實際數字",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F107",
+    "label": "材質、RIS 配置、天線、衰減模型刪除被引用時皆提示且保留資料",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F48",
+    "label": "同一 AP 的外殼與天線網格懸停均為 AP，基站和天線仍能區分",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F62",
+    "label": "GLB 保留跳號的基站 2 和候選位置 1",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F64",
+    "label": "三種 GLB 專案保留原網路、裝置數與預覽狀態，無模擬分析",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F71",
+    "label": "英文建議標牌、候選位置不足及缺天線的提示",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F75",
+    "label": "中英文 5G、Wi-Fi 和混合報表章節、設備資訊及分布圖圖例",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F76",
+    "label": "既有及建議 RIS 顯示方位角 270°、天頂角 105° 及角度基準",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F110",
+    "label": "終端速率雙向上下限比較及達標率不得標成僅上限",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F115",
+    "label": "空物件、全空切面及含有效零值的切面分開處理",
+    "tool": "remaining.cjs"
+  },
+  {
+    "id": "F20",
+    "label": "清單遇到 401 時要求重新登入，不顯示空清單",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F30",
+    "label": "編輯頁儲存時逾時清除 session，同帳號登入後回到原專案",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F33",
+    "label": "HTTPS 入口的專案、圖磚、建物及儲存請求均使用同源加密網址",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F34",
+    "label": "同源地名搜尋逾時可重試，不把關鍵字交給公用站點",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F37",
+    "label": "冷啟動離線載入圖示，不依賴外部字型",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F45",
+    "label": "封鎖建物服務後重開，刪除的建物不復活，保留輪廓、高度及材質",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F46",
+    "label": "混合場域中英文清單區分 AP 和基站，參數對應所選 AP",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F52",
+    "label": "Wi-Fi 與混合場域在填表和放置前看得到 5G 規劃限制",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F57",
+    "label": "GLB 三種網路在通訊元件入口說明只提供 5G 裝置預覽",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F69",
+    "label": "空場域運算提示及檢視項目依設備協定顯示",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F74",
+    "label": "英文與中文刪除對話框翻譯設備名稱，取消保留原設備",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F78",
+    "label": "整體規劃兩項自訂數量為零時先確認，可取消並改為一台",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F104",
+    "label": "行動終端的設定按鈕有圖示與名稱，點擊開啟該筆資料",
+    "tool": "review-browser.cjs"
+  },
+  {
+    "id": "F114",
+    "label": "依序點選兩個 3D 基站再點清單，選取雙向同步",
+    "tool": "review-browser.cjs"
   }
 ]

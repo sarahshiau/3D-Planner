@@ -1,3 +1,5 @@
+import { sourceText, type UiText } from '../../../../utils/ui-text';
+import { reportLabel } from './report-label';
 import type { ResultProtocolKey } from 'src/app/utils/result-payload.util';
 import type {
   ReportBlock,
@@ -33,8 +35,10 @@ export async function buildReportDocument(
   input: ReportDocumentInput,
   renderer: ReportPdfService,
   onProgress?: ReportProgressFn,
+  localize: UiText = sourceText,
 ): Promise<ReportDocument> {
   const { snapshot, heatmapSets, fieldObjects } = input;
+  const label = (key: string) => reportLabel(key, localize);
   const protocols = snapshot.protocols.map((p) => p.protocol);
 
   const figureJobs = countFigureJobs(snapshot, heatmapSets);
@@ -55,12 +59,12 @@ export async function buildReportDocument(
 
   for (const panel of snapshot.protocols) {
     const set = heatmapSets.find((s) => s.protocol === panel.protocol && s.engine === 'pathLoss');
-    chapters.push(await buildPathLossChapter(panel, set ?? null, renderer, tick));
+    chapters.push(await buildPathLossChapter(panel, set ?? null, renderer, tick, localize));
   }
 
   const raySet = heatmapSets.find((s) => s.engine === 'rayTracing') ?? null;
   if (snapshot.ray || raySet) {
-    chapters.push(await buildRayTracingChapter(snapshot, raySet, renderer, tick));
+    chapters.push(await buildRayTracingChapter(snapshot, raySet, renderer, tick, localize));
   }
 
   const engines = raySet || snapshot.ray ? '衰減模型運算、射線追蹤運算' : '衰減模型運算';
@@ -74,10 +78,50 @@ export async function buildReportDocument(
   const fieldSize = snapshot.setting.summary.find((row) => /尺寸|大小|長.*寬/.test(row.label));
   if (fieldSize) coverRows.push({ label: fieldSize.label, value: fieldSize.value });
 
+  if (localize !== sourceText) {
+    for (const chapter of chapters) {
+      chapter.title = label(chapter.title);
+      for (const section of chapter.sections) {
+        section.title = label(section.title);
+        for (const block of section.blocks) {
+          if ('title' in block && block.title) block.title = label(block.title);
+          switch (block.kind) {
+            case 'note':
+              block.text = label(block.text);
+              break;
+            case 'keyValue':
+              if (block.headers) block.headers = [label(block.headers[0]), label(block.headers[1])];
+              block.rows = block.rows.map((row) => ({ ...row, label: label(row.label) }));
+              break;
+            case 'table':
+              block.columns = block.columns.map(label);
+              break;
+            case 'cardGrid':
+              block.cards = block.cards.map((card) => ({
+                title: label(card.title),
+                items: card.items.map((row) => ({ ...row, label: label(row.label) })),
+              }));
+              break;
+            case 'figure':
+              if (block.item.caption) block.item.caption = label(block.item.caption);
+              break;
+            case 'figureGrid':
+              block.items = block.items.map((item) => ({
+                ...item,
+                caption: item.caption && label(item.caption),
+              }));
+          }
+        }
+      }
+    }
+  }
   return {
-    title: '無線網路規劃分析報告',
+    title: localize('無線網路規劃分析報告'),
     fileName: buildFileName(input.projectName, input.generatedAt),
-    coverRows,
+    coverRows: coverRows.map((row) => ({
+      label: label(row.label),
+      value: row.label === '執行模式' || row.label === '運算模型' ? label(row.value) : row.value,
+    })),
     chapters,
   };
 }
@@ -257,6 +301,7 @@ async function buildPathLossChapter(
   set: ReportHeatmapSet | null,
   renderer: ReportPdfService,
   tick: (label: string) => void,
+  localize: UiText,
 ): Promise<ReportChapter> {
   const p = panel.protocol;
   const bsLabel = p === 'Wi-Fi' ? 'AP' : '基站';
@@ -310,7 +355,7 @@ async function buildPathLossChapter(
   }
 
   if (set) {
-    sections.push(...(await buildDistributionSections(set, renderer, tick)));
+    sections.push(...(await buildDistributionSections(set, renderer, tick, localize)));
   } else {
     sections.push({ title: '分布圖', blocks: [note('尚無分布圖資料')], pageBreakBefore: true });
   }
@@ -323,6 +368,7 @@ async function buildRayTracingChapter(
   set: ReportHeatmapSet | null,
   renderer: ReportPdfService,
   tick: (label: string) => void,
+  localize: UiText,
 ): Promise<ReportChapter> {
   const sections: ReportSection[] = [];
   const ray = snapshot.ray;
@@ -372,7 +418,7 @@ async function buildRayTracingChapter(
   }
 
   if (set) {
-    sections.push(...(await buildDistributionSections(set, renderer, tick)));
+    sections.push(...(await buildDistributionSections(set, renderer, tick, localize)));
   }
 
   return { title: `${protocol} 射線追蹤運算結果`, sections };
@@ -382,6 +428,7 @@ async function buildDistributionSections(
   set: ReportHeatmapSet,
   renderer: ReportPdfService,
   tick: (label: string) => void,
+  localize: UiText,
 ): Promise<ReportSection[]> {
   const sections: ReportSection[] = [];
   const size = resolveHeatmapFigureSize(set.fieldWidth, set.fieldHeight);
@@ -395,7 +442,13 @@ async function buildDistributionSections(
         url = layer.sceneImageDataUrl;
         aspect = layer.sceneImageAspect ?? 0.55;
       } else {
-        const figure = buildHeatmapReportFigure(layer, set.overlay, set.fieldWidth, set.fieldHeight);
+        const figure = buildHeatmapReportFigure(
+          layer,
+          set.overlay,
+          set.fieldWidth,
+          set.fieldHeight,
+          localize,
+        );
         const width = Number(figure.layout.width) || size.width;
         const height = Number(figure.layout.height) || size.height;
         url = await renderer.renderPlotlyFigure(figure, width, height);

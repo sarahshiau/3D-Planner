@@ -1,3 +1,4 @@
+import { resourceDeleteError } from '../../../utils/resource-delete-error';
 import { TranslationService } from '../../../services/translation.service';
 import { inject, Component, EventEmitter, Output, Input, OnInit } from '@angular/core';
 import { firstValueFrom, finalize } from 'rxjs';
@@ -291,7 +292,7 @@ export class AntennaManageModalComponent implements OnInit {
       },
       error: (err) => {
         console.error('[Antenna][Delete] failed');
-        this.alertService.error('刪除失敗，請稍後再試');
+        this.alertService.error(resourceDeleteError(err, '刪除失敗，請稍後再試'));
       }
     });
     });
@@ -336,7 +337,7 @@ closeEditModal(): void {
       next: () => this.refresh(),
       error: (error) => {
         console.error('[AntennaManageModal] delete failed');
-        this.alertService.error('刪除失敗，請稍後再試。');
+        this.alertService.error(resourceDeleteError(error, '刪除失敗，請稍後再試。'));
       }
     });
   }

@@ -9,10 +9,12 @@ import { isDuplicateTaskName } from 'src/app/utils/task-name.util';
 export type SaveProjectDialogData = {
   currentName: string;
   existingTaskNames?: string[];
+  canRename?: boolean;
 };
 
 export type SaveProjectDialogResult = {
   confirmed: boolean;
+  rename: boolean;
   taskName: string;
 };
 
@@ -28,6 +30,7 @@ export class SaveProjectDialogComponent {
   private readonly dialogRef = inject(MatDialogRef<SaveProjectDialogComponent, SaveProjectDialogResult | undefined>);
   readonly data = inject<SaveProjectDialogData>(MAT_DIALOG_DATA);
 
+  saveCopy = false;
   taskName = String(this.data?.currentName ?? '').trim();
 
   get isNameChanged(): boolean {
@@ -51,9 +54,9 @@ export class SaveProjectDialogComponent {
       return;
     }
     const trimmed = String(this.taskName ?? '').trim();
-    if (!trimmed) {
+    if (!this.canSave) {
       return;
     }
-    this.dialogRef.close({ confirmed: true, taskName: trimmed });
+    this.dialogRef.close({ confirmed: true, taskName: trimmed, rename: !!this.data.canRename && this.isNameChanged && !this.saveCopy });
   }
 }

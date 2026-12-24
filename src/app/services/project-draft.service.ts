@@ -3,6 +3,19 @@ import { CommittedMapData } from '../models/committed-map-data.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProjectDraftService {
+  // A reload must use the fresh login to fetch the saved task. No session or payload is kept here.
+  private interrupted: { userId: string; taskId: string; taskName: string } | null = null;
+
+  rememberInterruptedTask(userId: string, taskId: string, taskName: string): void {
+    this.interrupted = userId && taskId ? { userId, taskId, taskName } : null;
+  }
+
+  takeInterruptedTask(userId: string) {
+    const task = this.interrupted;
+    this.interrupted = null;
+    return task?.userId === userId ? task : null;
+  }
+
   private committedMap: CommittedMapData | null = null;
   private projectMeta: any | null = null;
   private historyDetailDraft: any | null = null;
@@ -77,6 +90,7 @@ export class ProjectDraftService {
   }
 
   clear(): void {
+    this.interrupted = null;
     this.clearPendingLaunch();
     this.projectName = '工業技術研究院 中興院區';
   }

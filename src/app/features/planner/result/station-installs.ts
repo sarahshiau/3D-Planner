@@ -52,7 +52,7 @@ export function installTitle(install: StationInstall, localize: UiText = sourceT
     : localize('建議基站 {{id}}', { id: install.stationId });
 }
 
-export function stationInstallPoints(chosen?: ChosenStations | null) {
+export function stationInstallPoints(chosen?: ChosenStations | null, localize: UiText = sourceText) {
   return stationInstalls(chosen).flatMap((install) => {
     const { station, antennas, stationId, kind } = install;
     const locations = antennas.length ? antennas : [station];
@@ -64,7 +64,7 @@ export function stationInstallPoints(chosen?: ChosenStations | null) {
       candidateId: location.candidateId ?? station.candidateId,
       txPower: station.txPower,
       kind,
-      title: installTitle(install),
+      title: installTitle(install, localize),
     }));
   });
 }

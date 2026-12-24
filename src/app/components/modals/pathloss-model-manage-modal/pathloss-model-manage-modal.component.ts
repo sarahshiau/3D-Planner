@@ -1,3 +1,4 @@
+import { resourceDeleteError } from '../../../utils/resource-delete-error';
 import { TranslationService } from '../../../services/translation.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
@@ -260,7 +261,7 @@ export class PathlossModelManageModalComponent implements OnInit {
         await this.refresh();
       } catch (error) {
         console.error('[PathlossManageModal] delete failed');
-        this.alertService.error('刪除衰減模型失敗，請稍後再試。');
+        this.alertService.error(resourceDeleteError(error, '刪除衰減模型失敗，請稍後再試。'));
       } finally {
         this.deleting = false;
       }

@@ -76,7 +76,9 @@ async function check({ page, settings, requests }, origin, viewport) {
   await page.keyboard.press('Enter');
   await frame(box.filter({ hasText: '儲存成功' }), 'success');
   await button(box, '確定').click();
-  assert.deepEqual(writes().map(r => [r.body.action, r.body.taskName]), [['create', 'Renamed GIS']]);
+  assert.deepEqual(writes().map(r => [r.body.action, r.body.taskName]), [['storeAsNew', 'Renamed GIS']]);
+  assert.equal(writes()[0].body.taskId,'style-project');
+  assert.equal(await page.evaluate(()=>window.__editScene.storedTaskId),'style-project');
   console.log(viewport.width, 'question/info/error/success, rename, duplicate, Escape, Enter and Space passed');
   return counts;
 }

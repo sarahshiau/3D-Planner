@@ -86,7 +86,7 @@ async function browserFixture(browser, origin) {
     const req = route.request();
     const url = new URL(req.url());
     const endpoint = url.pathname;
-    if (url.origin === origin && !endpoint.startsWith('/api/')) return route.continue();
+    if (url.origin === origin && !endpoint.startsWith('/api/') && !endpoint.startsWith('/tile/')) return route.continue();
     const headers = {
       'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
       'Access-Control-Allow-Headers': '*',
@@ -477,12 +477,10 @@ async function runCases(browser, origin) {
 
       if (protocol === '5G') {
         await metric.selectOption('ul_rate');
-        await page.waitForFunction(() => {
-          const c = window.__editScene;
-          return c.heatmapPresentation.colorbar?.mode === 'ul_rate' && c.heatmapPresentation.displayedCellSize === 10 && c.heatmapPlane?.isEnabled();
-        });
-        assert.ok(await page.evaluate(() => window.__editScene.heatmapPresentation.hoverZ.some(row => row.some(Number.isFinite))));
-        console.log('GIS preserves the local heatmap fallback when the current result has no uplink matrix');
+        await page.getByText('這一層沒有熱圖資料',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>window.__editScene.heatmapPresentation.hoverZ),null);
+        assert.equal(await page.evaluate(()=>window.__editScene.heatmapPlane.isEnabled()),false);
+        console.log('GIS shows the missing uplink state without substituting locally generated results');
       }
 
       await page.evaluate(async ()=>{
@@ -573,6 +571,38 @@ async function runCases(browser, origin) {
           return window.previousRayPaths.every(({ mesh, material }) => mesh.isDisposed() && !scene.materials.includes(material))
             && !scene.meshes.some(mesh => mesh.name.startsWith('ray_tracing_path_'));
         }), true);
+        // With transmitters still present an empty backend slice must never generate a local approximation.
+        const noData = page.getByText('這一層沒有熱圖資料', { exact: true });
+        for (const emptyObject of [true, false]) {
+          await page.evaluate(empty => {
+            const c = window.__editScene;
+            const raw = empty ? {} : {1: [[[0, null], [5, 6]], [[null, null], [null, null]]]};
+            c.resultView.result.heatmap.pathLoss['Wi-Fi'].ulThroughputMap = raw;
+            c.resultView.result.WiFiOutput.ulThroughputMap = empty ? {} : [[[0, null], [null, null]], [[5, null], [6, null]]];
+            c.onHeatmapModeChange('ul_rate');
+          }, emptyObject);
+          await settle(page);
+          await noData.waitFor({state:'visible', timeout:4500});
+          assert.equal(await page.evaluate(()=>window.__editScene.heatmapPresentation.hoverZ),null);
+          assert.equal(await page.evaluate(()=>window.__editScene.heatmapPlane.isEnabled()),false);
+          await page.evaluate(()=>window.__editScene.onHeatmapModeChange('sinr'));
+          await settle(page);
+        }
+        await page.evaluate(()=>{
+          const c=window.__editScene;
+          c.onHeatmapModeChange('ul_rate');
+          c.onSliceHeightChange(1.05);
+        });
+        await settle(page);
+        await noData.waitFor({state:'hidden',timeout:4500});
+        assert.equal(await page.evaluate(()=>window.__editScene.heatmapPresentation.hoverZ[0][0]),0);
+        assert.equal(await page.evaluate(()=>window.__editScene.heatmapPlane.isEnabled()),true);
+        await page.evaluate(()=>{
+          const c=window.__editScene;
+          c.onSliceHeightChange(3);
+          c.onHeatmapModeChange('sinr');
+        });
+        await settle(page);
         // Missing data must clear the old hover and image.
         await page.evaluate(()=>{
           const c=window.__editScene;

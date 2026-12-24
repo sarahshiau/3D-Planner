@@ -95,6 +95,8 @@ export class NewProjectComponent implements OnInit {
   ngOnInit(): void {
     this.ensureAllowedNetworkType();
     this.setHistory(this.route.snapshot.data['history']);
+    const interrupted = this.draft.takeInterruptedTask(this.auth.getUserId());
+    if (interrupted) this.onEditHistoryTask(interrupted);
   }
 
   trackByNetworkOption(_index: number, option: NetworkOption): string {

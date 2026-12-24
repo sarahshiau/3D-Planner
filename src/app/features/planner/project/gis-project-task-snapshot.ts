@@ -7,7 +7,7 @@ import type { FieldDomainState } from '../../../models/field-domain.model';
 import type { FieldDomainStoreService } from '../../../services/field-domain-store.service';
 import type { GisTaskWorkflow } from '../../../services/gis-task-workflow.service';
 import type { ResourceCatalogService } from '../../../services/resource-catalog.service';
-import type { StoreTaskAction } from '../../../models/store-task-v2.model';
+import type { ProjectSaveAction } from '../../../services/gis-task-workflow.service';
 import type {
   BaseTaskPayload,
   BaseTaskPayloadBuilderInput,
@@ -181,7 +181,7 @@ export class GisProjectTasks {
     return { payload, editorState: this.editorState(name) };
   }
 
-  async save(action: StoreTaskAction, name: string, signal?: AbortSignal, draft?: GisStoreDraft) {
+  async save(action: ProjectSaveAction, name: string, signal?: AbortSignal, draft?: GisStoreDraft) {
     let preparedState: string | null = null;
     const saved = await this.source.workflow.save(
       action,

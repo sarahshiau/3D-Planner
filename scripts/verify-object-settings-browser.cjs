@@ -189,7 +189,7 @@ async function verifyViewport(browser, origin, viewport) {
     const section = page.locator('app-edit-field-panel .field-accordion-item').filter({ hasText: '場域內行動終端分佈資訊' });
     await section.locator('.field-accordion-header').click();
     for (const [current, next, action] of [['3', '11', '取消'], ['3', '22', '確定'], ['22', '22', '取消']]) {
-      await section.getByRole('button', { name: 'settings', exact: true }).click();
+      await section.getByRole('button', { name: '設定', exact: true }).click();
       const gain = ue.getByLabel('接收增益');
       assert.equal(await gain.inputValue(), current);
       const box = await ue.boundingBox();

@@ -26,6 +26,8 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
   private ro: ResizeObserver | null = null;
   private resizeHandler: (() => void) | null = null;
 
+  get patternTitle(): string { return '3D 天線場型圖'; }
+  frequencyMHz: number | undefined;
   errorMessage: string | null = null;
 
   constructor(
@@ -103,8 +105,10 @@ export class AntennaPatternModalComponent implements AfterViewInit, OnDestroy {
         try {
                     const resp = await firstValueFrom(this.antennaService.getAntennaRawData(Number(antennaId)));
                     sheet = this.buildPatternSheetFromApi(resp);
+          this.frequencyMHz = sheet.meta.frequencyMHz;
         } catch (apiErr) {
           console.warn('[AntennaPatternModal][WP-A2] API rawData failed, fallback to template', apiErr);
+          this.errorMessage = '無法讀取此天線的場型，目前顯示範本資料。';
           sheet = await this.xlsxService.loadDefaultTemplate();
         }
 

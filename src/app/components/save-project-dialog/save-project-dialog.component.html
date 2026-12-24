@@ -17,6 +17,13 @@
       maxlength="120"
       [placeholder]="'請輸入專案名稱' | translate"
     />
+    <ng-container *ngIf="isNameChanged && canSave">
+      <label *ngIf="data.canRename">
+        <input type="checkbox" [(ngModel)]="saveCopy" />
+        {{ '另存新檔，保留原專案' | translate }}
+      </label>
+      <div *ngIf="!data.canRename">{{ '將以新名稱另存專案。' | translate }}</div>
+    </ng-container>
     <div class="name-error" *ngIf="isDuplicateName">{{ '專案名稱重複' | translate }}</div>
   </div>
 

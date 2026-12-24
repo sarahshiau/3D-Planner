@@ -1,3 +1,4 @@
+import { resourceDeleteError } from '../../../utils/resource-delete-error';
 import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { MaterialService } from 'src/app/services/material.service';
@@ -220,7 +221,7 @@ export class MaterialManageModalComponent implements OnInit {
         await this.refresh();
       } catch (error) {
         console.error('[MaterialManageModal] delete failed');
-        this.showError('刪除失敗，請稍後再試');
+        this.showError(resourceDeleteError(error, '刪除失敗，請稍後再試'));
       } finally {
         this.saving = false;
       }

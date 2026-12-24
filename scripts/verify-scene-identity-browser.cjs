@@ -1667,7 +1667,7 @@ async function run() {
  await page.addInitScript(()=>localStorage.setItem('son_auth_state',JSON.stringify({userId:'gis-test',sessionId:'fixture',license:{enable_add_delete:1,enable_cellular:1,enable_wifi:1,enable_multi:1,enable_ris:1}})));
  await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url()),p=url.pathname,method=req.method();
-   if(url.origin===origin&&!p.startsWith('/api/'))return route.continue();
+   if(url.origin===origin&&!p.startsWith('/api/') && !p.startsWith('/tile/'))return route.continue();
    const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'*'};
    if(method==='OPTIONS')return route.fulfill({status:204,headers});
    if (p.startsWith('/tile/')) return route.fulfill({ status: 200, headers, contentType: 'image/png', body: png });

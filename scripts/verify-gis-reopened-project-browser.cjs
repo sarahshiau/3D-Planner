@@ -377,7 +377,14 @@ async function reopenAndSaveRegions(browser, origin, input, { capturePath, compu
         await page.locator('app-right-sidebar .rs-icon-btn.active').click();
       }
       const submitted = page.waitForRequest(r => r.url().endsWith(endpoint) && r.method() === 'POST', { timeout: 10000 });
-      const [request] = await Promise.all([submitted, page.getByRole('button', { name: button, exact: true }).click()])
+      const start = async () => {
+        await page.getByRole('button', { name: button, exact: true }).click();
+        if (endpoint === '/api/calculate') {
+          await page.locator('.planner-modal-card.type-question').filter({hasText: '不會新增設備'})
+            .getByRole('button', {name:'確定',exact:true}).click();
+        }
+      };
+      const [request] = await Promise.all([submitted, start()])
         .catch(async error => {
           const messages = await page.locator('.loading-error, .planner-modal-card, [role="alert"]').allInnerTexts();
           throw new Error(`${endpoint} missing after ${button}: ${messages.join(' ')}`, { cause: error });
@@ -469,8 +476,10 @@ async function verifyCompatibility(browser, origin, historical) {
   await row.getByRole('spinbutton').fill('15');
   await settingsButton.click();
   const stats = { slice: [{ id: slice.id, type: 'uRLLC' }] };
+  const existingOnly = page.locator('.planner-modal-card.type-question').filter({hasText:'不會新增設備'});
   settings.output = { pathLoss: { '5G': { slicePerformanceAnalysis: stats } } };
   await start.click();
+  await existingOnly.getByRole('button',{name:'確定',exact:true}).click();
   await page.waitForFunction(() => !window.__editScene.isEditMode() && !window.__editScene.computeLoading);
   const run = requests.findLast(r => r.endpoint === '/api/calculate').body;
   const expected = { ...slice, useState: true, bandwidth: 15 };
