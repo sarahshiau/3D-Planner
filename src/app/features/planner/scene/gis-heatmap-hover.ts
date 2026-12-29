@@ -2,7 +2,11 @@ import { sourceText, type UiText } from '../../../utils/ui-text';
 import { Matrix, type AbstractMesh, type Scene, type TransformNode } from '@babylonjs/core';
 import type { FieldDomainState, SuggestedInstallPick } from '../../../models/field-domain.model';
 import { isAccessPointRow, readProjectStations } from '../../../models/existing-bs-defaults.helper';
-import type { DistributionMode, ResultHeatmapData } from '../result/result-heatmap-data';
+import {
+  coverageThresholdLabel,
+  type DistributionMode,
+  type ResultHeatmapData,
+} from '../result/result-heatmap-data';
 import {
   risDisplayAngles,
   findFieldStationInResult,
@@ -15,7 +19,11 @@ import {
   type SceneCoord3D,
 } from '../../../utils/field-coordinate.util';
 import type { GpsAnchor } from '../../../utils/gps-coordinate.util';
-import { getProtocolHeatmapUe, type ResultProtocolKey } from '../../../utils/result-payload.util';
+import {
+  getProtocolHeatmapUe,
+  type ComputeEngineMode,
+  type ResultProtocolKey,
+} from '../../../utils/result-payload.util';
 import { sampleHeatmapValueAtUv, sampleHeatmapValueAtWorld } from './gis-heatmap-cursor';
 import type { GisHeatmapPresentation } from './gis-heatmap-presentation';
 
@@ -32,6 +40,7 @@ type HeatmapTooltipPatch = {
   value?: number;
   unit?: string;
   valueLabel?: string;
+  coverageStatus?: string;
   connectionTarget?: string;
   objectName?: string;
   txPower?: number | null;
@@ -60,6 +69,7 @@ export function initialHeatmapTooltip(): HeatmapTooltipState {
     value: 0,
     unit: 'dB',
     valueLabel: '訊號強度',
+    coverageStatus: '',
     connectionTarget: '',
     objectName: '',
     txPower: null,
@@ -79,7 +89,7 @@ interface TransmitPowerInput {
   params?: { txPower?: unknown };
 }
 interface HeatmapHoverState {
-  engine: string;
+  engine: ComputeEngineMode;
   active: boolean;
   mode: DistributionMode;
   protocol: ResultProtocolKey;
@@ -615,7 +625,9 @@ export class GisHeatmapHover {
           this.hide();
           return;
         }
-        if (objectHit) {
+        // Ray coverage describes the slice under the pointer. UE associations belong to path loss.
+        const rayCoverage = state.engine === 'rayTracing' && state.mode === 'coverage';
+        if (objectHit && !(rayCoverage && objectHit.kind === 'ue')) {
           this.buildObjectHeatmapTooltip(state, objectHit, screen);
           return;
         }
@@ -631,8 +643,7 @@ export class GisHeatmapHover {
           return;
         }
 
-        const sampleMethod: 'bilinear' | 'nearest' =
-          state.mode === 'coverage' && this.presentation.coverageUsesBsId ? 'nearest' : 'bilinear';
+        const sampleMethod = state.mode === 'coverage' ? 'nearest' : 'bilinear';
         const sample = planeUv
           ? sampleHeatmapValueAtUv(meta, zmat, planeUv.u, planeUv.v, sampleMethod)
           : sampleHeatmapValueAtWorld(meta, zmat, world.x, world.z, sampleMethod);
@@ -644,7 +655,7 @@ export class GisHeatmapHover {
         const { value } = sample;
 
         let valueLabel = this.getTooltipValueLabelByMode(state, state.mode);
-
+        let coverageStatus = '';
         let connectionTarget = '';
         if (state.mode === 'coverage' && this.presentation.coverageUsesBsId) {
           const bsId = Math.round(value);
@@ -654,13 +665,10 @@ export class GisHeatmapHover {
               ? this.localize(state.protocol === 'Wi-Fi' ? 'AP {{id}}' : '基站 {{id}}', { id: bsId })
               : this.localize('未連線');
         } else if (state.mode === 'coverage') {
-          const th = state.coverageThreshold;
-          connectionTarget =
-            value >= 1
-              ? this.localize('已覆蓋 ({{value}})', { value: th })
-              : value <= 0
-                ? this.localize('未覆蓋 ({{value}})', { value: th })
-                : '';
+          const threshold = coverageThresholdLabel(state.coverageThreshold, state.engine, state.protocol);
+          coverageStatus = this.localize(value === 1 ? '已覆蓋 ({{value}})' : '未覆蓋 ({{value}})', {
+            value: threshold,
+          });
         }
 
         this.publish({
@@ -673,6 +681,7 @@ export class GisHeatmapHover {
           value,
           unit: this.presentation.hoverUnit,
           valueLabel,
+          coverageStatus,
           connectionTarget,
           objectName: '',
           txPower: null,
@@ -686,6 +695,7 @@ export class GisHeatmapHover {
 
   private getTooltipValueLabelByMode(state: HeatmapHoverState, mode: string): string {
     if (mode === 'sinr') {
+      if (state.engine === 'rayTracing') return '訊號品質(SINR)';
       return state.protocol === 'Wi-Fi' ? '訊號品質(SNR)' : '訊號品質(SINR)';
     }
     if (mode === 'coverage') return '覆蓋狀態';

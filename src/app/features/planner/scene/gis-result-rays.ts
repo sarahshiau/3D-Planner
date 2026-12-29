@@ -403,6 +403,7 @@ export class GisResultRays {
       return Array.isArray(pts) && pts.length >= 2 ? [pts] : [];
     });
     const segments = Array.isArray(pathObj['segments']) ? pathObj['segments'] : [];
+    if (paths === 0 || (pathObj['pathCount'] === 0 && !items.length && !segments.length)) return;
     const fromSegments = segments.flatMap((raw) => {
       if (!raw || typeof raw !== 'object') return [];
       const seg = raw as Record<string, unknown>;

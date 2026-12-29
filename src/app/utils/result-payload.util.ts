@@ -158,7 +158,7 @@ export function getRayTracingHeatmapBlock(completeRes: unknown): Record<string, 
   return rt && typeof rt === 'object' ? (rt as Record<string, unknown>) : null;
 }
 
-/** `output.rayTracing` from completeCalcResult / historyDetail (5G-only; may be null). */
+/** `output.rayTracing` from completeCalcResult / historyDetail (may be null). */
 export function getRayTracingOutput(completeRes: unknown): Record<string, unknown> | null {
   if (!completeRes || typeof completeRes !== 'object') return null;
   const src = completeRes as Record<string, unknown>;
@@ -173,6 +173,9 @@ export function getRayTracingOutput(completeRes: unknown): Record<string, unknow
 export function isRayTracingOutputAvailable(completeRes: unknown): boolean {
   const rt = getRayTracingOutput(completeRes);
   if (!rt) return false;
+  // A successful run can produce a radio map without any TX–RX paths or channel samples.
+  const code = rt['errorCode'] ?? rt['statusCode'];
+  if (code != null) return String(code) === '200';
   const paths = rt['paths'];
   if (paths && typeof paths === 'object') {
     const items = (paths as Record<string, unknown>)['items'];
@@ -180,7 +183,7 @@ export function isRayTracingOutputAvailable(completeRes: unknown): boolean {
     if (Array.isArray(items) && items.length > 0) return true;
     if (Array.isArray(segments) && segments.length > 0) return true;
   }
-  return rt['statusCode'] === '200' || rt['channel'] != null;
+  return rt['channel'] != null || rayTracingRadioMapValuesLength(completeRes) > 0;
 }
 
 /** Map distribution mode → rayTracing radioMap metric key. */
@@ -321,10 +324,8 @@ export function resolveRayTracingSliceIndex(
       : null;
   const zLevels = parseBackendZValueLevels(zRaw);
   const target = Number(sliceHeight);
-  const valuesLen = rayTracingRadioMapValuesLength(completeRes);
-
   if (!Number.isFinite(target) || zLevels.length === 0) {
-        return 0;
+    return 0;
   }
 
   let idx = zLevels.findIndex((v) => Number(v) === target);
@@ -339,16 +340,7 @@ export function resolveRayTracingSliceIndex(
     idx = 0;
   }
 
-  if (valuesLen > 0 && idx >= valuesLen) {
-    console.warn('[HEATMAP][RT_SLICE_INDEX] zIndex clamped to values.length - 1', {
-      zIndex: idx,
-      valuesLen,
-      sliceHeight: target,
-    });
-    idx = valuesLen - 1;
-  }
-
-  
+  // RSS and SINR can have different numbers of slices. Each section checks its own index.
   return idx;
 }
 
@@ -446,8 +438,7 @@ export function convertRayTracingRadioMapSectionToLegacyRaw(
   const values = sec['values'];
   if (!Array.isArray(values) || values.length === 0) return null;
 
-  const sliceIdx = Math.max(0, Math.min(sliceIndex, values.length - 1));
-  const slice = values[sliceIdx];
+  const slice = values[sliceIndex];
   if (!Array.isArray(slice) || slice.length === 0) return null;
 
   const raw = convertRayTracingSliceToLegacyRaw(slice, sec['shape']);
@@ -480,7 +471,12 @@ export function resolveRayTracingHeatmapLegacyRaw(
   const metric = rayTracingMetricForDistributionMode(mode);
   const section = radioMap[metric];
   const frame = convertRayTracingRadioMapSectionToLegacyRaw(section, sliceIndex);
-  if (!frame || metric !== 'rss' || frame.unit.trim().toLowerCase() !== 'dbw') return frame;
+  if (!frame || metric !== 'rss') return frame;
+  // The legacy Sionna exporter labels 10*log10(power in watts) as RSS / dB (F98).
+  // Only match its explicit wire labels, never the display unit fallback or SINR.
+  const unit = String((section as Record<string, unknown>).unit ?? '').trim().toLowerCase();
+  const legacyRss = unit === 'db' && frame.title.trim().toUpperCase() === 'RSS';
+  if (unit !== 'dbw' && !legacyRss) return frame;
   // Only the newly materialized slice is changed. The stored response stays in its original unit.
   for (const column of frame.raw) {
     for (let i = 0; i < column.length; i++) {

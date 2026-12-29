@@ -123,6 +123,7 @@ async function browserFixture(browser, origin) {
         const [, , , taskId, sessionId] = endpoint.split('/');
         const input = requests.findLast(item => ['/api/simulation', '/api/calculate'].includes(item.endpoint))?.body;
         const data = makeResult(settings.protocol, input, taskId);
+        if (settings.rayOutput) data.complete.output.rayTracing = settings.rayOutput;
         settings.savedResult = data.complete;
         settings.heatmap = data.heatmap;
         json = data.complete;
@@ -133,6 +134,7 @@ async function browserFixture(browser, origin) {
     }
     if (endpoint.startsWith('/api/getHeatmap/')) {
       json = makeResult(settings.protocol, {}, settings.jobId).heatmap;
+      if (settings.radioMap) json.rayTracing.radioMap = settings.radioMap;
       if (settings.omitUplink) delete json.pathLoss['5G'].ulThroughputMap;
     }
     try {
@@ -224,6 +226,28 @@ async function settle(page) {
     await c.resultScene.whenIdle();
     await new Promise(resolve => requestAnimationFrame(resolve));
   });
+}
+
+async function sampleCursor(page, x = 0, y = 0) {
+  return page.evaluate(({ x, y }) => {
+    const c = window.__editScene;
+    const scene = c.scene;
+    const pick = scene.pick;
+    const plane = scene.getMeshByName('plotly_heatmap_plane');
+    const point = c.heatmapPresentation.hoverMeta.min;
+    scene.pick = (_x, _y, predicate) => predicate?.(plane) ? {
+      hit: true, pickedMesh: plane, pickedPoint: point, getTextureCoordinates: () => ({ x, y }),
+    } : null;
+    try {
+      scene.onPointerObservable.notifyObservers({ type: 4, event: { clientX: 32, clientY: 40 } }, 4);
+      const { visible, value, unit, coverageStatus } = c.heatmapTooltip();
+      const coordinates = coverageStatus ? { coordinates: c.heatmapTooltipCoordinates()?.value } : {};
+      scene.getEngine().getRenderingCanvas().dispatchEvent(new MouseEvent('mouseleave'));
+      return { visible, value, unit, coverageStatus, ...coordinates, hiddenOnLeave: !c.heatmapTooltip().visible };
+    } finally {
+      scene.pick = pick;
+    }
+  }, { x, y });
 }
 
 async function verifySidebar(page, protocol, planning) {
@@ -475,25 +499,8 @@ async function runCases(browser, origin) {
         const host = c.plotlyColorbarHostRef?.nativeElement;
         return host?.style.display === 'block' && host.textContent.includes(c.heatmapPresentation.colorbar.title);
       });
-      const cursor = await page.evaluate(() => {
-        const c = window.__editScene;
-        const scene = c.scene;
-        const pick = scene.pick;
-        const plane = scene.getMeshByName('plotly_heatmap_plane');
-        const point = c.heatmapPresentation.hoverMeta.min;
-        scene.pick = (_x, _y, predicate) => predicate?.(plane) ? {
-          hit: true, pickedMesh: plane, pickedPoint: point, getTextureCoordinates: () => ({ x: 0, y: 0 }),
-        } : null;
-        try {
-          scene.onPointerObservable.notifyObservers({ type: 4, event: { clientX: 32, clientY: 40 } }, 4);
-          const state = c.heatmapTooltip();
-          scene.getEngine().getRenderingCanvas().dispatchEvent(new MouseEvent('mouseleave'));
-          return { visible: state.visible, value: state.value, unit: state.unit, hiddenOnLeave: !c.heatmapTooltip().visible };
-        } finally {
-          scene.pick = pick;
-        }
-      });
-      assert.deepEqual(cursor, { visible: true, value: finalProtocol === 'Wi-Fi' ? 120 : 105, unit: 'Mbps', hiddenOnLeave: true });
+      const cursor = await sampleCursor(page);
+      assert.deepEqual(cursor, { visible: true, value: finalProtocol === 'Wi-Fi' ? 120 : 105, unit: 'Mbps', coverageStatus: '', hiddenOnLeave: true });
       assert.equal(await page.evaluate(() => {
         const c=window.__editScene;
         const cached=c.heatmapPresentation.get(c.resultScene.cacheKey('dl_rate'));
@@ -990,6 +997,32 @@ async function verifyPlanningGoalResults(browser, origin) {
   } finally { await page.close(); }
 }
 
+async function verifyRayReport(page) {
+  await page.evaluate(() => {
+    const report = window.__editScene.reportExport.pdf;
+    const generate = report.generatePdf.bind(report);
+    report.generatePdf = async (doc, ...args) => {
+      const ray = doc.chapters.find(chapter => chapter.title.includes('射線追蹤運算結果'));
+      window.rayReport = Object.fromEntries(ray.sections.map(section => [
+        section.title, section.blocks.map(block => block.item?.caption || block.text),
+      ]));
+      return generate(doc, ...args);
+    };
+  });
+  const downloadWait = page.waitForEvent('download', { timeout: 150000 });
+  await page.locator('app-right-sidebar button[title="下載 PDF 報告"]').click();
+  const download = await downloadWait;
+  assert.equal(fs.readFileSync(await download.path()).subarray(0, 5).toString(), '%PDF-');
+  const chapter = await page.evaluate(() => window.rayReport);
+  assert.deepEqual(chapter['射線路徑'], ['尚無射線路徑資料']);
+  assert.deepEqual(chapter['通道響應'], ['尚無通道響應資料']);
+  assert.deepEqual(chapter['訊號覆蓋分布圖'], [1.05, 3].flatMap(height =>
+    ['RSS ≥ -120 dBm', 'RSS ≥ -90 dBm', 'SINR ≥ 15 dB'].map(label =>
+      `訊號覆蓋分布圖　切面高度 ${height} m　覆蓋門檻 ${label}`)));
+  await page.waitForFunction(() => !window.__editScene.reportGenerating);
+  console.log('Ray PDF contains all six coverage maps and no fabricated paths or channel charts');
+}
+
 async function verifyBannerControls(browser, origin) {
   const unused = [];
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
@@ -997,6 +1030,17 @@ async function verifyBannerControls(browser, origin) {
     try {
       await page.setViewportSize(viewport);
       settings.protocol = '5G+WiFi';
+      const empty = { points: 0, x: [], y: [] };
+      settings.rayOutput = {
+        errorCode: '200',
+        paths: { pathCount: 0, items: [], segmentCount: 0, segments: [] },
+        channel: viewport.width === 1280 ? { cir: empty, cfr: empty } : null,
+      };
+      settings.radioMap = {
+        sinr: { unit: 'dB', values: [[[45, null], [0, 15]], [[55, null], [14, 15]]] },
+        rss: { unit: 'dBW', values: [[[-151, null], [-120, -150]], [[-149, null], [-151, -120]]] },
+      };
+      if (viewport.width === 390) settings.radioMap.rss.values.pop();
       await openEditor(page, origin, settings.protocol);
       await page.evaluate(async () => {
         const c = window.__editScene;
@@ -1018,11 +1062,70 @@ async function verifyBannerControls(browser, origin) {
       await bar.getByRole('button', { name: '射線追蹤運算' }).click();
       await settle(page);
       assert.equal(await z(), 45);
+      const sidebar = page.locator('app-right-sidebar');
+      await sidebar.getByTitle('射線分析', { exact: true }).click();
+      await sidebar.getByText('尚無射線路徑資料').waitFor();
+      assert.equal(await sidebar.locator('.ray-chart-placeholder').count(), 2);
+      assert.equal(await sidebar.locator('.ray-chart-host, .ray-analysis-table').count(), 0);
+      assert.equal(await page.evaluate(() => window.__editScene.resultRays.meshes.length), 0);
+      await sidebar.locator('.rs-panel-close').click();
+      assert.deepEqual(await mode.locator('option').evaluateAll(items => items.map(item => item.value)), ['sinr', 'coverage', 'rsrp']);
+      await mode.selectOption('rsrp');
+      await settle(page);
+      assert.equal(await page.evaluate(() => window.__editScene.heatmapPresentation.colorbar?.title), 'RSS (dBm)');
+      await mode.selectOption('coverage');
+      await settle(page);
+      const grid = () => page.evaluate(() => window.__editScene.heatmapPresentation.hoverZ);
+      await page.locator('.coverage-legend').waitFor();
+      assert.equal(await bar.getByRole('radio', { name: 'RSS ≥ -120 dBm', exact: true }).isChecked(), true);
+      assert.deepEqual(await grid(), [[0, 1], [null, 1]]);
+      await bar.getByRole('radio', { name: 'RSS ≥ -90 dBm', exact: true }).check();
+      await settle(page);
+      assert.deepEqual(await grid(), [[0, 1], [null, 0]]);
+      const uncovered = await sampleCursor(page, 0.49, 0.25);
+      assert.equal(uncovered.coverageStatus, '未覆蓋 (RSS ≥ -90 dBm)');
+      assert.match(uncovered.coordinates, /1\.05 公尺/);
+      assert.equal((await sampleCursor(page, 0.51, 0.25)).coverageStatus, '已覆蓋 (RSS ≥ -90 dBm)');
+      assert.equal((await sampleCursor(page, 0.25, 0.75)).visible, false);
+      if (viewport.width === 390) {
+        const rail = await sidebar.locator('.rs--result-rail').boundingBox();
+        const boxes = await bar.locator('.radio-item').evaluateAll(labels => labels.map(label => {
+          const { left, right } = label.getBoundingClientRect();
+          return { left, right };
+        }));
+        assert.ok(boxes.every(box => box.left >= 0 && box.right <= rail.x), 'all thresholds fit before the result sidebar');
+      }
+      if (viewport.width === 1280 && !process.argv.includes('--banner-controls')) await verifyRayReport(page);
+      assert.equal(await page.evaluate(() => window.hasColoredPng(
+        window.__editScene.heatmapPresentation.material.emissiveTexture.url,
+      )), true);
+      await bar.getByRole('radio', { name: 'SINR ≥ 15 dB' }).check();
+      await settle(page);
+      assert.deepEqual(await grid(), [[1, 0], [null, 1]]);
+      await mode.selectOption('sinr');
+      await settle(page);
+      assert.equal(await page.locator('.coverage-legend').count(), 0);
       await bar.locator('.slice-height-select').selectOption({ label: '3' });
       await settle(page);
       assert.equal(await z(), 55);
-      await bar.getByRole('button', { name: '衰減模型運算' }).click();
       await mode.selectOption('coverage');
+      await bar.getByRole('radio', { name: 'RSS ≥ -90 dBm', exact: true }).check();
+      await settle(page);
+      if (viewport.width === 390) {
+        const missing = page.getByText('這一層沒有熱圖資料', { exact: true });
+        await missing.waitFor();
+        const controls = await bar.locator('.dist-toolbar').boundingBox();
+        assert.ok((await missing.boundingBox()).y > controls.y + controls.height, 'no-data message must clear the threshold choices');
+        assert.equal(await grid(), null);
+        assert.equal(await page.locator('.coverage-legend').count(), 0);
+      } else {
+        assert.deepEqual(await grid(), [[0, 0], [null, 1]]);
+      }
+      await bar.getByRole('button', { name: '衰減模型運算' }).click();
+      await settle(page);
+      assert.equal(await page.locator('.empty-heatmap').count(), 0);
+      assert.equal(await mode.inputValue(), 'coverage');
+      assert.equal(await bar.getByRole('radio', { name: 'RSRP ≥ -90 dBm' }).isChecked(), true);
       await bar.getByRole('radio', { name: 'SINR ≥ 15 dB' }).check();
       assert.equal(await page.evaluate(() => window.__editScene.resultView.threshold), 'sinr_15');
       await settle(page);

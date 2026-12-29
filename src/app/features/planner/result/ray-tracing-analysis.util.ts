@@ -15,7 +15,7 @@ export type RayChannelChartVm = {
   title: string;
   xLabel: string;
   yLabel: string;
-  x: (string | number)[];
+  x: number[];
   y: number[];
 };
 
@@ -301,17 +301,20 @@ export function buildRayChannelChartVm(
   const xRaw = src['x'];
   const yRaw = src['y'];
 
-  if (Array.isArray(xRaw) && Array.isArray(yRaw) && xRaw.length > 0 && xRaw.length === yRaw.length) {
-    return {
-      title,
-      xLabel,
-      yLabel,
-      x: xRaw.map((v) => (typeof v === 'number' ? v : String(v))),
-      y: yRaw.map((v) => Number(v)).filter((_, i) => i < xRaw.length),
-    };
+  if (!Array.isArray(xRaw) || !Array.isArray(yRaw) || xRaw.length !== yRaw.length) return null;
+  // Keep samples paired. Number(null) and Number('') would invent a zero reading.
+  const numeric = (value: unknown) =>
+    typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+  const x: number[] = [];
+  const y: number[] = [];
+  for (let i = 0; i < xRaw.length; i++) {
+    const xi = numeric(xRaw[i]);
+    const yi = numeric(yRaw[i]);
+    if (!Number.isFinite(xi) || !Number.isFinite(yi)) continue;
+    x.push(xi);
+    y.push(yi);
   }
-
-  return null;
+  return x.length ? { title, xLabel, yLabel, x, y } : null;
 }
 
 export type RayChartTheme = 'dark' | 'light';
@@ -365,7 +368,7 @@ function rayChartYAxisLabel(theme: RayChartTheme) {
 const RAY_CHART_LINE_COLOR = '#4da3ff';
 
 function rayChartPoints(vm: RayChannelChartVm): [number, number][] {
-  return vm.x.map((xv, i) => [Number(xv), vm.y[i]]);
+  return vm.x.map((xv, i) => [xv, vm.y[i]]);
 }
 
 function rayChartTooltip4(value: [number, number], xLabel: string, yLabel: string): string {
@@ -377,8 +380,9 @@ function buildEvenIntegerTicks(
   last: number,
   tickCount = 6,
 ): { min: number; max: number; interval: number } {
-  const min = Math.round(first);
-  const max = Math.round(last);
+  const min = Math.floor(Math.min(first, last));
+  const max = Math.ceil(Math.max(first, last));
+  if (min === max) return { min: min - 1, max: max + 1, interval: 1 };
   const interval = Math.max(1, Math.round((max - min) / Math.max(1, tickCount - 1)));
   return { min, max, interval };
 }
@@ -409,7 +413,7 @@ export function buildRayCirChartOption(
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const xMin = Math.floor(Math.min(...xs) / 100) * 100;
-  const xMax = Math.ceil(Math.max(...xs) / 100) * 100;
+  const xMax = Math.max(xMin + 100, Math.ceil(Math.max(...xs) / 100) * 100);
   const xInterval = buildAdaptiveTickInterval(xMin, xMax, 6);
   const yMin = Math.min(...ys);
   const yMax = Math.max(...ys);
@@ -555,7 +559,9 @@ export function buildRayCfrChartOption(
       {
         type: 'line',
         data: points,
-        showSymbol: false,
+        showSymbol: yMin === yMax && xs.every((x) => x === xs[0]),
+        symbol: 'circle',
+        itemStyle: { color: RAY_CHART_LINE_COLOR },
         lineStyle: { width: 2, color: RAY_CHART_LINE_COLOR },
       },
     ],

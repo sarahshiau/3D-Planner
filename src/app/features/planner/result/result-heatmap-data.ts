@@ -10,18 +10,51 @@ import {
   type ComputeEngineMode,
 } from '../../../utils/result-payload.util';
 export type DistributionMode = 'rsrp' | 'sinr' | 'ul_rate' | 'dl_rate' | 'coverage';
-type CoverageFilter = 'rsrp_minus_120' | 'rsrp_minus_90' | 'sinr_15';
+
+export function distributionModeForEngine(mode: string, engine: ComputeEngineMode): DistributionMode {
+  if (mode === 'coverage' || mode === 'sinr' || mode === 'rsrp') return mode;
+  if (engine === 'rayTracing') return 'sinr';
+  return mode === 'ul_rate' || mode === 'dl_rate' ? mode : 'rsrp';
+}
+
+// Keep the stored threshold IDs across engines. The power metric is RSS for ray tracing.
+export const COVERAGE_THRESHOLDS = [
+  { id: 'rsrp_minus_120', mode: 'rsrp', min: -120 },
+  { id: 'rsrp_minus_90', mode: 'rsrp', min: -90 },
+  { id: 'sinr_15', mode: 'sinr', min: 15 },
+] as const;
+
+export function coverageThreshold(id: string) {
+  return COVERAGE_THRESHOLDS.find((option) => option.id === id) ?? COVERAGE_THRESHOLDS[0];
+}
+
+export function signalMetricName(
+  mode: 'rsrp' | 'sinr',
+  engine: ComputeEngineMode,
+  protocol: ResultProtocolKey,
+) {
+  const wifi = protocol === 'Wi-Fi' && engine === 'pathLoss';
+  if (mode === 'sinr') return wifi ? 'SNR' : 'SINR';
+  return engine === 'rayTracing' ? 'RSS' : wifi ? 'RSSI' : 'RSRP';
+}
+
+export function coverageThresholdLabel(id: string, engine: ComputeEngineMode, protocol: ResultProtocolKey) {
+  const { mode, min } = coverageThreshold(id);
+  return `${signalMetricName(mode, engine, protocol)} ≥ ${min} ${DIST_MODE_META[mode].unit}`;
+}
+
 export const FIXED_RANGE_BY_MODE = {
   sinr: { min: 0, max: 28.9 },
   rsrp: { min: -140, max: -40 },
   ul_rate: { min: 0, max: 200 },
   dl_rate: { min: 0, max: 1000 },
 } as const;
-export const HM_COLORSCALE_COVERAGE_BINARY: any[] = [
-  [0.0, '#8c1d18'],
-  [1.0, '#34c759'],
-];
 export const HM_COVERAGE_UNCOVERED_COLOR = '#8c1d18';
+export const HM_COVERAGE_COVERED_COLOR = '#34c759';
+export const HM_COLORSCALE_COVERAGE_BINARY: Array<[number, string]> = [
+  [0, HM_COVERAGE_UNCOVERED_COLOR],
+  [1, HM_COVERAGE_COVERED_COLOR],
+];
 export const HM_COVERAGE_BS_PALETTE: readonly string[] = [
   '#34c759',
   '#0a84ff',
@@ -92,9 +125,7 @@ export class ResultHeatmapData {
   selectFrameData(result: unknown, mode: DistributionMode, options: HeatmapFrameOptions) {
     const rayTracing = this.computeEngineMode === 'rayTracing';
     if (mode === 'coverage') {
-      const matrix = rayTracing
-        ? this.buildRayTracingCoverageHeatmapMatrix(result, options.threshold)
-        : this.buildCoverageHeatmapMatrix(result, options.threshold);
+      const matrix = this.buildCoverageHeatmapMatrix(result, options.threshold);
       if (!matrix) return null;
       const coverageUsesBsId = 'coverageBsIds' in matrix && matrix.coverageBsIds === true;
       const bs = coverageUsesBsId ? this.collectCoverageBsIds(matrix.z) : null;
@@ -300,69 +331,20 @@ export class ResultHeatmapData {
       max,
     };
   }
-  buildRayTracingCoverageHeatmapMatrix(
-    result: any,
-    threshold: string,
-  ): {
-    z: (number | null)[][];
-    nx: number;
-    nz: number;
-    cellSize: number;
-    sliceY: number;
-    width: number;
-    height: number;
-    min: number;
-    max: number;
-  } | null {
-    const th: CoverageFilter =
-      threshold === 'rsrp_minus_90' || threshold === 'sinr_15' || threshold === 'rsrp_minus_120'
-        ? threshold
-        : 'rsrp_minus_120';
-    const metricMode = th === 'sinr_15' ? 'sinr' : 'rsrp';
-    const rtSliceIndex = resolveRayTracingSliceIndex(result, this.heatmapSliceHeight);
-    const section = resolveRayTracingHeatmapLegacyRaw(result, metricMode, rtSliceIndex);
-    if (!section?.raw?.length) {
-      console.warn('[HEATMAP][RAY_TRACING_COVERAGE] missing radioMap section', { threshold: th });
-      return null;
-    }
-    // Ray tracing data: backend always sends raw[fieldX][fieldY], bottom-left origin → skipOrient.
-    const metricExtracted = this.extractBackendHeatmapMatrix(section.raw, result, true);
-    if (!metricExtracted) return null;
-    const { z: zMetric, nx, nz } = metricExtracted;
-    const zOut: (number | null)[][] = [];
-    for (let j = 0; j < nz; j++) {
-      const row: (number | null)[] = [];
-      for (let i = 0; i < nx; i++) {
-        const v = zMetric[j]?.[i];
-        if (v == null || !Number.isFinite(Number(v))) {
-          row.push(null);
-          continue;
-        }
-        const vn = Number(v);
-        let covered: boolean;
-        if (th === 'sinr_15') {
-          covered = vn >= 15;
-        } else if (th === 'rsrp_minus_90') {
-          covered = vn >= -90;
-        } else {
-          covered = vn >= -120;
-        }
-        row.push(covered ? 1 : 0);
-      }
-      zOut.push(row);
-    }
-    return {
-      z: zOut,
-      nx,
-      nz,
-      cellSize: metricExtracted.cellSize,
-      sliceY: metricExtracted.sliceY,
-      width: metricExtracted.width,
-      height: metricExtracted.height,
-      min: 0,
-      max: 1,
-    };
+  private binaryCoverage(metric: ReturnType<ResultHeatmapData['extractBackendHeatmapMatrix']>, min: number) {
+    if (!metric) return null;
+    const z = metric.z.map((row) => row.map((v) => (v === null ? null : Number(v >= min))));
+    return { ...metric, z, min: 0, max: 1 };
   }
+
+  buildRayTracingCoverageHeatmapMatrix(result: unknown, threshold: string) {
+    const { mode, min } = coverageThreshold(threshold);
+    const slice = resolveRayTracingSliceIndex(result, this.heatmapSliceHeight);
+    const section = resolveRayTracingHeatmapLegacyRaw(result, mode, slice);
+    // Ray grids are already sliced and oriented. Never substitute a path loss coverageMap.
+    return this.binaryCoverage(this.extractBackendHeatmapMatrix(section?.raw, result, true), min);
+  }
+
   buildDiscreteCoverageBsColorscale(maxId: number, uniqueIds: number[]): Array<[number, string]> {
     const count = Math.max(1, Math.round(maxId) + 1);
     if (count <= 1) {
@@ -476,90 +458,21 @@ export class ResultHeatmapData {
     max: number;
     coverageBsIds?: boolean;
   } | null {
-    const fromCoverageMap = this.buildCoverageHeatmapFromCoverageMap(result);
-    if (fromCoverageMap) {
-      return fromCoverageMap;
+    if (this.computeEngineMode === 'rayTracing') {
+      return this.buildRayTracingCoverageHeatmapMatrix(result, threshold);
     }
-    const th: CoverageFilter =
-      threshold === 'rsrp_minus_90' || threshold === 'sinr_15' || threshold === 'rsrp_minus_120'
-        ? threshold
-        : 'rsrp_minus_120';
+    const fromCoverageMap = this.buildCoverageHeatmapFromCoverageMap(result);
+    if (fromCoverageMap) return fromCoverageMap;
+    const { mode, min } = coverageThreshold(threshold);
     const out = this.getActiveProtocolOutput(result);
     const isWifi = this.resultProtocol === 'Wi-Fi';
-    const qualityKey = isWifi ? 'snrMap' : 'sinrMap';
-    const strengthKey = isWifi ? 'rssiMap' : 'rsrpMap';
-    const qualityMap = out?.[qualityKey] ?? out?.sinrMap;
-    const strengthMap = out?.[strengthKey] ?? out?.rsrpMap;
-    const hasQualityMap = Array.isArray(qualityMap) && qualityMap.length > 0;
-    const hasStrengthMap = Array.isArray(strengthMap) && strengthMap.length > 0;
-    let metricExtracted: ReturnType<ResultHeatmapData['extractBackendHeatmapMatrix']> | null = null;
-    if (th === 'sinr_15') {
-      if (!hasQualityMap) {
-        if (this.DEBUG_HEATMAP) {
-          console.warn('[HEATMAP][COVERAGE_BUILD] sinr_15 requires quality map', { qualityKey });
-        }
-        return null;
-      }
-      metricExtracted = this.extractBackendHeatmapMatrix(qualityMap, result);
-    } else {
-      if (!hasStrengthMap) {
-        if (this.DEBUG_HEATMAP) {
-          console.warn('[HEATMAP][COVERAGE_BUILD] strength thresholds require strength map', {
-            strengthKey,
-          });
-        }
-        return null;
-      }
-      metricExtracted = this.extractBackendHeatmapMatrix(strengthMap, result);
-    }
-    if (!metricExtracted) {
-      return null;
-    }
-    const { z: zMetric, nx, nz } = metricExtracted;
-    const zOut: (number | null)[][] = [];
-    let coveredCount = 0;
-    let uncoveredCount = 0;
-    let nullCount = 0;
-    for (let j = 0; j < nz; j++) {
-      const row: (number | null)[] = [];
-      for (let i = 0; i < nx; i++) {
-        const v = zMetric[j]?.[i];
-        if (v == null || !Number.isFinite(Number(v))) {
-          row.push(null);
-          nullCount++;
-          continue;
-        }
-        const vn = Number(v);
-        let covered: boolean;
-        if (th === 'sinr_15') {
-          covered = vn >= 15;
-        } else if (th === 'rsrp_minus_90') {
-          covered = vn >= -90;
-        } else {
-          covered = vn >= -120;
-        }
-        if (covered) {
-          row.push(1);
-          coveredCount++;
-        } else {
-          row.push(0);
-          uncoveredCount++;
-        }
-      }
-      zOut.push(row);
-    }
-    return {
-      z: zOut,
-      nx,
-      nz,
-      cellSize: metricExtracted.cellSize,
-      sliceY: metricExtracted.sliceY,
-      width: metricExtracted.width,
-      height: metricExtracted.height,
-      min: 0,
-      max: 1,
-    };
+    const raw =
+      mode === 'sinr'
+        ? (out?.[isWifi ? 'snrMap' : 'sinrMap'] ?? out?.sinrMap)
+        : (out?.[isWifi ? 'rssiMap' : 'rsrpMap'] ?? out?.rsrpMap);
+    return this.binaryCoverage(this.extractBackendHeatmapMatrix(raw, result), min);
   }
+
   downsampleHeatmapMatrixForDisplay(
     matrix: (number | null)[][],
     maxCells: number,

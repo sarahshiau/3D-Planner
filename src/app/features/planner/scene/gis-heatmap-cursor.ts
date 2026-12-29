@@ -42,7 +42,7 @@ export function heatmapMeshUvToMatrixFrac(
   return { colFrac: meshU, rowFrac };
 }
 
-/** Sample the same z matrix sent to Plotly at mesh UV. Coverage BS ids use nearest cell. */
+/** Sample the same z matrix sent to Plotly at mesh UV. Coverage uses discrete cells. */
 export function sampleHeatmapValueAtUv(
   meta: HeatmapHoverExtent,
   zmat: (number | null)[][],
@@ -60,8 +60,9 @@ export function sampleHeatmapValueAtUv(
   const rowCont = rowFrac * rowMax;
 
   if (method === 'nearest') {
-    const i = Math.max(0, Math.min(colMax, Math.round(colCont)));
-    const j = Math.max(0, Math.min(rowMax, Math.round(rowCont)));
+    // An unsmoothed Plotly cell spans 1/count of the texture, including the edge cells.
+    const i = Math.max(0, Math.min(colMax, Math.floor(colFrac * colCount)));
+    const j = Math.max(0, Math.min(rowMax, Math.floor(rowFrac * rowCount)));
     const v = zmat[j]?.[i];
     if (typeof v !== 'number' || Number.isNaN(v)) return null;
     return { i, j, value: v, linearIndex: j * colCount + i };

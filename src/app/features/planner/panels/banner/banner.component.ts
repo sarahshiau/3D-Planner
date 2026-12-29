@@ -17,6 +17,11 @@ import { ProjectDraftService } from 'src/app/services/project-draft.service';
 import { AlertService } from 'src/app/services/alert.service';
 import type { DynamicRange, ViewFilters } from 'src/app/features/planner/editing/editor-events';
 import type { ComputeEngineMode } from 'src/app/utils/result-payload.util';
+import {
+  COVERAGE_THRESHOLDS,
+  coverageThresholdLabel,
+  distributionModeForEngine,
+} from '../../result/result-heatmap-data';
 
 @Component({
   selector: 'app-banner',
@@ -78,7 +83,12 @@ export class BannerComponent implements OnInit, OnChanges {
     showSuggestedRisInstalls: true,
   };
 
-  coverageThreshold = 'rsrp_minus_120';
+  @Input() coverageThreshold: string = COVERAGE_THRESHOLDS[0].id;
+  readonly coverageThresholds = COVERAGE_THRESHOLDS;
+
+  coverageLabel(id: string): string {
+    return coverageThresholdLabel(id, this.computeEngineMode, this.resultProtocol);
+  }
 
   dynamicRange: DynamicRange = {
     min: 0,
@@ -109,12 +119,8 @@ export class BannerComponent implements OnInit, OnChanges {
       }
     }
 
-    if (changes['heatmapMode'] && this.heatmapMode) {
-      this.activeHeatmapMode = this.clampHeatmapMode(this.heatmapMode);
-    }
-
-    if (changes['computeEngineMode']) {
-      this.activeHeatmapMode = this.clampHeatmapMode(this.activeHeatmapMode);
+    if (changes['heatmapMode'] || changes['computeEngineMode']) {
+      this.activeHeatmapMode = distributionModeForEngine(this.heatmapMode, this.computeEngineMode);
     }
 
     const selectionChanged =
@@ -170,26 +176,11 @@ export class BannerComponent implements OnInit, OnChanges {
   onComputeEngineModeClick(mode: ComputeEngineMode): void {
     if (mode === 'rayTracing' && !this.rayTracingAvailable) return;
     if (this.computeEngineMode === mode) return;
-    this.computeEngineMode = mode;
-    if (mode === 'rayTracing') {
-      const clamped = this.clampHeatmapMode(this.activeHeatmapMode);
-      if (clamped !== this.activeHeatmapMode) {
-        this.activeHeatmapMode = clamped;
-        this.heatmapModeChange.emit(this.activeHeatmapMode);
-      }
-    }
     this.computeEngineModeChange.emit(mode);
   }
 
   get isRayTracingEngine(): boolean {
     return this.computeEngineMode === 'rayTracing';
-  }
-
-  private clampHeatmapMode(mode: string): string {
-    if (this.computeEngineMode === 'rayTracing') {
-      return mode === 'rsrp' ? 'rsrp' : 'sinr';
-    }
-    return mode;
   }
 
   get isDynamicRangeDraftValid(): boolean {
@@ -219,10 +210,6 @@ export class BannerComponent implements OnInit, OnChanges {
 
   onViewFilterChange(): void {
     this.viewFiltersChange.emit(this.viewFilters);
-  }
-
-  onCoverageThresholdChange(): void {
-    this.coverageThresholdChange.emit(this.coverageThreshold);
   }
 
   onDynamicRangeConfirm(): void {

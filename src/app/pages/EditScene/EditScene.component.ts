@@ -99,6 +99,8 @@ import { prepareObstacleSettingsTarget, type ObstacleSettingsChange } from 'src/
 import { ObstacleMasterService } from 'src/app/services/obstacle-master.service';
 
 import {
+  HM_COVERAGE_COVERED_COLOR,
+  HM_COVERAGE_UNCOVERED_COLOR,
   ResultHeatmapData,
 } from 'src/app/features/planner/result/result-heatmap-data';
 import { ReportExportService } from 'src/app/features/planner/result/report/report-export.service';
@@ -898,6 +900,11 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
   get heatmapSliceHeight() { return this.resultView.slice; }
   get heatmapCurrentMode() { return this.resultView.mode; }
   get heatmapMode() { return this.resultView.mode; }
+  get coverageThreshold() { return this.resultView.threshold; }
+  get showCoverageLegend() {
+    return this.isSimulationDone && this.heatmapMode === 'coverage' &&
+      !!this.heatmapPresentation.hoverZ && !this.heatmapPresentation.coverageUsesBsId;
+  }
   get resultProtocol() { return this.resultView.protocol; }
   get resultProtocolOptions() { return this.resultView.protocols; }
   get bannerDynamicRange(): DynamicRange { return this.resultView.bannerRange; }
@@ -1003,11 +1010,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
     this.language.instant,
   );
 
-  /** Binary coverage heatmap: 0 = uncovered, 1 = covered (Plotly z) */
-
-  /** No-signal cell in a base-station coverage map. */
-
-  /** Distinct colors for coverageMap base-station ids (1, 2, 3, …). */
+  readonly coveredColor = HM_COVERAGE_COVERED_COLOR;
+  readonly uncoveredColor = HM_COVERAGE_UNCOVERED_COLOR;
 
   private resultHeatmapData(protocol: ResultProtocolKey = this.resultProtocol): ResultHeatmapData {
     return this.resultView.selection(protocol);
@@ -1789,7 +1793,8 @@ export class EditSceneComponent implements OnInit, AfterViewInit, OnDestroy {
       const horizontal = `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}`;
       return { label: '經緯度', value: this.language.instant('{{coordinates}}, 高度 {{height}}', { coordinates: horizontal, height }) };
     }
-    const fmt = (value: number) => (Number.isFinite(value) ? value.toFixed(1) : '—');
+    const precision = tip.tooltipKind === 'heatmap' ? 2 : 1;
+    const fmt = (value: number) => (Number.isFinite(value) ? value.toFixed(precision) : '—');
     return { label: '相對座標', value: this.language.instant('{{x}}, {{y}}, {{z}} 公尺', { x: fmt(tip.positionX), y: fmt(tip.positionZ), z: fmt(tip.positionY) }) };
   }
 

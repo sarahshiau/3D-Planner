@@ -9,7 +9,9 @@ export function reportLabel(label: string, t: UiText): string {
   if (prefix) return prefix[1] + ' ' + reportLabel(prefix[2], t);
   const parts = label.split(/(　| · )/);
   if (parts.length > 1) return parts.map((part) => reportLabel(part, t)).join('');
-  const station = /^(基站|建議基站|既有基站|建議 RIS|RIS|建議AP|既有AP|天線|切面高度) (.+)$/.exec(label);
+  const station = /^(基站|建議基站|既有基站|建議 RIS|RIS|建議AP|既有AP|天線|切面高度|覆蓋門檻) (.+)$/.exec(
+    label,
+  );
   if (station) return t(station[1]) + ' ' + station[2];
   const map = /^(.+)分布圖$/.exec(label);
   if (map) return t(map[1]) + ' ' + t('分布圖');

@@ -1,6 +1,8 @@
 import type { ComputeEngineMode, ResultProtocolKey } from '../../../../utils/result-payload.util';
 import {
   ResultHeatmapData,
+  COVERAGE_THRESHOLDS,
+  coverageThresholdLabel,
   FIXED_RANGE_BY_MODE,
   HM_COLORSCALE_COVERAGE_BINARY,
   DIST_MODE_META,
@@ -17,7 +19,6 @@ import type {
   ReportHeatmapLayer,
   ReportHeatmapModeGroup,
 } from './report.model';
-type CoverageFilter = 'rsrp_minus_120' | 'rsrp_minus_90' | 'sinr_15';
 /** Builds report layers without changing the editor's protocol, engine or height. */
 export class ReportHeatmapBuilder {
   private readonly REPORT_MODE_LABELS: Record<DistributionMode, string> = {
@@ -62,7 +63,9 @@ export class ReportHeatmapBuilder {
     }).parseSliceHeightOptionsFromCompleteCalcResult(result);
     const slices = parsedSlices.length > 0 ? parsedSlices : [this.defaults.sliceHeight];
     const modes: DistributionMode[] =
-      engine === 'rayTracing' ? ['sinr', 'rsrp'] : ['sinr', 'coverage', 'rsrp', 'ul_rate', 'dl_rate'];
+      engine === 'rayTracing'
+        ? ['sinr', 'coverage', 'rsrp']
+        : ['sinr', 'coverage', 'rsrp', 'ul_rate', 'dl_rate'];
     const dims = { width: 0, height: 0 };
     const groups: ReportHeatmapModeGroup[] = modes.map((mode) => {
       const layers: ReportHeatmapLayer[] = [];
@@ -105,7 +108,7 @@ export class ReportHeatmapBuilder {
     const display = (z: (number | null)[][]) =>
       data.downsampleHeatmapMatrixForDisplay(z, MAX_PLOTLY_HEATMAP_CELLS).displayMatrix;
     if (mode === 'coverage') {
-      const fromMap = data.buildCoverageHeatmapFromCoverageMap(result);
+      const fromMap = engine === 'pathLoss' ? data.buildCoverageHeatmapFromCoverageMap(result) : null;
       if (fromMap) {
         trackDims(fromMap);
         const bsIds = data.collectCoverageBsIds(fromMap.z);
@@ -128,19 +131,14 @@ export class ReportHeatmapBuilder {
         }
         return [this.buildReportBinaryCoverageLayer(display(fromMap.z), sliceHeight)];
       }
-      const thresholds: Array<[CoverageFilter, string]> = [
-        ['rsrp_minus_120', isWifi ? 'RSSI ≥ -120 dBm' : 'RSRP ≥ -120 dBm'],
-        ['rsrp_minus_90', isWifi ? 'RSSI ≥ -90 dBm' : 'RSRP ≥ -90 dBm'],
-        ['sinr_15', isWifi ? 'SNR ≥ 15 dB' : 'SINR ≥ 15 dB'],
-      ];
       const layers: ReportHeatmapLayer[] = [];
-      for (const [threshold, label] of thresholds) {
+      for (const { id: threshold } of COVERAGE_THRESHOLDS) {
         const cov = data.buildCoverageHeatmapMatrix(result, threshold);
         if (!cov) continue;
         trackDims(cov);
         layers.push({
           ...this.buildReportBinaryCoverageLayer(display(cov.z), sliceHeight),
-          variantLabel: `覆蓋門檻 ${label}`,
+          variantLabel: `覆蓋門檻 ${coverageThresholdLabel(threshold, engine, protocol)}`,
           coverageThreshold: threshold,
         });
       }
@@ -152,6 +150,7 @@ export class ReportHeatmapBuilder {
     if (isWifi && metricMode === 'sinr') colorbarTitle = 'SNR (dB)';
     if (isWifi && metricMode === 'rsrp') colorbarTitle = 'RSSI (dBm)';
     if (engine === 'rayTracing') {
+      colorbarTitle = metricMode === 'rsrp' ? 'RSS (dBm)' : 'SINR (dB)';
       const section = resolveRayTracingHeatmapLegacyRaw(
         result,
         metricMode,

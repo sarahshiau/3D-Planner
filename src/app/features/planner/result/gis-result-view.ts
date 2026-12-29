@@ -1,6 +1,9 @@
 import type { SimulationTask } from '../../../services/gis-task-workflow.service';
 import {
   FIXED_RANGE_BY_MODE,
+  COVERAGE_THRESHOLDS,
+  coverageThreshold,
+  distributionModeForEngine,
   ResultHeatmapData,
   type DistributionMode,
   type HeatmapFrameOptions,
@@ -34,7 +37,7 @@ export class GisResultView {
   mode: DistributionMode = 'sinr';
   slice = 1.5;
   slices: number[] = [];
-  threshold: 'rsrp_minus_120' | 'rsrp_minus_90' | 'sinr_15' = 'rsrp_minus_120';
+  threshold: (typeof COVERAGE_THRESHOLDS)[number]['id'] = COVERAGE_THRESHOLDS[0].id;
   bannerRange: Range = { ...FIXED_RANGE_BY_MODE.sinr };
 
   get result(): Result {
@@ -94,7 +97,7 @@ export class GisResultView {
 
   selectEngine(engine: ComputeEngineMode): void {
     this.engine = engine;
-    if (engine === 'rayTracing' && this.mode !== 'sinr' && this.mode !== 'rsrp') this.mode = 'sinr';
+    this.mode = distributionModeForEngine(this.mode, engine);
     if (this.activeResult) {
       this.slices = this.selection().parseSliceHeightOptionsFromCompleteCalcResult(this.activeResult);
       if (this.slices.length && !this.slices.some((height) => Math.abs(height - this.slice) < 0.05)) {
@@ -105,13 +108,12 @@ export class GisResultView {
   }
 
   selectMode(mode: string): void {
-    this.mode =
-      mode === 'sinr' || mode === 'ul_rate' || mode === 'dl_rate' || mode === 'coverage' ? mode : 'rsrp';
+    this.mode = distributionModeForEngine(mode, this.engine);
     this.resetRanges();
   }
 
   selectThreshold(threshold: string): void {
-    this.threshold = threshold === 'rsrp_minus_90' || threshold === 'sinr_15' ? threshold : 'rsrp_minus_120';
+    this.threshold = coverageThreshold(threshold).id;
   }
 
   range(mode: Metric): Range {

@@ -73,7 +73,8 @@
         </div>
 
         <!-- 分布圖模式（整段一起框：label + select + radios/inputs） -->
-        <div class="dist-toolbar" role="group" [attr.aria-label]="'分布圖模式控制列' | translate">
+        <div class="dist-toolbar" [class.dist-toolbar--coverage]="activeHeatmapMode === 'coverage'"
+          role="group" [attr.aria-label]="'分布圖模式控制列' | translate">
           <!-- 左側：模式選擇 -->
           <div class="dist-toolbar__left">
             <label class="control-label">{{ '分布圖模式' | translate }}</label>
@@ -83,7 +84,7 @@
               class="control-select"
             >
               <option value="sinr">{{ '訊號品質' | translate }}</option>
-              <option value="coverage" *ngIf="!isRayTracingEngine">{{ '訊號覆蓋圖' | translate }}</option>
+              <option value="coverage">{{ '訊號覆蓋圖' | translate }}</option>
               <option value="rsrp">{{ '訊號強度' | translate }}</option>
               <option value="ul_rate" *ngIf="!isRayTracingEngine">{{ '上行傳輸速率' | translate }}</option>
               <option value="dl_rate" *ngIf="!isRayTracingEngine">{{ '下行傳輸速率' | translate }}</option>
@@ -92,34 +93,15 @@
 
           <!-- 右側：Coverage 專屬（radio 立即生效） -->
           <div *ngIf="activeHeatmapMode === 'coverage'" class="dist-toolbar__right">
-            <label class="radio-item">
+            <label class="radio-item" *ngFor="let threshold of coverageThresholds">
               <input
                 type="radio"
+                name="coverageThreshold"
                 [(ngModel)]="coverageThreshold"
-                (change)="onCoverageThresholdChange()"
-                value="rsrp_minus_120"
+                (ngModelChange)="coverageThresholdChange.emit($event)"
+                [value]="threshold.id"
               />
-              <span>RSRP ≥ -120 dBm</span>
-            </label>
-
-            <label class="radio-item">
-              <input
-                type="radio"
-                [(ngModel)]="coverageThreshold"
-                (change)="onCoverageThresholdChange()"
-                value="rsrp_minus_90"
-              />
-              <span>RSRP ≥ -90 dBm</span>
-            </label>
-
-            <label class="radio-item">
-              <input
-                type="radio"
-                [(ngModel)]="coverageThreshold"
-                (change)="onCoverageThresholdChange()"
-                value="sinr_15"
-              />
-              <span>SINR ≥ 15 dB</span>
+              <span>{{ coverageLabel(threshold.id) }}</span>
             </label>
           </div>
 

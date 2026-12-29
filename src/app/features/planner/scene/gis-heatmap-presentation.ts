@@ -12,8 +12,12 @@ import {
   type Vector3,
 } from '@babylonjs/core';
 import { loadPlotly } from '../result/load-plotly';
-import { DIST_MODE_META, type DistributionMode } from '../result/result-heatmap-data';
-import type { ResultProtocolKey } from '../../../utils/result-payload.util';
+import {
+  DIST_MODE_META,
+  signalMetricName,
+  type DistributionMode,
+  type ResultSelection,
+} from '../result/result-heatmap-data';
 import {
   renderGisBackendHeatmapFrame,
   type BackendHeatmapFrameRequest,
@@ -379,7 +383,7 @@ export class GisHeatmapPresentation {
 
   commitColorbar(
     mode: DistributionMode,
-    protocol: ResultProtocolKey,
+    { engine, protocol }: Pick<ResultSelection, 'engine' | 'protocol'>,
     host: HTMLElement | undefined,
     range: { min: number; max: number } | undefined,
     style: Pick<HeatmapColorbar, 'title' | 'unit' | 'colorscale'> | undefined,
@@ -390,9 +394,10 @@ export class GisHeatmapPresentation {
       return null;
     }
     if (!range || !style || range.min >= range.max) return null;
-    let title = style.title;
-    if (protocol === 'Wi-Fi' && mode === 'sinr') title = 'SNR (dB)';
-    if (protocol === 'Wi-Fi' && mode === 'rsrp') title = 'RSSI (dBm)';
+    const title =
+      mode === 'sinr' || mode === 'rsrp'
+        ? `${signalMetricName(mode, engine, protocol)} (${style.unit})`
+        : style.title;
     const colorbar = { ...style, ...range, mode, title };
     this.colorbar = colorbar;
     if (host) this.renderColorbar(host, colorbar);

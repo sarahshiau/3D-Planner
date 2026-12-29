@@ -59,6 +59,10 @@
     <!-- Plotly Colorbar Overlay -->
     <div class="plotly-colorbar-host">
       <div #plotlyColorbarHost></div>
+      <aside class="coverage-legend" *ngIf="showCoverageLegend" [attr.aria-label]="'覆蓋狀態' | translate">
+        <span><i [style.background]="coveredColor"></i>{{ '覆蓋' | translate }}</span>
+        <span><i [style.background]="uncoveredColor"></i>{{ '未覆蓋' | translate }}</span>
+      </aside>
     </div>
     <div *ngIf="resultService.viewMode() === 'edit'" class="antenna-label-layer" aria-hidden="true">
       <ng-container *ngFor="let vm of antennaLabels">
@@ -121,6 +125,7 @@
               [rayTracingDisabledHint]="rayTracingDisabledHint"
               [computeEngineMode]="computeEngineMode"
               [heatmapMode]="heatmapMode"
+              [coverageThreshold]="coverageThreshold"
               (computeEngineModeChange)="onComputeEngineModeChange($event)"
               [sliceHeight]="sliceHeight"
               [sliceHeightOptions]="sliceHeightOptions"
@@ -773,7 +778,7 @@
     <ng-container *ngIf="heatmapTooltip().tooltipKind === 'heatmap'">
       <div class="tooltip-row" *ngIf="heatmapTooltip().valueLabel">
         <span class="label">{{ heatmapTooltip().valueLabel | translate }}{{ heatmapTooltip().unit ? '(' + heatmapTooltip().unit + ')' : '' }}：</span>
-        <span class="value">{{ heatmapTooltip().value | number:'1.2-4' }} {{ heatmapTooltip().unit }}</span>
+        <span class="value">{{ heatmapTooltip().coverageStatus || ((heatmapTooltip().value | number:'1.2-4') + ' ' + heatmapTooltip().unit) }}</span>
       </div>
       <div class="tooltip-row" *ngIf="heatmapTooltip().connectionTarget">
         <span class="label">{{ '連線對象:' | translate }}</span>

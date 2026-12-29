@@ -340,8 +340,24 @@
   gap: 6px;
 }
 
-.dist-toolbar .radio-item {
-  padding: 3px 6px;
+.dist-toolbar--coverage .radio-item {
+  padding: 3px 2px;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .dist-toolbar--coverage {
+    border-radius: 12px;
+
+    .dist-toolbar__right {
+      display: grid;
+      gap: 0;
+    }
+
+    .radio-item {
+      min-height: 26px;
+    }
+  }
 }
 
 .range-confirm-btn {

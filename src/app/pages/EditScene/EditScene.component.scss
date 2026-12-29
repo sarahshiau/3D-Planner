@@ -388,6 +388,34 @@ app-right-sidebar,
   height: 100%;
 }
 
+.coverage-legend {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(16, 22, 32, 0.9);
+  color: white;
+  font-size: 12px;
+
+  span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  i {
+    width: 12px;
+    height: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 3px;
+  }
+}
+
 /* ==== 左側 panel：跟設計圖一樣貼齊左邊、全高 ==== */
 
 .left-panel {
@@ -865,4 +893,9 @@ app-right-sidebar,
   color: white;
   background: rgba(25, 38, 56, 0.92);
   pointer-events: none;
+
+  @media (max-width: 700px) {
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
 }

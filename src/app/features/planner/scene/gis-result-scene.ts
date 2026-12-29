@@ -322,7 +322,7 @@ export class GisResultScene {
     const mode = frame.mode;
     const bar = this.heatmap.commitColorbar(
       mode,
-      this.view.protocol,
+      this.view,
       colorbar,
       mode === 'coverage' ? undefined : this.view.range(mode),
       mode === 'coverage' ? undefined : DIST_MODE_META[mode],
